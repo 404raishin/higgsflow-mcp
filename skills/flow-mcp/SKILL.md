@@ -62,7 +62,8 @@ If the flow tools are missing, the server is not connected: tell the user to reg
    6x4 grid; pass `start_seconds: 3` for the next 3 seconds) and inspect the resulting JPEG. Look for a product that
    changes shape, extra limbs, stray text, a place that changes mid-shot. Redo only the clip that failed, and change
    the prompt first: the same prompt fails the same way. A redo is saved under the next free number (`scene-07`, not
-   `scene-02`), so keep a list of the approved files in play order and pass that list when finishing.
+   `scene-02`), so keep a list of the approved files in play order and pass that list when finishing. A joined film
+   fits on one sheet with `fps: 1` or lower and a `seconds` as long as the film.
 
 360p costs a third of 720p. Use it to find out whether an idea works, but the 720p version is a new take, not a
 sharper copy of the draft.
@@ -79,7 +80,13 @@ Tell the user where the film is, how long it is, what it cost, and anything in i
   again can pay twice.
 - If a paid job disappears or times out, look at `flow_assets` before running it again: Flow may have finished it.
 - Flow shows no price for `flow_edit` and `flow_continue`. Both stop above `max_credits` using an estimate (5 credits a
-  second of the clip for an edit, 30 for a continuation). Tell the user that figure and ask each time.
+  second of the clip for an edit, 30 for a continuation; an edit has really cost 3 to 5 a second). Tell the user that
+  figure and ask each time. An edited clip takes the old one's place in Flow under the same title, so download the old
+  version first if both are wanted.
+- A clip refused over its price is not lost: after the user agrees, `flow_retry` with its `job_ids` and a higher
+  `max_credits`.
+- `silent: true` is a request to Flow, not a guarantee: one "silent" clip ended in loud birdsong. Give such a clip
+  `volume: 0` in `flow_assemble`'s `trims` when a narration lies over it.
 - `flow_agent_images` has been run with 22 scenes in one call (about 6 minutes, 0 credits). For more than that, split the list.
 - Images are free but each image model has a daily allowance (Nano Banana 3: ~150/day 1K or ~75/day 2K; Nano Banana 2.1 pool: ~400–1,000/day). `flow_status` reports today's `image_usage`, and `higgsflow-mcp` automatically falls back to `Nano Banana 2.1` when Nano Banana 3 hits its daily limit.
 - **Voice strategy:** for speaking Google Flow video films, prefer Flow's native in-video character voice (`flow_character` with a stock voice, `clip_volume: 1`, no external `flow_narrate`) + `flow_captions`. Reserve local TTS (`flow_narrate`) for silent B-roll, product montages, or Remotion cartoon/motion-graphics projects.

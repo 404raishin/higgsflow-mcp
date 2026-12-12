@@ -823,3 +823,20 @@
      narration, join, subtitles, vertical "follow". Every clip was good on the first take.
   8. SUBTITLE TEXT: a correction that only changed capitals or punctuation ("lia" to "Lia") counted as unchanged and was
      dropped. Found on that film. Only the very same text counts as unchanged now.
+- EMBER LANTERN (2026-12-13, live, 102 credits): one small film made with all 27 tools, and the Studio page opened tab by tab (Shots and Restyle only looked at), to see what
+  breaks. Found and fixed:
+  1. NOTICE OVER THE BUTTONS: "Frame saved" lay over the agent settings' Back button, so a continuation timed out.
+  2. FLOW_EDIT: Flow now adds the edit to the clip's History instead of making a tile. The tool waited for a tile, paid 9
+     credits and reported a time-out. It now counts the History steps. Cost: 9 credits for 3 s, twice.
+  3. FLOW_CHARACTER_EDIT: when Nano Banana 3 ran out, the retry on 2.1 started with no portrait chosen and drew another
+     woman. The portrait is remembered and chosen again, and nothing is drawn when none is chosen.
+  4. SUBTITLES: a film with people talking in its clips and a narration laid over other clips got subtitles for the
+     narration only. Speech outside the narration is now heard in the film's own sound.
+  5. SOUNDS AS WORDS: "(birds chirping)" came back as two spoken words.
+  6. JOIN WARNING: "two voices" was shown for every film with a narration. It now names the clips the narration lies over.
+  7. STUDIO: "No characters yet" while Flow was still being read; credits never shown when the first look met a busy
+     window; Retry of a clip refused over its price was refused again; images with one title mixed up in Library; the Cut
+     tab was wider than a phone; the join's warnings were not shown.
+  Added: flow_retry max_credits, flow_trash by image id, flow_contact_sheet below 1 fps.
+  Seen, not changed: with 2k chosen in the agent's settings the originals still came as 1376x768; 2k comes
+  from the free upscaled download.

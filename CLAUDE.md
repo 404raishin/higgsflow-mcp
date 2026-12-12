@@ -69,6 +69,11 @@ OmniFlow (lingoflow.pro/omniflow), using subscription credits instead of the API
   `Add clip` -> `Extend` with `Extend Length` 3–10 s slider, `Exit extend mode`, `Back button to go to previous page`).
   `flow_continue` uses `mode: "exact"` (I2V, exact last frame, ignores extra references) OR `mode: "likeness"` (R2V,
   locked character, approximate opening frame) — Flow does not combine both.
+  An edit adds a step to the clip's own list (`.editor-history-container .history-step`), not a tile: same title, the tile
+  shows and downloads the newest step. After `Save frame` a notice (`mat-snack-bar-container`, button `Dismiss`) lies over
+  the agent panel's buttons until it is dismissed or fades.
+- **Character editor portraits:** every redraw joins the portrait list; after a reload Flow selects the FIRST one, and after a
+  failed redraw none (button `Create portrait`), so a retry must pick the portrait again or it draws a stranger.
 - **Characters (per project):** `flow-character-tile` elements; `/character/<uuid>` has `Character name`, `Select a voice`,
   `Character personality`, `Download image` (revealed on mouse hover), `Done editing` / `Done`. Its prompt bar (`flow-character-prompt-box`) has
   `Select model family` directly and NO `Settings trigger`.
