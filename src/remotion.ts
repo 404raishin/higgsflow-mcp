@@ -1,13 +1,9 @@
-import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, extname, join, resolve } from "node:path";
-import { promisify } from "node:util";
 import { defaultClips } from "./assemble.js";
 import { HOME_DIR } from "./chrome.js";
-import { FFMPEG_HINT } from "./platform.js";
-
-const run = promisify(execFile);
-const FFPROBE = process.env.FLOW_MCP_FFPROBE ?? "ffprobe";
+import { probe } from "./media.js";
 
 // Hands finished clips to a Remotion project: copies the media into its public folder and writes one composition whose
 // clips and voice lines are separate nodes, so Remotion Studio can move and trim each of them. Titles, motion graphics
@@ -40,22 +36,12 @@ function remotionProject(given?: string): string {
   return root;
 }
 
-async function probe(file: string, video: boolean): Promise<{ width: number; height: number; fps: number; duration: number }> {
-  if (!existsSync(file)) throw new Error(`File not found: ${file}`);
-  const { stdout } = await run(FFPROBE, ["-v", "error", "-show_entries", "stream=codec_type,width,height,r_frame_rate,duration:format=duration", "-of", "json", file]).catch((err: NodeJS.ErrnoException) => {
-    throw new Error(err.code === "ENOENT" ? `ffprobe is not installed (${FFMPEG_HINT}).` : `Could not read ${file}.`);
-  });
-  const j = JSON.parse(stdout) as { streams: { codec_type: string; width?: number; height?: number; r_frame_rate?: string; duration?: string }[]; format: { duration?: string } };
-  const v = j.streams.find((s) => s.codec_type === "video");
-  if (video && !v) throw new Error(`${file} has no picture.`);
-  const [n, d] = (v?.r_frame_rate ?? "0/1").split("/").map(Number);
-  // Flow clips carry slightly more sound than picture; the picture's own length is the one that must not run out.
-  return { width: v?.width ?? 0, height: v?.height ?? 0, fps: n / (d || 1), duration: Number((video ? v?.duration : undefined) ?? j.format.duration ?? 0) };
-}
-
-const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+// Folder and component names can hold only plain letters here, so a name in another alphabet gets a short code of its own
+// instead of sharing "film" with every other one.
+const tag = (s: string) => (/[^\x00-\x7f]/.test(s) ? createHash("sha1").update(s.normalize("NFC")).digest("hex").slice(0, 6) : "");
+const slug = (s: string) => [s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""), tag(s)].filter(Boolean).join("-") || "film";
 const componentName = (s: string) => {
-  const name = s.split(/[^A-Za-z0-9]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join("");
+  const name = s.split(/[^A-Za-z0-9]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join("") + tag(s);
   return /^[A-Z]/.test(name) ? name : `Film${name}`;
 };
 const lit = (v: unknown) => JSON.stringify(v);
@@ -91,16 +77,20 @@ const Subtitle: React.FC<{ text: string }> = ({ text }) => {
 export async function toRemotion(o: RemotionOptions) {
   const root = remotionProject(o.remotion_dir);
   const id = componentName(o.name);
-  const folder = slug(o.name) || "film";
-  const clips = o.clips?.length ? o.clips : defaultClips(o.dir).map((file) => ({ file, from: undefined, to: undefined }));
+  const folder = slug(o.name);
+  const found = o.clips?.length ? undefined : defaultClips(o.dir);
+  const clips = o.clips?.length ? o.clips : found!.clips.map((file) => ({ file, from: undefined, to: undefined }));
   if (!clips.length) throw new Error(`No clips found in ${o.dir}. Generate or download a clip first, or pass clips.`);
-  const infos = await Promise.all(clips.map((c) => probe(c.file, true)));
+  const infos = await Promise.all(clips.map(async (c) => {
+    const m = await probe(c.file);
+    return { ...m, duration: m.picture };
+  }));
   const lineInfos = await Promise.all((o.lines ?? []).map((l) => probe(l.file, false)));
   if (o.music && !existsSync(o.music)) throw new Error(`File not found: ${o.music}`);
 
   const fps = o.fps ?? (Math.round(infos[0].fps) || 30);
   const [width, height] = o.size ? o.size.split("x").map(Number) : infos[0].height > infos[0].width ? [1080, 1920] : infos[0].height === infos[0].width ? [1080, 1080] : [1920, 1080];
-  const warnings: string[] = [];
+  const warnings: string[] = found?.left_out.length ? [`Left out, because their place in the film is not known: ${found.left_out.join(", ")}. Pass clips to set the order.`] : [];
 
   // Rounded down: one frame past the end of a clip shows as a black flash at the cut.
   const shots = clips.map((c, i) => {

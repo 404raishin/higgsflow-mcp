@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } fr
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { HOME_DIR } from "./chrome.js";
-import { captionPreviewHere, captionSetupHere, captionsHere, narrateHere, presenterHere, remotionHere, transcribeHere, voicesHere, type Core, type LocalCore } from "./core.js";
+import { assembleHere, captionPreviewHere, captionSetupHere, captionsHere, narrateHere, presenterHere, remotionHere, techniquesHere, transcribeHere, voicesHere, type Core, type LocalCore } from "./core.js";
 import { stageCopy } from "./flow.js";
 import { PORT, TOKEN_FILE, startServer } from "./server.js";
 
@@ -64,7 +64,7 @@ async function post(method: string, args: unknown): Promise<unknown> {
 const refused = (err: unknown) => (err as { cause?: { code?: string } })?.cause?.code === "ECONNREFUSED";
 
 // Asking these twice changes nothing.
-const HARMLESS = new Set(["status", "assets", "techniques", "characters", "outputs", "wait"]);
+const HARMLESS = new Set(["status", "assets", "characters", "outputs", "wait"]);
 
 // When the owner exits, one of the remaining processes takes its place: binding the port is atomic, so only one can,
 // and it goes on with the owner's jobs from disk. The others stay clients of the new owner.
@@ -116,9 +116,9 @@ export class RemoteCore implements Core {
   retry = (a: unknown) => this.call("retry", a);
   assets = (a: unknown) => this.call("assets", a);
   download = (a: unknown) => this.call("download", a);
-  assemble = (a: unknown) => this.call("assemble", a);
-  techniques = (a: unknown) => this.call("techniques", a);
   // Run here, not in the owner: they never touch Chrome, and the owner may be running older code.
+  assemble = assembleHere;
+  techniques = techniquesHere;
   voices = voicesHere;
   narrate = narrateHere;
   new_project = (a: unknown) => this.call("new_project", a);

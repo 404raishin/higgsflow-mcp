@@ -7,6 +7,7 @@ import { z } from "zod";
 import { CACHE_DIR as CAPTIONS_DIR } from "./captions.js";
 import { HOME_DIR } from "./chrome.js";
 import { OUTPUT_ROOT, shapes, type Core } from "./core.js";
+import { safeName } from "./files.js";
 
 export const PORT = Number(process.env.FLOW_MCP_PORT ?? 8787);
 export const TOKEN_FILE = join(HOME_DIR, "token");
@@ -86,7 +87,7 @@ export async function startServer(core: Core, token = randomBytes(24).toString("
       if (req.method === "GET" && url.pathname === "/media") return sendMedia(req, res, url.searchParams.get("path") ?? "");
 
       if (req.method === "POST" && url.pathname === "/api/upload") {
-        const name = basename(url.searchParams.get("name") ?? "upload").replace(/[^\w.-]+/g, "_");
+        const name = safeName(basename(url.searchParams.get("name") ?? "upload"));
         const path = join(UPLOAD_DIR, `${randomBytes(4).toString("hex")}-${name}`);
         writeFileSync(path, await readBody(req, MAX_UPLOAD));
         return json(res, 200, { path });

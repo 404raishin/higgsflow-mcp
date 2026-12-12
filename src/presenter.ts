@@ -1,14 +1,9 @@
-import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { promisify } from "node:util";
+import { basename, join } from "node:path";
 
-import { FFMPEG_HINT } from "./platform.js";
-
-const run = promisify(execFile);
-const FFMPEG = process.env.FLOW_MCP_FFMPEG ?? "ffmpeg";
-const FFPROBE = process.env.FLOW_MCP_FFPROBE ?? "ffprobe";
+import { filmName, freeName, putInPlace, samePath } from "./files.js";
+import { FFMPEG, probe, run } from "./media.js";
 
 // A talking presenter over footage, built from one recording of them: each stretch of the recording is shown full
 // frame (optionally with a slow zoom) or in a circle in a corner over another clip. The sound is always the presenter's.
@@ -43,19 +38,10 @@ export interface PresenterOptions {
 
 const even = (n: number) => Math.round(n / 2) * 2;
 
-async function probe(file: string): Promise<{ width: number; height: number; fps: number; duration: number }> {
-  const { stdout } = await run(FFPROBE, ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,r_frame_rate:format=duration", "-of", "json", file]).catch(() => {
-    throw new Error(`Could not read ${file}. ${FFMPEG_HINT}`);
-  });
-  const j = JSON.parse(stdout);
-  const [n, d] = String(j.streams[0].r_frame_rate).split("/").map(Number);
-  return { width: j.streams[0].width, height: j.streams[0].height, fps: n / (d || 1), duration: Number(j.format.duration) };
-}
-
 // Plays parts of a clip faster or slower, so its action lands on the presenter's words. Picture only: the presenter's
 // sound is the film's sound. Anything not named plays at normal speed.
 async function retimeClip(file: string, stretches: { from: number; to: number; speed: number }[], fps: number, out: string): Promise<void> {
-  const { duration } = await probe(file);
+  const { picture: duration } = await probe(file);
   const sorted = [...stretches].sort((a, b) => a.from - b.from);
   const parts: { from: number; to: number; speed: number }[] = [];
   let at = 0;
@@ -75,11 +61,11 @@ async function retimeClip(file: string, stretches: { from: number; to: number; s
 // the corner radius all ease together. ffmpeg's scale and overlay round to whole pixels, so a filter-graph move shakes.
 async function shrinkClip(o: {
   presenter: string; from: number; seconds: number; background: string; backgroundFrom: number; fps: number; W: number; H: number;
-  crop: { x: number; y: number; w: number }; info: { width: number; height: number }; target: { x: number; y: number; d: number }; ringColor: string; ring: number; dir: string; out: string;
+  whole: { x: number; y: number; w: number }; crop: { x: number; y: number; w: number }; info: { width: number; height: number }; target: { x: number; y: number; d: number }; ringColor: string; ring: number; dir: string; out: string;
 }): Promise<void> {
   const frames = Math.max(2, Math.round(o.seconds * o.fps));
   const ease = (t: number) => t * t * (3 - 2 * t);
-  for (let i = 0; i < frames; i++) {
+  const draw = async (i: number) => {
     const t = ease(i / (frames - 1));
     const at = o.from + i / o.fps;
     const lerp = (a: number, b: number) => a + (b - a) * t;
@@ -88,10 +74,10 @@ async function shrinkClip(o: {
     const x = Math.round(lerp(0, o.target.x));
     const y = Math.round(lerp(0, o.target.y));
     // Keep the source's shape for this frame's box, moving from the whole picture to the face square.
-    const shapeW = lerp(o.info.width, o.crop.w);
+    const shapeW = lerp(o.whole.w, o.crop.w);
     const shapeH = Math.min(o.info.height, shapeW * (outH / outW));
-    const sx = Math.max(0, Math.round(lerp(0, o.crop.x)));
-    const sy = Math.max(0, Math.min(o.info.height - shapeH, Math.round(lerp(0, o.crop.y))));
+    const sx = Math.max(0, Math.round(lerp(o.whole.x, o.crop.x)));
+    const sy = Math.max(0, Math.min(o.info.height - shapeH, Math.round(lerp(o.whole.y, o.crop.y))));
     const radius = lerp(0, o.target.d / 2);
     const inside = `if(gt(abs(X-${outW / 2})\\,${outW / 2 - radius})*gt(abs(Y-${outH / 2})\\,${outH / 2 - radius})\\,hypot(abs(X-${outW / 2})-${outW / 2 - radius}\\,abs(Y-${outH / 2})-${outH / 2 - radius})\\,${radius - 1})`;
     const alpha = radius < 1 ? "255" : `255*clip(${radius}-(${inside})+0.5\\,0\\,1)`;
@@ -104,7 +90,11 @@ async function shrinkClip(o: {
         : `[bg][fg]overlay=${x}:${y},format=rgb24[out]`,
     ].join(";");
     await run(FFMPEG, ["-v", "error", "-y", "-ss", (o.backgroundFrom + i / o.fps).toFixed(3), "-i", o.background, "-ss", at.toFixed(3), "-i", o.presenter, "-filter_complex", graph, "-map", "[out]", "-frames:v", "1", join(o.dir, `f${String(i).padStart(4, "0")}.png`)]);
-  }
+  };
+  const queue = Array.from({ length: frames }, (_, i) => i);
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    for (let i = queue.shift(); i !== undefined; i = queue.shift()) await draw(i);
+  }));
   await run(FFMPEG, ["-v", "error", "-y", "-framerate", String(o.fps), "-i", join(o.dir, "f%04d.png"), "-c:v", "libx264", "-preset", "veryfast", "-crf", "15", "-pix_fmt", "yuv420p", o.out]);
 }
 
@@ -112,17 +102,20 @@ const q = (s: string) => s.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 
 export async function presenter(o: PresenterOptions): Promise<{ output: string; duration: number; segments: number }> {
   if (!o.segments.length) throw new Error("Give at least one segment.");
-  for (const f of [o.presenter, ...o.segments.map((s) => s.background?.clip)]) if (f && !existsSync(f)) throw new Error(`File not found: ${f}`);
+  const inputs = [o.presenter, ...o.segments.flatMap((s) => (s.background ? [s.background.clip] : []))];
+  for (const f of inputs) if (!existsSync(f)) throw new Error(`File not found: ${f}`);
   const info = await probe(o.presenter);
   for (const [i, s] of o.segments.entries()) {
     if (s.to <= s.from) throw new Error(`Segment ${i + 1} ends before it starts.`);
-    if (s.to > info.duration + 0.05) throw new Error(`Segment ${i + 1} runs to ${s.to} s, but the recording is ${info.duration.toFixed(2)} s long.`);
+    if (s.to > info.picture + 0.05) throw new Error(`Segment ${i + 1} runs to ${s.to} s, but the recording is ${info.picture.toFixed(2)} s long.`);
     if (s.layout === "corner" && !s.background) throw new Error(`Segment ${i + 1} is in the corner but has no background clip.`);
   }
   const asked = o.size?.match(/^(\d{2,4})x(\d{2,4})$/);
-  const W = even(asked ? Number(asked[1]) : 1920);
-  const H = even(asked ? Number(asked[2]) : 1080);
+  const [W, H] = asked ? [even(Number(asked[1])), even(Number(asked[2]))] : info.height > info.width ? [1080, 1920] : [1920, 1080];
   const fps = Math.round(info.fps) || 24;
+  // The part of the recording that fills the frame at full size: all of it, or its middle when the shapes differ.
+  const wholeW = Math.min(info.width, (info.height * W) / H);
+  const whole = { x: (info.width - wholeW) / 2, y: (info.height - (wholeW * H) / W) / 2, w: wholeW };
 
   const D = even(H * (o.corner?.size ?? 0.36));
   const ring = even(H * 0.006);
@@ -159,6 +152,12 @@ export async function presenter(o: PresenterOptions): Promise<{ output: string; 
       }
       s.background = { ...b, clip: retimed.get(key)! };
     }
+    // A clip that runs out leaves its last frame standing behind the presenter, so it has to last the whole stretch.
+    for (const [i, s] of o.segments.entries()) {
+      if (s.layout !== "corner") continue;
+      const left = (await probe(s.background!.clip)).picture - (s.background!.from ?? 0);
+      if (left < s.to - s.from - 0.2) throw new Error(`Segment ${i + 1} lasts ${(s.to - s.from).toFixed(1)} s, but its background clip has only ${Math.max(0, left).toFixed(1)} s from there. Shorten the segment, start the clip earlier, or use a longer one.`);
+    }
     const backgrounds = [...new Set(o.segments.flatMap((s) => (s.background ? [s.background.clip] : [])))];
     // The shrink is rendered ahead of time and cut in as its own stretch.
     const shrinks = new Map<number, string>();
@@ -167,7 +166,7 @@ export async function presenter(o: PresenterOptions): Promise<{ output: string; 
       const out = join(work, `shrink-${i}.mp4`);
       const frames = join(work, `frames-${i}`);
       mkdirSync(frames);
-      await shrinkClip({ presenter: o.presenter, from: s.from, seconds: s.shrink, background: s.background!.clip, backgroundFrom: s.background!.from ?? 0, fps, W, H, crop: { x: cx, y: cy, w: cw }, info, target: { x: X + ring, y: Y + ring, d: D }, ringColor: c, ring, dir: frames, out });
+      await shrinkClip({ presenter: o.presenter, from: s.from, seconds: s.shrink, background: s.background!.clip, backgroundFrom: s.background!.from ?? 0, fps, W, H, whole, crop: { x: cx, y: cy, w: cw }, info, target: { x: X + ring, y: Y + ring, d: D }, ringColor: c, ring, dir: frames, out });
       shrinks.set(i, out);
     }
     const args = ["-v", "error", "-y", "-i", o.presenter];
@@ -189,7 +188,7 @@ export async function presenter(o: PresenterOptions): Promise<{ output: string; 
       if (s.layout === "full") {
         const z0 = s.zoom?.from ?? 1;
         const z1 = s.zoom?.to ?? z0;
-        const scaled = `${take},scale=${W}:${H}:flags=lanczos,setsar=1`;
+        const scaled = `${take},scale=${W}:${H}:force_original_aspect_ratio=increase:flags=lanczos,crop=${W}:${H},setsar=1`;
         if (z0 === 1 && z1 === 1) filters.push(`${scaled}[s${i}]`);
         else {
           // perspective samples between pixels, so a slow zoom does not stair-step the way zoompan and crop do.
@@ -222,18 +221,21 @@ export async function presenter(o: PresenterOptions): Promise<{ output: string; 
           filters.push(`[h${i}][c${i}]concat=n=2:v=1:a=0[s${i}]`);
         } else filters.push(`[br${i}][fa${i}]overlay=${X + ring}:${Y + ring}:shortest=1,format=yuv420p[s${i}]`);
       }
-      filters.push(`[0:a]atrim=start=${s.from}:end=${s.to},asetpts=PTS-STARTPTS[a${i}]`);
+      filters.push(info.audio ? `[0:a]atrim=start=${s.from}:end=${s.to},asetpts=PTS-STARTPTS[a${i}]` : `anullsrc=r=48000:cl=stereo,atrim=duration=${dur}[a${i}]`);
       parts.push(`[s${i}][a${i}]`);
     });
     filters.push(`${parts.join("")}concat=n=${o.segments.length}:v=1:a=1[v][a]`);
 
     mkdirSync(o.dir, { recursive: true });
-    const output = join(o.dir, `${(o.output_name ?? "presenter").replace(/[^\w.-]+/g, "_").replace(/\.mp4$/i, "")}.mp4`);
-    args.push("-filter_complex", filters.join(";"), "-map", "[v]", "-map", "[a]", "-r", String(fps), "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", output);
+    const wanted = join(o.dir, `${filmName(o.output_name ?? "presenter")}.mp4`);
+    const part = join(o.dir, `${basename(work)}.part`);
+    args.push("-filter_complex", filters.join(";"), "-map", "[v]", "-map", "[a]", "-r", String(fps), "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-f", "mp4", part);
     await run(FFMPEG, args, { maxBuffer: 1 << 24 }).catch((e: { stderr?: string; message: string }) => {
+      rmSync(part, { force: true });
       throw new Error(`The presenter video could not be made: ${q(String(e.stderr ?? e.message)).slice(-800)}`);
     });
-    return { output, duration: (await probe(output)).duration, segments: o.segments.length };
+    const output = putInPlace(part, inputs.some((f) => samePath(f, wanted)) ? freeName(wanted) : wanted);
+    return { output, duration: (await probe(output)).picture, segments: o.segments.length };
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

@@ -1,16 +1,12 @@
 // Kokoro: a free voice that runs on this computer (Kokoro-82M, Apache 2.0, through kokoro-js). No key, no quota, no
 // length limit, same on a Mac and a PC. The model (326 MB) downloads itself into ~/.flow-mcp/models/kokoro the first
 // time a line is spoken; every take after that starts in well under a second.
-import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import { HOME_DIR } from "./chrome.js";
+import { FFMPEG, probe, run } from "./media.js";
 
-const run = promisify(execFile);
-const FFMPEG = process.env.FLOW_MCP_FFMPEG ?? "ffmpeg";
-const FFPROBE = process.env.FLOW_MCP_FFPROBE ?? "ffprobe";
 const MODEL = "onnx-community/Kokoro-82M-v1.0-ONNX";
 const CACHE = join(HOME_DIR, "models", "kokoro");
 const WORKER = join(dirname(fileURLToPath(import.meta.url)), "kokoro-worker.js");
@@ -66,8 +62,7 @@ export function speakWithKokoro(text: string, voice: string, target: string, spe
       rmSync(jobFile, { force: true });
       rmSync(raw, { force: true });
     }
-    const { stdout } = await run(FFPROBE, ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", target]);
-    return { output: target, duration: Number(stdout.trim()) };
+    return { output: target, duration: (await probe(target, false)).duration };
   });
   queue = take.catch(() => undefined);
   return take;

@@ -1,0 +1,50 @@
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { join } from "node:path";
+import { test } from "node:test";
+import { scratch, sleep, startClient } from "./helpers.mjs";
+
+const PORT = 8797;
+const health = () => fetch(`http://127.0.0.1:${PORT}/api/health`).then((r) => r.ok, () => false);
+
+test("when the owner closes, another app takes its place and keeps the jobs", async (t) => {
+  const home = scratch(t);
+  const now = new Date().toISOString();
+  const params = { prompt: "x", type: "image", output_dir: home, file_stem: "scene-01", max_credits: 0 };
+  writeFileSync(join(home, "jobs.json"), JSON.stringify({ saved: Date.now(), jobs: [{ id: "old1", status: "done", params, files: ["x.jpg"], attempts: 1, createdAt: now, finishedAt: now }] }));
+  const owner = await startClient(t, { home, port: PORT });
+  const second = await startClient(t, { home, port: PORT });
+  const third = await startClient(t, { home, port: PORT });
+  const ask = (client) => client.call("flow_wait", { job_ids: ["old1"], timeout_seconds: 5 });
+  assert.match((await ask(second)).text, /old1/);
+  const token = readFileSync(join(home, "token"), "utf8");
+
+  await owner.stop();
+  const answers = await Promise.all([ask(second), ask(third)]);
+  for (const { text } of answers) assert.match(text, /old1/);
+  assert.equal(readFileSync(join(home, "token"), "utf8"), token, "an open Studio page keeps working");
+
+  // Nobody asks anything now: whoever is left must still take over, or queued clips would never be made.
+  await second.stop();
+  await sleep(12_000);
+  assert.equal(await health(), true);
+  assert.match((await ask(third)).text, /old1/);
+});
+
+test("a call cut off on its way is sent once and reported, never repeated", async (t) => {
+  let hits = 0;
+  const owner = createServer((req, res) => {
+    if (req.url === "/api/health") return res.end('{"name":"flow-mcp"}');
+    hits++;
+    req.socket.destroy();
+  });
+  await new Promise((r) => owner.listen(PORT, "127.0.0.1", r));
+  t.after(() => owner.close());
+  const home = scratch(t);
+  writeFileSync(join(home, "token"), "t");
+  const client = await startClient(t, { home, port: PORT });
+  const answer = await client.call("flow_generate", { project: "T", scenes: [{ prompt: "a", type: "image" }] });
+  assert.equal(hits, 1);
+  assert.equal(answer.error, true);
+});

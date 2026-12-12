@@ -1,11 +1,8 @@
-import { execFile } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { promisify } from "node:util";
 import { HOME_DIR } from "./chrome.js";
+import { FFMPEG, probe, run } from "./media.js";
 
-const run = promisify(execFile);
-const FFMPEG = process.env.FLOW_MCP_FFMPEG ?? "ffmpeg";
 const KEY_FILE = join(HOME_DIR, "gemini-key");
 const MODEL = process.env.FLOW_MCP_GEMINI_TTS ?? "gemini-2.5-flash-preview-tts";
 
@@ -93,13 +90,13 @@ export async function speakWithGemini(text: string, voice: string, target: strin
   const rate = Number(part.inlineData.mimeType?.match(/rate=(\d+)/)?.[1] ?? 24000);
   const raw = target.replace(/\.\w+$/, "") + ".pcm";
   writeFileSync(raw, Buffer.from(part.inlineData.data, "base64"));
-  await run(FFMPEG, [
-    "-y", "-f", "s16le", "-ar", String(rate), "-ac", "1", "-i", raw,
-    "-af", "highpass=f=80,loudnorm=I=-16:TP=-1.5:LRA=11", "-ar", "48000", "-ac", "2", target,
-  ]);
-  const { stdout } = await run("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", target]);
-  const duration = Number(stdout.trim());
-  writeFileSync(raw, "");
-  await run("rm", ["-f", raw]).catch(() => {});
-  return { output: target, duration };
+  try {
+    await run(FFMPEG, [
+      "-y", "-f", "s16le", "-ar", String(rate), "-ac", "1", "-i", raw,
+      "-af", "highpass=f=80,loudnorm=I=-16:TP=-1.5:LRA=11", "-ar", "48000", "-ac", "2", target,
+    ]);
+  } finally {
+    rmSync(raw, { force: true });
+  }
+  return { output: target, duration: (await probe(target, false)).duration };
 }

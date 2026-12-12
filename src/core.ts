@@ -1,8 +1,8 @@
-import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { z } from "zod";
-import { assemble, voiceTrack } from "./assemble.js";
+import { assemble } from "./assemble.js";
 import { GEMINI_VOICES, geminiKey, saveGeminiKey, speakWithGemini } from "./gemini.js";
 import { KOKORO_DEFAULT_VOICE, KOKORO_MB, KOKORO_VOICES, kokoroReady, speakWithKokoro } from "./kokoro.js";
 import { extractFirstFrame, extractFrameAt, extractLastFrame } from "./chain.js";
@@ -11,6 +11,7 @@ import { presenter } from "./presenter.js";
 import { toRemotion } from "./remotion.js";
 import { CLASSIC_ASPECTS, IMAGE_ASPECTS, characterLook, createCharacter, createProject, downloadAsset, downloadCollection, trashAsset, editCharacter, getFlowState, listAssets, forgetCharacter, listCharacters, rememberCharacter, runJob } from "./flow.js";
 import { HOME_DIR } from "./chrome.js";
+import { safeName } from "./files.js";
 import { JobQueue, type Job } from "./queue.js";
 import { BIN, COMPUTER, moveToBin } from "./platform.js";
 import { TECHNIQUES, techniqueById } from "./techniques.js";
@@ -18,7 +19,7 @@ import { TECHNIQUES, techniqueById } from "./techniques.js";
 export const OUTPUT_ROOT = process.env.FLOW_MCP_OUTPUT ?? join(homedir(), "flow-mcp-out");
 const words = (s: string) => s.split(/[^a-z0-9]+/i).filter((w) => w.length > 3).map((w) => w.toLowerCase());
 
-export const projectDir = (project: string) => resolve(OUTPUT_ROOT, project.replace(/[^\w.-]+/g, "_"));
+export const projectDir = (project: string) => resolve(OUTPUT_ROOT, safeName(project));
 
 const sceneSchema = z.object({
   prompt: z.string().min(1).describe("Full English prompt for one clip: action, shot and camera move, location, style, light, sound."),
@@ -283,7 +284,7 @@ export const shapes = {
         ring_color: z.string().optional(),
       })
       .optional(),
-    size: z.string().regex(/^\d{2,4}x\d{2,4}$/).optional().describe("Film size. Default 1920x1080."),
+    size: z.string().regex(/^\d{2,4}x\d{2,4}$/).optional().describe("Film size. Default 1920x1080, or 1080x1920 when the recording is upright."),
     output_name: z.string().optional(),
   },
   remotion: {
@@ -696,15 +697,7 @@ export class LocalCore implements Core {
     return { dir, files };
   }
 
-  async assemble({ project, voice_lines, ...rest }: Args<"assemble">) {
-    const dir = projectDir(project);
-    if (!voice_lines?.length) return assemble({ dir, ...rest });
-    mkdirSync(dir, { recursive: true });
-    const track = await voiceTrack(voice_lines, join(dir, `${rest.output_name.replace(/[^\w.-]+/g, "_")}-voice.wav`));
-    const film = await assemble({ dir, ...rest, voiceover: track.file });
-    return { ...film, voice: track };
-  }
-
+  assemble = assembleHere;
   transcribe = transcribeHere;
   caption_preview = captionPreviewHere;
   captions = captionsHere;
@@ -875,9 +868,11 @@ export class LocalCore implements Core {
   voices = voicesHere;
   narrate = narrateHere;
 
-  async techniques({ category }: Args<"techniques">) {
-    return TECHNIQUES.filter((t) => !category || t.category === category);
-  }
+  techniques = techniquesHere;
+}
+
+export async function techniquesHere({ category }: Args<"techniques">) {
+  return TECHNIQUES.filter((t) => !category || t.category === category);
 }
 
 // Narration never touches Chrome, so it runs in whichever process gets the call. A client then never depends on the
@@ -888,26 +883,52 @@ export async function voicesHere() {
   return { kokoro: KOKORO_VOICES, kokoro_ready: kokoroReady(), kokoro_mb: KOKORO_MB, gemini: GEMINI_VOICES, gemini_ready: Boolean(geminiKey()), place };
 }
 
-export async function narrateHere({ project, text, voice, engine, speed, style }: Args<"narrate">) {
-  const output_dir = projectDir(project);
-  mkdirSync(output_dir, { recursive: true });
-  const taken = readdirSync(output_dir).map((f) => Number(f.match(/^narration-(\d+)/)?.[1] ?? 0));
-  const target = join(output_dir, `narration-${String(Math.max(0, ...taken) + 1).padStart(2, "0")}.m4a`);
+export async function assembleHere({ project, ...a }: Args<"assemble">) {
+  return assemble({ dir: projectDir(project), ...a });
+}
+
+// Lines are often recorded several at a time, so each takes its number at once by making the empty file: counting the
+// files alone gave them all the same one.
+function nextNarration(dir: string): string {
+  mkdirSync(dir, { recursive: true });
+  for (let n = Math.max(0, ...readdirSync(dir).map((f) => Number(f.match(/^narration-(\d+)/)?.[1] ?? 0))) + 1; ; n++) {
+    const file = join(dir, `narration-${String(n).padStart(2, "0")}.m4a`);
+    try {
+      writeFileSync(file, "", { flag: "wx" });
+      return file;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+    }
+  }
+}
+
+export async function narrateHere(a: Args<"narrate">) {
+  const output_dir = projectDir(a.project);
+  const target = nextNarration(output_dir);
+  try {
+    return { output_dir, credits: 0, ...(await record(a, target)) };
+  } catch (err) {
+    rmSync(target, { force: true });
+    throw err;
+  }
+}
+
+async function record({ text, voice, engine, speed, style }: Args<"narrate">, target: string) {
   const line = text.trim();
   if (engine === "kokoro") {
     const v = voice ?? KOKORO_DEFAULT_VOICE;
-    return { output_dir, credits: 0, engine, voice: v, ...(await speakWithKokoro(line, v, target, speed)) };
+    return { engine, voice: v, ...(await speakWithKokoro(line, v, target, speed)) };
   }
   const v = voice ?? "Charon";
   try {
-    return { output_dir, credits: 0, engine, voice: v, ...(await speakWithGemini(line, v, target, style)) };
+    return { engine, voice: v, ...(await speakWithGemini(line, v, target, style)) };
   } catch (err) {
     // The free AI Studio tier has a daily limit. Running out of it should not stop the film: Kokoro records the line
     // now, and the note says how to get the Google voice back once the limit resets.
     if (!/\b429\b|quota|RESOURCE_EXHAUSTED|rate limit/i.test(String((err as Error).message))) throw err;
     const spoken = await speakWithKokoro(line, KOKORO_DEFAULT_VOICE, target);
     return {
-      output_dir, credits: 0, engine: "kokoro", voice: KOKORO_DEFAULT_VOICE, fell_back_from: "gemini", ...spoken,
+      engine: "kokoro", voice: KOKORO_DEFAULT_VOICE, fell_back_from: "gemini", ...spoken,
       note: `Google AI Studio's daily limit is used up, so this take was recorded with Kokoro (${KOKORO_DEFAULT_VOICE}) instead. Record it again with ${v} once the limit resets.`,
     };
   }

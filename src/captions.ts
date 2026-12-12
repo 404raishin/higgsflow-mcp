@@ -1,12 +1,12 @@
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { cpus, homedir, tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
-import { promisify } from "node:util";
 import { chromium, type Browser, type Page } from "playwright-core";
 
 import { chromeExecutable, HOME_DIR } from "./chrome.js";
+import { freeName, safeName } from "./files.js";
+import { FFMPEG, probe, run } from "./media.js";
 import { FFMPEG_HINT, IS_MAC, IS_WIN } from "./platform.js";
 
 // Captions in the style short-form apps use, burned into the picture. The words and their timings come from
@@ -14,9 +14,6 @@ import { FFMPEG_HINT, IS_MAC, IS_WIN } from "./platform.js";
 // does the drawing because Homebrew's ffmpeg is built without any text filter (no ass, subtitles or drawtext), and
 // Chrome is already a requirement - so the same code runs on a Mac and on Windows with nothing extra to install.
 
-const run = promisify(execFile);
-const FFMPEG = process.env.FLOW_MCP_FFMPEG ?? "ffmpeg";
-const FFPROBE = process.env.FLOW_MCP_FFPROBE ?? "ffprobe";
 const WHISPER = process.env.FLOW_MCP_WHISPER ?? "whisper-cli";
 // Transcripts and preview stills; the panel is allowed to show pictures from here.
 export const CACHE_DIR = join(HOME_DIR, "captions");
@@ -224,29 +221,6 @@ function fetchModel(kind: SpeechModel): Promise<string> {
     .finally(() => fetching.delete(kind));
   fetching.set(kind, job);
   return job;
-}
-
-async function probe(file: string, needPicture = true): Promise<{ width: number; height: number; duration: number; audio?: string }> {
-  if (!existsSync(file)) throw new Error(`No video at ${file}.`);
-  const { stdout } = await run(
-    FFPROBE,
-    ["-v", "error", "-show_entries", "stream=codec_type,codec_name,width,height:stream_side_data=rotation:stream_tags=rotate:format=duration", "-of", "json", file],
-    BIG,
-  ).catch((err: NodeJS.ErrnoException) => {
-    if (err.code === "ENOENT") throw new Error(`ffmpeg is not installed. Install it with: ${FFMPEG_HINT}`);
-    throw new Error(`"${basename(file)}" isn't a playable video.`);
-  });
-  const data = JSON.parse(stdout) as {
-    streams: { codec_type: string; codec_name?: string; width?: number; height?: number; side_data_list?: { rotation?: number }[]; tags?: { rotate?: string } }[];
-    format: { duration?: string };
-  };
-  const v = data.streams.find((s) => s.codec_type === "video");
-  if (!needPicture && !v) return { width: 0, height: 0, duration: Number(data.format.duration ?? 0), audio: data.streams.find((s) => s.codec_type === "audio")?.codec_name };
-  if (!v?.width || !v.height) throw new Error(`"${basename(file)}" has no picture to put captions on.`);
-  // Phone videos are often stored sideways with a rotation flag; ffmpeg turns them upright, so measure them upright.
-  const rotation = Math.abs(Number(v.side_data_list?.find((d) => d.rotation !== undefined)?.rotation ?? v.tags?.rotate ?? 0)) % 180;
-  const [width, height] = rotation === 90 ? [v.height, v.width] : [v.width, v.height];
-  return { width, height, duration: Number(data.format.duration ?? 0), audio: data.streams.find((s) => s.codec_type === "audio")?.codec_name };
 }
 
 interface WhisperJson {
@@ -896,11 +870,7 @@ export async function burnCaptions(video: string, opts: CaptionOptions, output: 
 
 // "clip.mp4" -> "<dir>/clip-captions.mp4", then -captions-2 and so on, so nothing is ever overwritten.
 export function captionedName(dir: string, video: string): string {
-  const stem = basename(video, extname(video)).replace(/[^\w.-]+/g, "_");
-  for (let i = 1; ; i++) {
-    const out = join(dir, `${stem}-captions${i > 1 ? `-${i}` : ""}.mp4`);
-    if (!existsSync(out)) return out;
-  }
+  return freeName(join(dir, `${safeName(basename(video, extname(video)))}-captions.mp4`));
 }
 
 // A closing card for an ad or a film: big centred words over the film's own last frame, blurred and darkened, so the

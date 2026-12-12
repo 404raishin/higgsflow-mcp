@@ -1,15 +1,11 @@
-import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
-import { promisify } from "node:util";
+import { basename, join, resolve } from "node:path";
 
 import { renderEndCard } from "./captions.js";
+import { filmName, freeName, putInPlace, samePath } from "./files.js";
+import { FFMPEG, probe, run } from "./media.js";
 import { FFMPEG_HINT } from "./platform.js";
-
-const run = promisify(execFile);
-const FFMPEG = process.env.FLOW_MCP_FFMPEG ?? "ffmpeg";
-const FFPROBE = process.env.FLOW_MCP_FFPROBE ?? "ffprobe";
 
 export interface AssembleOptions {
   dir: string;
@@ -22,6 +18,8 @@ export interface AssembleOptions {
   // Pull the music down automatically while the voiceover speaks, and let it back up in the gaps.
   duck_music?: boolean;
   voiceover?: string;
+  // The voiceover as separate lines, each placed at its own moment (voiceTrack).
+  voice_lines?: VoiceLine[];
   output_name: string;
   hold_last_frame?: boolean;
   // One entry per clip, in play order: seconds to keep from each clip (null or missing keeps it whole).
@@ -40,13 +38,6 @@ export interface AssembleOptions {
   // Hold the last frame this long at the end, fading to black over its last `fade` seconds.
   end_hold?: { seconds: number; fade?: number };
   size?: string;
-}
-
-interface ClipInfo {
-  width: number;
-  height: number;
-  duration: number;
-  hasAudio: boolean;
 }
 
 type Crop = { x?: number; y?: number; w: number; h?: number };
@@ -208,50 +199,30 @@ async function ghostMarks(file: string, width: number, height: number, mark: { c
   return spans.map((sp) => ({ at: Math.max(0, sp.at - 0.07), to: sp.to + 1 / fps + 0.07, x: sp.x / sp.n, y: sp.y / sp.n }));
 }
 
-async function probe(file: string): Promise<ClipInfo> {
-  // A raw ffprobe dump ("moov atom not found") told the user nothing. Say which file and what to do about it.
-  const { stdout } = await run(FFPROBE, ["-v", "error", "-show_entries", "stream=codec_type,width,height,duration:format=duration", "-of", "json", file]).catch(() => {
-    throw new Error(`"${basename(file)}" isn't a playable video - it may be an unfinished download or a ZIP of several clips. Remove it, or pick other clips.`);
-  });
-  const data = JSON.parse(stdout) as { streams: { codec_type: string; width?: number; height?: number; duration?: string }[]; format: { duration: string } };
-  const video = data.streams.find((s) => s.codec_type === "video");
-  if (!video?.width || !video.height) throw new Error(`${file} has no video stream.`);
-  // A clip lasts as long as its PICTURE. AI clips carry 0.03-0.05 s more sound than picture, and the file's duration is
-  // the longer of the two, so each join padded the picture with repeated frames: a visible hitch at every cut.
-  const picture = Number(video.duration);
-  return {
-    width: video.width,
-    height: video.height,
-    duration: picture > 0 ? picture : Number(data.format.duration),
-    hasAudio: data.streams.some((s) => s.codec_type === "audio"),
-  };
-}
-
 // Clips are normally scene-NN.mp4, but a film can also be cut from clips pulled out of Flow (clip-NN) or restyled
-// ones (edit-NN). Narration takes and previously assembled films are never treated as footage.
-export function defaultClips(dir: string): string[] {
+// ones (edit-NN), in number order, the first take of each. Continued and lengthened shots (shot-NN, extend-NN) have no
+// known place among them, so they are named instead of dropped without a word. Narration takes and films made here are
+// never treated as footage.
+export function defaultClips(dir: string, film = "final"): { clips: string[]; left_out: string[] } {
   if (!existsSync(dir)) {
     throw new Error(`There's no "${basename(dir)}" folder in your films yet. Add clips with "Upload a video" or "From my films", or type the name of a folder that already has clips in it.`);
   }
-  const files = readdirSync(dir).filter((f) => /\.mp4$/i.test(f) && !/^narration-/i.test(f));
-  const numbered = new Map<string, string>();
-  for (const f of files.sort()) {
-    const key = f.match(/^((?:scene|clip|edit)-\d+)(-v\d+)?\.mp4$/i)?.[1];
-    if (key && !numbered.has(key)) numbered.set(key, join(dir, f));
+  const files = readdirSync(dir).filter((f) => /\.mp4$/i.test(f) && !/^narration-|-(endcard|captions(-\d+)?)\.mp4$/i.test(f) && f.toLowerCase() !== `${film}.mp4`.toLowerCase());
+  const takes = files.flatMap((f) => {
+    const m = f.match(/^(scene|clip|edit)-(\d+)(?:-v(\d+))?\.mp4$/i);
+    return m ? [{ f, kind: m[1].toLowerCase(), n: Number(m[2]), take: Number(m[3] ?? 1) }] : [];
+  });
+  if (takes.length) {
+    takes.sort((a, b) => a.kind.localeCompare(b.kind) || a.n - b.n || a.take - b.take);
+    const first = takes.filter((t, i) => i === 0 || t.kind !== takes[i - 1].kind || t.n !== takes[i - 1].n);
+    return { clips: first.map((t) => join(dir, t.f)), left_out: files.filter((f) => /^(shot|extend)-\d+/i.test(f)).sort() };
   }
-  if (numbered.size) return [...numbered.values()];
   // Nothing follows the naming scheme: fall back to every other mp4, oldest first, so a hand-named clip still works.
-  return files
+  const clips = files
     .map((f) => ({ f, t: statSync(join(dir, f)).mtimeMs }))
     .sort((a, b) => a.t - b.t)
     .map((x) => join(dir, x.f));
-}
-
-// Pulls the spoken track out of a generated clip so Flow's voices can be used as narration.
-export async function extractAudio(video: string, target: string): Promise<{ output: string; duration: number }> {
-  await run(FFMPEG, ["-y", "-i", video, "-vn", "-af", "highpass=f=80,acompressor=threshold=-18dB:ratio=3:attack=5:release=120,loudnorm=I=-16:TP=-1.5:LRA=11", "-ar", "48000", "-ac", "2", target]);
-  const { stdout } = await run(FFPROBE, ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", target]);
-  return { output: target, duration: Number(stdout.trim()) };
+  return { clips, left_out: [] };
 }
 
 export interface VoiceLine {
@@ -285,8 +256,7 @@ export async function voiceTrack(lines: VoiceLine[], out: string): Promise<{ fil
           throw new Error(err.code === "ENOENT" ? `ffmpeg is not installed (${FFMPEG_HINT}).` : `Could not cut voice line ${i + 1}: ${(err.stderr ?? String(err)).slice(-300)}`);
         },
       );
-      const { stdout } = await run(FFPROBE, ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", cut]);
-      const seconds = Number(stdout.trim());
+      const seconds = (await probe(cut, false)).duration;
       if (!(seconds > 0.05)) throw new Error(`Voice line ${i + 1} has no speech in it (from ${from}${l.to !== undefined ? ` to ${l.to}` : ""}).`);
       cuts.push({ file: cut, seconds });
     }
@@ -341,18 +311,57 @@ function musicCurve(points?: { at: number; volume: number }[]): string {
   return `,volume='if(lt(t,${p[0].at.toFixed(3)}),${p[0].volume.toFixed(3)},${expr})':eval=frame`;
 }
 
-// Joins the scene clips into one film, keeping their own sound and laying music / voiceover on top.
-export async function assemble(o: AssembleOptions): Promise<{ output: string; clips: string[]; duration: number; held_last_frame: number; loudness?: number }> {
-  // Clips can now come from anywhere, so the project folder the film is saved into may not exist yet.
-  if (o.clips?.length) mkdirSync(o.dir, { recursive: true });
-  const out = join(o.dir, o.output_name.replace(/[^\w.-]+/g, "_").replace(/(\.mp4)?$/, ".mp4"));
-  const clips = (o.clips?.length ? o.clips : defaultClips(o.dir)).filter((c) => c !== out);
+export interface Film {
+  output: string;
+  clips: string[];
+  left_out?: string[];
+  duration: number;
+  held_last_frame: number;
+  loudness?: number;
+  watermark?: string;
+  voice?: Awaited<ReturnType<typeof voiceTrack>>;
+}
+
+// Joins the scene clips into one film, keeping their own sound and laying music / voiceover on top. The film is made
+// under another name and takes its place only when it is whole: a cut that failed used to leave the old film empty.
+export async function assemble(o: AssembleOptions): Promise<Film> {
+  const stem = filmName(o.output_name);
+  const { clips, left_out } = o.clips?.length ? { clips: o.clips.map((c) => resolve(c)), left_out: [] } : defaultClips(o.dir, stem);
   if (!clips.length) throw new Error(`No clips found in ${o.dir}. Generate or download a clip first, or pass clips explicitly.`);
-  for (const f of [...clips, o.music, o.voiceover, ...(o.inserts ?? []).map((x) => x.clip)]) if (f && !existsSync(f)) throw new Error(`File not found: ${f}`);
+  const inputs = [...clips, o.music, o.voiceover, ...(o.inserts ?? []).map((x) => x.clip)].filter((f): f is string => Boolean(f));
+  for (const f of inputs) if (!existsSync(f)) throw new Error(`File not found: ${f}`);
+  // Clips can come from anywhere, so the project folder the film is saved into may not exist yet.
+  mkdirSync(o.dir, { recursive: true });
+  const wanted = join(o.dir, `${stem}.mp4`);
+  const work = mkdtempSync(join(tmpdir(), "flow-film-"));
+  // Next to the film, so that moving it into place is instant; not called .mp4, so nothing takes it for a clip.
+  const part = join(o.dir, `${stem}.${basename(work)}.part`);
+  try {
+    const voice = o.voice_lines?.length ? await voiceTrack(o.voice_lines, join(work, "voice.wav")) : undefined;
+    const film = await cut({ ...o, voiceover: voice?.file ?? o.voiceover }, clips, part, work);
+    const output = putInPlace(part, inputs.some((f) => samePath(f, wanted)) ? freeName(wanted) : wanted);
+    // Captions are timed from <film>-voice.wav, so that has to be the voice of this cut and no other.
+    const track = output.replace(/\.mp4$/, "-voice.wav");
+    if (voice) copyFileSync(voice.file, track);
+    else if (existsSync(track) && !(o.voiceover && samePath(o.voiceover, track))) renameSync(track, freeName(output.replace(/\.mp4$/, "-voice-old.wav")));
+    return { output, clips, ...(left_out.length ? { left_out } : {}), ...film, ...(voice ? { voice: { ...voice, file: track } } : {}) };
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+    rmSync(part, { force: true });
+  }
+}
+
+async function cut(o: AssembleOptions, footage: string[], output: string, work: string): Promise<Pick<Film, "duration" | "held_last_frame" | "loudness" | "watermark">> {
+  const clips = [...footage];
+  // A clip lasts as long as its PICTURE; its sound is trimmed to that below.
+  const measure = async (file: string) => {
+    const m = await probe(file);
+    return { width: m.width, height: m.height, duration: m.picture, hasAudio: Boolean(m.audio) };
+  };
 
   // Trimming lives here, so a dead second at the start of a take or an awkward pause at its end never needs a
   // separate editor. The window is clamped to the clip, so a slightly long "to" is harmless.
-  let infos = await Promise.all(clips.map(probe));
+  let infos = await Promise.all(clips.map(measure));
   const windows = clips.map((_, i) => {
     const t = o.trims?.[i];
     const from = Math.min(Math.max(0, t?.from ?? 0), Math.max(0, infos[i].duration - 0.2));
@@ -388,7 +397,7 @@ export async function assemble(o: AssembleOptions): Promise<{ output: string; cl
     (o.inserts ?? []).map(async (x) => {
       if (x.over < 1 || x.over > userClips) throw new Error(`Insert "${basename(x.clip)}" covers clip ${x.over}, but the film has ${userClips} clip(s).`);
       const k = x.over - 1;
-      const info = await probe(x.clip);
+      const info = await measure(x.clip);
       const from = Math.min(Math.max(0, x.from ?? 0), Math.max(0, info.duration - 0.2));
       const at = Math.min(Math.max(0, x.at), Math.max(0, infos[k].duration - 0.2));
       const seconds = Math.min(x.seconds ?? Infinity, info.duration - from, infos[k].duration - at);
@@ -397,19 +406,17 @@ export async function assemble(o: AssembleOptions): Promise<{ output: string; cl
   );
   if (o.end_card?.text.trim()) {
     // The card is made at the film's size from the last kept frame of the last clip, then joined like any other clip.
-    const work = mkdtempSync(join(tmpdir(), "flow-card-"));
     const last = clips.length - 1;
     const { width: w, height: h } = infos.reduce((a, b) => (b.width * b.height > a.width * a.height ? b : a));
     const still = join(work, "last.jpg");
     await run(FFMPEG, ["-y", "-ss", Math.max(0, windows[last].to - 0.1).toFixed(3), "-i", clips[last], "-frames:v", "1", "-q:v", "2", still]).catch(() => undefined);
     const png = await renderEndCard(o.end_card.text, w, h, still, join(work, "card.png"));
     const seconds = Math.min(10, Math.max(1, o.end_card.seconds ?? 2.5));
-    const card = join(o.dir, `${o.output_name.replace(/[^\w.-]+/g, "_").replace(/\.mp4$/, "")}-endcard.mp4`);
+    const card = join(work, "endcard.mp4");
     await run(FFMPEG, [
       "-y", "-loop", "1", "-t", seconds.toFixed(2), "-i", png, "-f", "lavfi", "-t", seconds.toFixed(2), "-i", "anullsrc=r=48000:cl=stereo",
       "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", "24", "-c:a", "aac", "-shortest", card,
     ]);
-    rmSync(work, { recursive: true, force: true });
     clips.push(card);
     windows.push({ from: 0, to: seconds, trimmed: false, crop: "", cw: 1, ch: 1, volume: 1, fadeIn: 0, fadeOut: 0, soften: 0, saturation: 1 });
     infos.push({ width: w, height: h, duration: seconds, hasAudio: true });
@@ -417,8 +424,7 @@ export async function assemble(o: AssembleOptions): Promise<{ output: string; cl
   // A narration longer than the footage would be cut off, so the last frame is held until the voice finishes.
   let hold = 0;
   if (o.hold_last_frame !== false && o.voiceover) {
-    const { stdout } = await run(FFPROBE, ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", o.voiceover]);
-    hold = Math.max(0, Number(stdout.trim()) + 0.6 - infos.reduce((sum, i) => sum + i.duration, 0));
+    hold = Math.max(0, (await probe(o.voiceover, false)).duration + 0.6 - infos.reduce((sum, i) => sum + i.duration, 0));
   }
   if (o.end_hold) hold = Math.max(hold, o.end_hold.seconds);
   // Size the film to the biggest clip so a 720p opener cannot pull a 1080p clip down with it, or to `size` when given
@@ -490,21 +496,19 @@ export async function assemble(o: AssembleOptions): Promise<{ output: string; cl
     input++;
   });
   let watermarkNote: string | undefined;
-  let markDir = "";
   let markBox: { cx: number; cy: number; r: number } | null = null;
   if (o.remove_watermark) {
-    markDir = mkdtempSync(join(tmpdir(), "flow-mark-"));
-    const mask = join(markDir, "mark.pgm");
     const samples = clips.slice(0, userClips).flatMap((file, i) => {
       const vf = `${windows[i].crop}scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2`;
       const span = windows[i].to - windows[i].from;
       const n = Math.max(6, Math.min(24, Math.round(span * 1.5)));
       return Array.from({ length: n }, (_, j) => ({ file, at: windows[i].from + (span * (j + 0.5)) / n, vf }));
     });
-    markBox = await watermarkMask(samples, width, height, mask, o.watermark_margin ?? 0);
+    markBox = await watermarkMask(samples, width, height, join(work, "mark.pgm"), o.watermark_margin ?? 0);
     if (markBox) {
       filters.push(`${infos.map((_, i) => `${vOut[i]}${aOut[i]}`).join("")}concat=n=${clips.length}:v=1:a=1[vraw][clipaudio]`);
-      filters.push(`[vraw]removelogo=filename=${mask.replace(/[\\:']/g, "\\$&")}[v]`);
+      // ffmpeg runs in the work folder, so the filter gets a bare name: a Windows path needs two layers of escaping here.
+      filters.push("[vraw]removelogo=filename=mark.pgm[v]");
       watermarkNote = "watermark painted out";
     } else {
       filters.push(`${infos.map((_, i) => `${vOut[i]}${aOut[i]}`).join("")}concat=n=${clips.length}:v=1:a=1[v][clipaudio]`);
@@ -544,28 +548,24 @@ export async function assemble(o: AssembleOptions): Promise<{ output: string; cl
   const level = o.loudness !== undefined ? `loudnorm=I=${Math.min(-9, Math.max(-30, o.loudness))}:TP=-1.5:LRA=11,aresample=48000` : "anull";
   filters.push(mix.length > 1 ? `${mix.join("")}amix=inputs=${mix.length}:duration=first:dropout_transition=0:normalize=0,${level}[a]` : `[clipaudio]${level}[a]`);
 
-  const output = out;
   args.push(
     "-filter_complex", filters.join(";"),
     "-map", picture, "-map", "[a]",
     "-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p",
     "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
-    output,
+    "-f", "mp4", output,
   );
   try {
-    await run(FFMPEG, args, { maxBuffer: 32 * 1024 * 1024 });
+    await run(FFMPEG, args, { maxBuffer: 32 * 1024 * 1024, cwd: work });
   } catch (err) {
     const e = err as NodeJS.ErrnoException & { stderr?: string };
     throw new Error(e.code === "ENOENT" ? `ffmpeg is not installed (${FFMPEG_HINT}).` : `ffmpeg failed: ${(e.stderr ?? String(e)).slice(-600)}`);
-  } finally {
-    if (markDir) rmSync(markDir, { recursive: true, force: true });
   }
   if (markBox) {
     const ghosts = await ghostMarks(output, width, height, markBox);
     if (ghosts.length) {
       // The same filled-sparkle fill as the main mark, moved onto each copy and switched on only while it shows: a box
       // fill (delogo) left a visible smudged rectangle on the wet floor.
-      const dir = mkdtempSync(join(tmpdir(), "flow-ghost-"));
       const R = markBox.r + 6 * (Math.min(width, height) / 1080);
       const steps = ghosts.map((g, n) => {
         const mask = Buffer.alloc(width * height);
@@ -574,17 +574,12 @@ export async function assemble(o: AssembleOptions): Promise<{ output: string; cl
           const ax = Math.abs(x - g.x) / R, ay = Math.abs(y - g.y) / R;
           if (Math.cbrt(ax * ax) + Math.cbrt(ay * ay) <= 1.15) mask[y * width + x] = 255;
         }
-        const file = join(dir, `ghost-${n}.pgm`);
-        writeFileSync(file, Buffer.concat([Buffer.from(`P5\n${width} ${height}\n255\n`), mask]));
-        return `removelogo=filename=${file.replace(/[\\:']/g, "\\$&")}:enable='between(t,${g.at.toFixed(2)},${g.to.toFixed(2)})'`;
+        writeFileSync(join(work, `ghost-${n}.pgm`), Buffer.concat([Buffer.from(`P5\n${width} ${height}\n255\n`), mask]));
+        return `removelogo=filename=ghost-${n}.pgm:enable='between(t,${g.at.toFixed(2)},${g.to.toFixed(2)})'`;
       });
-      const fixed = output.replace(/\.mp4$/, "") + "-ghosts.mp4";
-      try {
-        await run(FFMPEG, ["-y", "-v", "error", "-i", output, "-vf", steps.join(","), "-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", fixed], { maxBuffer: 32 * 1024 * 1024 });
-        renameSync(fixed, output);
-      } finally {
-        rmSync(dir, { recursive: true, force: true });
-      }
+      const fixed = join(work, "ghosts.mp4");
+      await run(FFMPEG, ["-y", "-v", "error", "-i", output, "-vf", steps.join(","), "-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", fixed], { maxBuffer: 32 * 1024 * 1024, cwd: work });
+      copyFileSync(fixed, output);
       watermarkNote = `watermark painted out, plus ${ghosts.length} brief second cop${ghosts.length === 1 ? "y" : "ies"} at ${ghosts.map((g) => `${g.at.toFixed(1)}-${g.to.toFixed(1)} s`).join(", ")}`;
     }
   }
@@ -595,18 +590,18 @@ export async function assemble(o: AssembleOptions): Promise<{ output: string; cl
     const target = Math.min(-9, Math.max(-30, o.loudness));
     lufs = await integratedLoudness(output);
     if (lufs !== undefined && Math.abs(lufs - target) > 0.3) {
-      const fixed = output.replace(/\.mp4$/, "") + "-level.mp4";
+      const fixed = join(work, "level.mp4");
       await run(FFMPEG, [
         "-y", "-i", output, "-c:v", "copy",
         "-af", `volume=${(target - lufs).toFixed(2)}dB,alimiter=limit=0.84:level=false:attack=2:release=50`,
         "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", fixed,
       ], { maxBuffer: 32 * 1024 * 1024 });
-      renameSync(fixed, output);
+      copyFileSync(fixed, output);
       lufs = await integratedLoudness(output);
     }
   }
   return {
-    output, clips, duration: infos.reduce((sum, i) => sum + i.duration, 0) + hold, held_last_frame: Number(hold.toFixed(2)),
+    duration: infos.reduce((sum, i) => sum + i.duration, 0) + hold, held_last_frame: Number(hold.toFixed(2)),
     ...(lufs !== undefined ? { loudness: Number(lufs.toFixed(1)) } : {}),
     ...(watermarkNote ? { watermark: watermarkNote } : {}),
   };
