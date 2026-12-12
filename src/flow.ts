@@ -92,6 +92,7 @@ function checkTab(): void {
 // Writes down that Flow is about to be asked, before the button is pressed.
 function markSent(job: Job, sent: Sent): void {
   job.sent = sent;
+  job.submitted = true;
   saveJobs();
 }
 
@@ -1440,12 +1441,15 @@ async function runGeneration(job: Job): Promise<string[]> {
   const clear = page.getByRole("button", { name: "Clear prompt" });
   if (await clear.isVisible().catch(() => false)) await clear.click();
 
-  job.credits = await applySettings(page, job);
-  if (job.credits > s.max_credits) {
+  const quoted = await applySettings(page, job);
+  if (quoted > s.max_credits) {
+    job.quoted_credits = quoted;
+    job.credits = 0;
     throw new Error(
-      `Flow quotes ${job.credits} credits for this scene, above max_credits=${s.max_credits}. Nothing was generated. Raise max_credits or pick a cheaper model/duration/variants.`,
+      `Flow quotes ${quoted} credits for this scene, above max_credits=${s.max_credits}. Nothing was generated. Raise max_credits or pick a cheaper model/duration/variants.`,
     );
   }
+  job.credits = quoted;
 
   if (s.first_frame) {
     await attachAsset(page, page.getByRole("button", { name: "Start", exact: true }), await uploadAsset(page, job, s.first_frame, "start"));
@@ -2156,6 +2160,8 @@ async function runExtend(job: Job): Promise<string[]> {
     throw new Error(`Flow's Extend Length slider did not land on ${seconds} s (it shows ${landed} s). Nothing was generated.`);
   }
   if (Number.isNaN(cost) || cost > s.max_credits) {
+    if (!Number.isNaN(cost)) job.quoted_credits = cost;
+    job.credits = 0;
     await leave();
     throw new Error(`Flow quotes ${quote} for this extension, above max_credits=${s.max_credits}. Nothing was generated. Raise max_credits or extend by fewer seconds.`);
   }

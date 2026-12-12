@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { LocalCore, schemas, type Core } from "./core.js";
+import { cleanError } from "./errors.js";
 import { PLAYBOOK } from "./playbook.js";
 import { RemoteCore } from "./remote.js";
 import { PORT, startServer } from "./server.js";
@@ -89,7 +90,7 @@ const reply = async (work: Promise<unknown>, extra: object = {}): Promise<ToolRe
     const body = Array.isArray(data) ? data : { ...(data as object), ...extra };
     return { content: [{ type: "text", text: JSON.stringify(body, null, 2) }] };
   } catch (err) {
-    return { content: [{ type: "text", text: JSON.stringify({ error: err instanceof Error ? err.message : String(err) }, null, 2) }], isError: true };
+    return { content: [{ type: "text", text: JSON.stringify({ error: cleanError(err) }, null, 2) }], isError: true };
   }
 };
 
@@ -112,7 +113,7 @@ const patient = async (tool: string, work: Promise<unknown>): Promise<unknown> =
     },
     (err) => {
       task.status = "failed";
-      task.error = err instanceof Error ? err.message : String(err);
+      task.error = cleanError(err);
     },
   );
   let timer: NodeJS.Timeout | undefined;

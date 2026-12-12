@@ -475,7 +475,7 @@ export const schemas = Object.fromEntries(Object.entries(shapes).map(([k, v]) =>
 
 type Args<K extends keyof typeof shapes> = z.infer<z.ZodObject<(typeof shapes)[K]>>;
 
-export const jobView = ({ id, status, params, files, attempts, credits, progress, note, error, failed_scenes }: Job) => ({
+export const jobView = ({ id, status, params, files, attempts, credits, quoted_credits, progress, note, error, failed_scenes }: Job) => ({
   id,
   status,
   project: params.output_dir,
@@ -483,6 +483,7 @@ export const jobView = ({ id, status, params, files, attempts, credits, progress
   prompt: params.prompt,
   attempts,
   credits,
+  ...(quoted_credits !== undefined ? { quoted_credits } : {}),
   progress,
   files,
   note,
@@ -721,7 +722,13 @@ export class LocalCore implements Core {
   }
 
   async retry({ job_ids }: Args<"retry">) {
-    const ids = job_ids ?? this.queue.list().filter((j) => !j.restored && (j.status === "failed" || j.failed_scenes?.length)).map((j) => j.id);
+    const currentProject = this.driver.openProject();
+    const ids =
+      job_ids ??
+      this.queue
+        .list()
+        .filter((j) => !j.restored && (!currentProject || !j.project || j.project === currentProject) && (j.status === "failed" || j.failed_scenes?.length))
+        .map((j) => j.id);
     const jobs: Job[] = [];
     for (const id of ids) {
       const job = this.queue.get(id);

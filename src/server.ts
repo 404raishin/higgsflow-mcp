@@ -8,6 +8,7 @@ import { z } from "zod";
 import { CACHE_DIR as CAPTIONS_DIR } from "./captions.js";
 import { HOME_DIR } from "./chrome.js";
 import { OUTPUT_ROOT, schemas, type Core } from "./core.js";
+import { cleanError } from "./errors.js";
 import { safeName } from "./files.js";
 
 export const PORT = Number(process.env.FLOW_MCP_PORT ?? 8787);
@@ -143,7 +144,7 @@ export async function startServer(
         res.destroy();
         return;
       }
-      const message = err instanceof z.ZodError ? err.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") : err instanceof Error ? err.message : String(err);
+      const message = err instanceof z.ZodError ? err.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") : cleanError(err);
       json(res, 400, { error: message });
     }
   });

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { cleanError } from "./errors.js";
 import { freeName } from "./files.js";
 
 export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
@@ -61,6 +62,8 @@ export interface Job {
   files: string[];
   attempts: number;
   credits?: number;
+  // Quoted cost when Flow's quote exceeded max_credits (nothing was generated, so credits stays 0).
+  quoted_credits?: number;
   progress?: string;
   note?: string;
   error?: string;
@@ -71,6 +74,8 @@ export interface Job {
   // The Flow project it runs in, so it goes back there and not to whatever is open by then.
   project?: string;
   sent?: Sent;
+  // True once a request was actually submitted to Flow on this run; pre-submit failures do not trigger pacing cooldown.
+  submitted?: boolean;
   // Picked up again after the tab or the program went away: scenes already on disk are not made twice.
   resumed?: boolean;
   // Read back from disk, from before this program started.
@@ -291,6 +296,7 @@ export class JobQueue {
         if (job.status !== "queued") continue;
         job.status = "running";
         job.restored = undefined;
+        job.submitted = false;
         job.attempts++;
         saveJobs();
         try {
@@ -298,13 +304,17 @@ export class JobQueue {
           job.status = "done";
           job.error = undefined;
         } catch (err) {
-          job.error = err instanceof Error ? err.message : String(err);
+          job.error = cleanError(err);
           // Failed tiles are already retried inside Flow (its own Retry button). Timeouts and other errors are never
           // retried automatically: Flow may already have spent credits.
           job.status = "failed";
         }
         job.finishedAt = new Date().toISOString();
-        this.lastFinished = Date.now();
+        // Only start the pacing cooldown when something was actually submitted to Flow (not on pre-submit quota,
+        // max_credits, or UI errors).
+        if (job.status === "done" || job.submitted || Boolean(job.sent)) {
+          this.lastFinished = Date.now();
+        }
         saveJobs();
       }
     } finally {
