@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
-import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import type { CDPSession, Locator, Page } from "playwright-core";
 import { HOME_DIR, getFlowPage, inEnglish, lastProject, projectRoot, rememberProject, signedOut } from "./chrome.js";
+import { freeName, keepTake, safeName } from "./files.js";
 import { saveJobs, type Job, type Sent } from "./queue.js";
 import { extractZip } from "./platform.js";
 
@@ -63,14 +64,16 @@ async function projectPage(want?: string): Promise<Page> {
 // ---- When the Flow tab goes away in the middle of a job --------------------------------------------------------
 // The Flow window looks like any other Chrome window, so people use it: they close it, or type another address into the
 // tab. Every step after that failed on a timeout, with a clip perhaps already paid for.
-let working: { page: Page; root: string; grid: boolean } | undefined;
+let working: { page: Page; root: string; away?: RegExp } | undefined;
 
 async function jobPage(job: Job): Promise<Page> {
   const page = await projectPage(job.project);
   job.project = projectRoot(page.url());
   const p = job.params;
-  // Edits, extensions and continuations open a clip themselves; everything else works in the grid from start to end.
-  working = { page, root: job.project!, grid: !p.edit_asset && !p.extend_asset && !p.continue_from };
+  // Edits, extensions and continuations open a clip themselves, and an image batch its collection; everything else works
+  // in the grid from start to end.
+  const away = p.edit_asset || p.extend_asset || p.continue_from ? undefined : p.agent_scenes ? /\/(edit|scene|character|tools?)(\/|$)/ : /\/(edit|scene|character|tools?|collection)(\/|$)/;
+  working = { page, root: job.project!, away };
   return page;
 }
 
@@ -79,7 +82,7 @@ const tabGone = (): boolean =>
   !!working &&
   (working.page.isClosed() ||
     projectRoot(working.page.url()) !== working.root ||
-    (working.grid && /\/(edit|scene|character|tools?)(\/|$)/.test(new URL(working.page.url()).pathname)));
+    !!working.away?.test(new URL(working.page.url()).pathname));
 
 // For the long waits: a page that is no longer Flow's shows no progress and no result, which looks like "not yet".
 function checkTab(): void {
@@ -101,6 +104,7 @@ const LOOK =
 export async function runJob(job: Job): Promise<string[]> {
   const p = job.params;
   const run = p.continue_from ? runContinue : p.agent_scenes ? runAgentBatch : p.edit_asset ? runEdit : p.extend_asset ? runExtend : runGeneration;
+  if (existsSync(UNATTENDED)) await jobPage(job).then(restoreAgent).catch(() => {});
   for (let lost = 0; ; ) {
     working = undefined;
     if (job.sent?.look) throw new Error(LOOK);
@@ -268,19 +272,22 @@ const TILE_ID_JS = `(tile) => {
   return title ? "title:" + title : undefined;
 }`;
 
-export async function mediaIds(page: Page): Promise<string[]> {
-  return page.evaluate(
-    (js) => [...document.querySelectorAll("flow-grid-tile-container")].map(eval(js)).filter(Boolean) as string[],
-    TILE_ID_JS,
-  );
-}
-
 // The grid is virtualised and the top bar hides once it is scrolled, so every step starts from the top,
 // where new tiles appear.
 async function scrollToTop(page: Page): Promise<void> {
   await page.evaluate(() => document.querySelectorAll(".page-container").forEach((e) => (e.scrollTop = 0)));
   await pause(page, 400);
 }
+
+// One screen down; false at the end of the grid.
+const scrollDown = (page: Page): Promise<boolean> =>
+  page.evaluate(() => {
+    const el = document.querySelector(".page-container");
+    if (!el) return false;
+    const before = el.scrollTop;
+    el.scrollTop = before + el.clientHeight * 0.8;
+    return el.scrollTop > before;
+  });
 
 // Titles survive re-scans; the signed thumbnail URL used as a fallback handle does not (Flow re-signs it), so
 // anything that has to find the same tile again should go through here.
@@ -300,31 +307,88 @@ const mediaTile = (page: Page, id: string) =>
     )
     .first();
 
-// A failed generation becomes a <flow-error-tile> ("Failed ... You have not been charged") with Flow's own Retry
-// button. Old failures can sit anywhere in the grid, so only error tiles above the first already-known tile count.
-export async function newErrorTiles(page: Page, known: Iterable<string>): Promise<number> {
-  return page.evaluate(([ids, js]: [string[], string]) => {
-    const seen = new Set(ids);
-    let errors = 0;
-    for (const tile of document.querySelectorAll("flow-grid-tile-container")) {
-      const id = (eval(js) as (t: Element) => string | undefined)(tile);
-      if (id && seen.has(id)) break;
-      if (tile.querySelector("flow-error-tile")) errors++;
-    }
-    return errors;
-  }, [[...known], TILE_ID_JS] as [string[], string]);
+// The tiles on screen, newest first, whatever order the recycling grid keeps them in.
+interface Tile {
+  // Its place among the page's tile elements, to act on this very one.
+  at: number;
+  id?: string;
+  label: string;
+  kind: "image" | "video" | "other";
+  percent?: string;
+  busy: boolean;
+  // A failed generation stays in the grid for good as a <flow-error-tile> with Flow's own words for why.
+  failed?: string;
 }
 
-// Flow says WHY on the tile (".error-message-text"): a busy server, or a policy refusal such as "This prompt might
-// violate our policies about generating prominent people". The second never succeeds on retry, so it must not be
-// retried and the user must see Flow's own words, not a generic "failed".
-async function errorReason(page: Page): Promise<string> {
-  return page
-    .locator("flow-grid-tile-container flow-error-tile")
-    .first()
-    .evaluate((el) => ((el.querySelector(".error-message-text") as HTMLElement | null)?.innerText || (el as HTMLElement).innerText).replace(/\s+/g, " ").trim())
-    .catch(() => "");
+async function topTiles(page: Page): Promise<Tile[]> {
+  return page.evaluate((js) => {
+    const idOf = eval(js) as (t: Element) => string | undefined;
+    const tiles = [...document.querySelectorAll("flow-grid-tile-container")].map((t, at) => {
+      const box = t.getBoundingClientRect();
+      const label = t.getAttribute("aria-label") ?? "";
+      const kind = t.querySelector("flow-video-tile") ? "video" : t.querySelector("flow-image-tile") ? "image" : "other";
+      const error = t.querySelector("flow-error-tile") as HTMLElement | null;
+      // A title such as "50% off" is not progress.
+      const percent = (t as HTMLElement).innerText.replace(label, "").match(/\d+%/)?.[0];
+      return {
+        at,
+        top: Math.round(box.top),
+        left: box.left,
+        id: idOf(t),
+        label,
+        kind: kind as "image" | "video" | "other",
+        percent,
+        // For the first seconds after Start generation, before any "NN%" shows, a new video tile is titled with the
+        // prompt itself and has no thumbnail; then it takes a short title of Flow's own and counts up; finished, it
+        // has its thumbnail (watched live 2026-10-16). Without its picture a tile is not finished.
+        busy:
+          !error &&
+          (!!percent ||
+            (kind === "video" && !t.querySelector('img[alt="Generated video thumbnail"], video')) ||
+            (kind === "image" && !t.querySelector("img"))),
+        failed: error ? ((error.querySelector(".error-message-text") as HTMLElement | null)?.innerText || error.innerText).replace(/\s+/g, " ").trim() : undefined,
+      };
+    });
+    return tiles.sort((a, b) => a.top - b.top || a.left - b.left);
+  }, TILE_ID_JS);
 }
+
+// How a tile is recognised later. A failed one has no name at all, and one still rendering will change its name.
+const FAILED = "failed";
+const RENDERING = "rendering";
+const markOf = (t: Tile): string => (t.failed !== undefined ? FAILED : t.label.startsWith("fm-") ? `title:${t.label}` : t.busy ? RENDERING : (t.id ?? `title:${t.label}`));
+const marksNow = async (page: Page): Promise<string[]> => (await topTiles(page)).map(markOf);
+
+// The tiles added above the ones there before Start was pressed, or undefined when the tiles on screen are not that
+// grid (scrolled down, another view). Going by "an id not seen before" alone took old failures, clips further down the
+// grid and other people's pictures for the result, and never saw a new clip that Flow gave the title of an old one. So
+// the old tiles are found again as a row, in their order, and whatever sits above them is new.
+// `unsure`: a tile that was above them is gone or has another name, so one of the new ones may be that one.
+export async function newTiles(page: Page, before: string[]): Promise<{ tiles: Tile[]; unsure: boolean } | undefined> {
+  if (await page.evaluate(() => [...document.querySelectorAll(".page-container")].some((e) => e.scrollTop > 0))) return undefined;
+  const now = await topTiles(page);
+  const marks = now.map(markOf);
+  // The longest run of old tiles still there, with gaps: length[i][j] counts it from before[i] and marks[j] on.
+  const length = before.map(() => marks.map(() => 0).concat(0)).concat([marks.map(() => 0).concat(0)]);
+  const same = (i: number, j: number) => before[i] !== RENDERING && before[i] === marks[j];
+  for (let i = before.length - 1; i >= 0; i--)
+    for (let j = marks.length - 1; j >= 0; j--) length[i][j] = Math.max(length[i + 1][j], length[i][j + 1], same(i, j) ? length[i + 1][j + 1] + 1 : 0);
+  if (!length[0][0]) {
+    // Nothing to go by but unfinished tiles, as when a project's very first clip is still rendering: count them.
+    return before.some((m) => m !== RENDERING) ? undefined : { tiles: now.slice(0, Math.max(0, now.length - before.length)), unsure: before.length > 0 };
+  }
+  // Of two tiles that look the same, the lower one is the old one.
+  for (let j = marks.length - 1; ; j--) {
+    const i = before.findIndex((_, i) => same(i, j) && length[i + 1][j + 1] + 1 === length[0][0]);
+    if (i < 0) continue;
+    const rendering = before.slice(0, i).filter((m) => m === RENDERING).length;
+    return { tiles: now.slice(0, Math.max(0, j - rendering)), unsure: i > 0 };
+  }
+}
+
+// Flow says WHY a generation failed: a busy server, or a policy refusal such as "This prompt might violate our policies
+// about generating prominent people". The second never succeeds on retry, so it must not be retried and the user must
+// see Flow's own words, not a generic "failed".
 const POLICY = /polic|violat|prominent|safety|not allowed|guideline/i;
 
 // Flow's Retry replaces the failed tile with a fresh render of the same prompt and settings, free of charge.
@@ -339,104 +403,52 @@ async function retryErrorTile(page: Page, tile: Locator): Promise<boolean> {
   return true;
 }
 
-// Big batches put more new tiles in the grid than Flow renders at once, so this walks down from the top, pressing
-// Retry on every failed tile it meets, until it reaches a tile that existed before the job (or the end of the grid).
-// Agent-mode failures offer no Retry button; the walk then stops and reports what it counted.
-export async function retryNewErrorTiles(
-  page: Page,
-  known: Iterable<string>,
-  dryRun = false,
-): Promise<{ errors: number; reachedKnown: boolean; retried: number }> {
-  const ids = [...known];
-  let errors = 0;
-  let retried = 0;
-  let reachedKnown = false;
-  let retryable = true;
-  for (let pass = 0; pass < 80; pass++) {
-    await scrollToTop(page);
-    let found = false;
-    for (let step = 0; step < 60 && !found && !reachedKnown; step++) {
-      const state = await page.evaluate(([known, js]: [string[], string]) => {
-        const seen = new Set(known);
-        for (const tile of document.querySelectorAll("flow-grid-tile-container")) {
-          const id = (eval(js) as (t: Element) => string | undefined)(tile);
-          const name = tile.getAttribute("aria-label");
-          if ((id && seen.has(id)) || (name && seen.has(name))) return "known";
-          if (tile.querySelector("flow-error-tile")) return "error";
-        }
-        return "none";
-      }, [ids, TILE_ID_JS] as [string[], string]);
-      if (state === "known") reachedKnown = true;
-      else if (state === "error") {
-        found = true;
-        errors++;
-        if (dryRun) break;
-        retryable = await retryErrorTile(page, page.locator("flow-grid-tile-container:has(flow-error-tile)").first());
-        if (!retryable) break;
-        retried++;
-      } else {
-        const moved = await page.evaluate(() => {
-          const el = document.querySelector(".page-container");
-          if (!el) return false;
-          const top = el.scrollTop;
-          el.scrollTop = top + el.clientHeight * 0.8;
-          return el.scrollTop > top;
-        });
-        if (!moved) reachedKnown = true;
-        await pause(page, 400);
-      }
-    }
-    // A successful Retry reshuffles the grid (the new render jumps to the top), so the walk starts again.
-    if (!found || dryRun || !retryable) break;
-  }
-  await scrollToTop(page);
-  return { errors, reachedKnown, retried };
-}
-
 type MediaKind = "image" | "video";
 
-// New tiles that can be the result we are waiting for. Three things looked "new" here without being it (2026-10-09:
-// 31 finished clips reported failed with "tile menu has no Download item. It offered: Delete"):
-// - our OWN uploads (first/last frames, references - always named fm-<job>-...): an upload's tile shows up while it is
-//   still processing and only gets its final id a moment later, after the "before" snapshot, so it read as new;
-// - a tile of the wrong kind, such as the still that "Save frame" makes on the way to a continuation clip;
-// - a tile still rendering ("NN%").
-export async function freshMedia(page: Page, before: string[], kind?: MediaKind): Promise<string[]> {
-  const tiles = await page.evaluate(
-    (js) => {
-      const idOf = eval(js) as (t: Element) => string | undefined;
-      return [...document.querySelectorAll("flow-grid-tile-container")].map((t) => ({
-        id: idOf(t),
-        kind: t.querySelector("flow-video-tile") ? "video" : t.querySelector("flow-image-tile") ? "image" : "other",
-        label: t.getAttribute("aria-label") ?? "",
-        // For the first seconds after Start generation, before any "NN%" shows, a new video tile is titled with the
-        // prompt itself and has no thumbnail; then it takes a short title of Flow's own and counts up; finished, it
-        // has its thumbnail (watched live 2026-10-16, a 4 s clip: prompt title at 9 s, "0%" at 12 s, 100% at 34 s,
-        // thumbnail at 35 s). The old test - no "NN%" means done - took the tile in those first seconds and lost a
-        // user's clip. A video without its thumbnail counts as busy.
-        busy:
-          /\d+%/.test((t as HTMLElement).innerText) ||
-          (!!t.querySelector("flow-video-tile") && !t.querySelector('img[alt="Generated video thumbnail"], video')),
-      }));
-    },
-    TILE_ID_JS,
-  );
-  const ours = tiles.filter((t) => t.id && !before.includes(t.id) && !t.label.startsWith("fm-") && !t.busy && (!kind || t.kind === kind));
-  return [...new Set(ours.map((t) => t.id!))];
-}
+// Our own uploads (first and last frames, references) are never the result, nor is a tile of the wrong kind such as the
+// still that "Save frame" makes on the way to a continuation.
+const couldBe = (t: Tile, kind: MediaKind): boolean => !t.label.startsWith("fm-") && (t.kind === kind || (t.failed !== undefined && t.kind === "other"));
 
-async function waitForNewMedia(page: Page, before: string[], count: number, timeoutMs: number, job?: Job, kind?: MediaKind): Promise<string[]> {
+async function waitForNewMedia(
+  page: Page,
+  before: string[],
+  count: number,
+  timeoutMs: number,
+  kind: MediaKind,
+  job?: Job,
+  // The scene's prompt, when Flow keeps it word for word: tells the result from a clip somebody else started meanwhile.
+  prompt?: string,
+): Promise<string[]> {
   const deadline = Date.now() + timeoutMs;
   let retriesLeft = job?.params.retries ?? 1;
   let failures = 0;
   let seen = "";
+  const others = new Set<string>();
+  const checked = new Set<string>();
   while (Date.now() < deadline) {
     await pause(page, 2000);
     checkTab();
-    const fresh = await freshMedia(page, before, kind);
-    // New tiles are listed first, so anything beyond the requested count is not ours.
-    if (fresh.length >= count) {
-      const picked = fresh.slice(0, count);
+    const added = await newTiles(page, before);
+    const mine = (added?.tiles ?? []).filter((t) => couldBe(t, kind) && !others.has(t.id ?? ""));
+    if (!added || (added.unsure && !mine.length)) {
+      // Somebody scrolled the grid or picked a filter in the left-hand menu.
+      await showAllMedia(page);
+      await scrollToTop(page);
+      continue;
+    }
+    const ready = mine.filter((t) => !t.busy && t.failed === undefined && t.id);
+    if (prompt && (added.unsure || mine.length > count)) {
+      const unsure = ready.find((t) => !checked.has(t.id!));
+      if (unsure) {
+        checked.add(unsure.id!);
+        const stored = lettersOnly(await promptOf(page, unsure.id!).catch(() => ""));
+        if (stored && stored !== lettersOnly(prompt)) others.add(unsure.id!);
+        await clearPrompt(page);
+        continue;
+      }
+    }
+    if (ready.length >= count) {
+      const picked = ready.slice(0, count).map((t) => t.id!);
       // A video has no media id and is tracked by its title, which Flow may still change right after finishing: take
       // it only once the same titles show twice running, or the download looks for a name that no longer exists.
       const settled = !picked.some((id) => id.startsWith("title:")) || picked.join("|") === seen;
@@ -445,14 +457,11 @@ async function waitForNewMedia(page: Page, before: string[], count: number, time
       if (job) job.progress = "Flow is finishing the video";
       continue;
     }
-    const progress = await page.evaluate(() =>
-      [...document.querySelectorAll("flow-grid-tile-container")].slice(0, 8).map((t) => (t as HTMLElement).innerText.match(/\d+%/)?.[0]).filter(Boolean),
-    );
-    if (job) job.progress = progress.join(", ") || undefined;
-    const errors = progress.length ? 0 : await newErrorTiles(page, before);
-    if (!errors) continue;
-    failures += errors;
-    const reason = await errorReason(page);
+    if (job) job.progress = mine.map((t) => t.percent).filter(Boolean).join(", ") || undefined;
+    const failed = mine.filter((t) => t.failed !== undefined);
+    if (!failed.length || mine.some((t) => t.busy)) continue;
+    failures += failed.length;
+    const reason = failed[0].failed!;
     if (POLICY.test(reason)) {
       if (job) job.sent = undefined;
       const hint = /prominent|public figure|celebrit/i.test(reason)
@@ -463,14 +472,18 @@ async function waitForNewMedia(page: Page, before: string[], count: number, time
     if (retriesLeft > 0) {
       retriesLeft--;
       if (job) job.progress = "Flow failed, retrying";
-      const retried = await retryErrorTile(page, page.locator("flow-grid-tile-container:has(flow-error-tile)").first());
-      if (retried) continue;
+      if (await retryErrorTile(page, page.locator("flow-grid-tile-container").nth(failed[0].at))) continue;
     }
-    if (fresh.length) return fresh;
+    if (ready.length) return ready.map((t) => t.id!);
     if (job) job.sent = undefined;
     throw new Error(`Flow failed this generation ${failures} time(s) ("${reason || "Sorry, this image/video failed to generate"}"). Nothing was charged. Try again later or reword the prompt.`);
   }
   throw new Error(`Timed out after ${Math.round(timeoutMs / 1000)}s waiting for Flow to finish.`);
+}
+
+async function clearPrompt(page: Page): Promise<void> {
+  const clear = page.getByRole("button", { name: "Clear prompt" });
+  if (await clear.isVisible().catch(() => false)) await clear.click().catch(() => {});
 }
 
 async function openSettings(page: Page): Promise<void> {
@@ -688,23 +701,39 @@ async function uploadAsset(page: Page, job: Job, file: string, label: string): P
   // If someone trashed the asset in Flow since, attaching it fails; restart the server to forget it.
   if (known) return known;
   const name = `fm-${job.id}-${label}${extname(file).toLowerCase()}`;
-  const staged = join(mkdtempSync(join(tmpdir(), "flow-mcp-")), name);
-  stageCopy(file, staged);
-  await scrollToTop(page);
-  await page.getByRole("button", { name: "Add media menu" }).click();
-  const chooser = page.waitForEvent("filechooser", { timeout: 10_000 });
-  await page.getByRole("menuitem", { name: "Upload", exact: true }).click();
-  await (await chooser).setFiles(staged);
-  await waitForUpload(page, name, 90_000);
+  const staging = mkdtempSync(join(tmpdir(), "flow-mcp-"));
+  try {
+    stageCopy(file, join(staging, name));
+    await scrollToTop(page);
+    await page.getByRole("button", { name: "Add media menu" }).click();
+    const chooser = page.waitForEvent("filechooser", { timeout: 10_000 });
+    await page.getByRole("menuitem", { name: "Upload", exact: true }).click();
+    await (await chooser).setFiles(join(staging, name));
+    await waitForUpload(page, name, 90_000);
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
   if (project) uploaded.set(key, name);
   return name;
 }
 
 const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-// Options read "<name>", "<name> Image|Video|Avatar" or "<voice> <description>", so match on the leading name.
-const optionByName = (list: Locator, name: string) =>
-  list.getByRole("option", { name: new RegExp(`^${escapeRe(name)}`, "i") }).first();
+// The option that stands for `name` in an open picker. Options read "<name> Image|Video", a bare character name, or
+// "<voice> <description>"; a long title is cut with "…" (read live 2026-12-12). The whole name counts first: "Me" also
+// begins "Metal bottle on a table".
+async function optionByName(list: Locator, name: string): Promise<Locator | undefined> {
+  if (!(await list.isVisible().catch(() => false))) return undefined;
+  const said = name.trim().toLowerCase();
+  const names = [...(await list.ariaSnapshot()).matchAll(/- option "((?:[^"\\]|\\.)*)"/g)].map((m) => m[1].replace(/\\(.)/g, "$1").replace(/ (Image|Video|Avatar|Character|Voice)$/, "").toLowerCase());
+  const at = (i: number) => list.getByRole("option").nth(i);
+  const whole = names.indexOf(said);
+  if (whole >= 0) return at(whole);
+  const near = names.flatMap((n, i) => (n.startsWith(said) || (n.endsWith("…") && said.startsWith(n.slice(0, -1).trim())) ? [i] : []));
+  if (new Set(near.map((i) => names[i])).size > 1)
+    throw new Error(`Several things in Flow start with "${name}": ${near.slice(0, 6).map((i) => `"${names[i]}"`).join(", ")}. Give the whole title. Nothing was generated.`);
+  return near.length ? at(near[0]) : undefined;
+}
 
 // The frame pickers attach on click; the ingredients picker only previews and needs "Add to prompt".
 // Option names are "<asset name>" or "<asset name> Image|Video", so match on the prefix.
@@ -732,19 +761,19 @@ export async function attachAsset(page: Page, opener: Locator, assetName: string
     await pause(page, 1000);
   }
   await list.waitFor({ state: "visible", timeout: 10_000 });
-  let option = optionByName(list, assetName);
+  let option = await optionByName(list, assetName);
   // Voices, characters and avatars live behind their own tabs, so look there when "All" does not have it.
-  if (!(await option.isVisible().catch(() => false))) {
+  if (!option) {
     for (const tab of ["Voices", "Characters", "Avatars", "Uploads"]) {
       const t = page.getByRole("tab", { name: tab, exact: true });
       if (!(await t.isVisible().catch(() => false))) continue;
       await t.click();
       await pause(page, 1200);
-      option = optionByName(list, assetName);
-      if (await option.isVisible().catch(() => false)) break;
+      option = await optionByName(list, assetName);
+      if (option) break;
     }
   }
-  await option.waitFor({ state: "visible", timeout: 10_000 });
+  if (!option) throw new Error(`Flow's media picker has nothing called "${assetName}" (flow_assets and flow_characters list the names). Nothing was generated.`);
   await option.click();
   const add = page.getByRole("button", { name: "Add to prompt", exact: true });
   if (await add.waitFor({ state: "visible", timeout: 1500 }).then(() => true, () => false)) await add.click().catch(() => {});
@@ -769,7 +798,7 @@ async function typePrompt(page: Page, prompt: string): Promise<void> {
 
 export type DownloadQuality = "original" | "upscaled";
 
-export async function downloadMedia(page: Page, mediaId: string, targetStem: string, quality: DownloadQuality = "original"): Promise<string[]> {
+async function downloadMedia(page: Page, mediaId: string, targetStem: string, quality: DownloadQuality = "original", job?: Job): Promise<string[]> {
   // A tile that has just finished rendering is still settling and the grid re-renders around it, so give it a moment.
   await scrollToTop(page);
   await pause(page, 2500);
@@ -783,7 +812,7 @@ export async function downloadMedia(page: Page, mediaId: string, targetStem: str
   // Grab the title NOW, while the id still resolves, so the download can re-find this exact tile later even if the
   // virtualised grid unmounts and remounts it between steps.
   const title = (await tile.getAttribute("aria-label").catch(() => null)) ?? undefined;
-  return downloadTile(page, tileByIdOrTitle(page, mediaId, title), targetStem, quality);
+  return downloadTile(page, tileByIdOrTitle(page, mediaId, title), targetStem, quality, { name: title, id: mediaId }, job);
 }
 
 type TileResolver = () => Promise<Locator>;
@@ -812,7 +841,7 @@ const DOWNLOAD_DIR = join(HOME_DIR, "downloads");
 // What Flow's own Chrome says it has downloaded, by download id: the file once it is complete. Only these files are ever
 // touched. Watching ~/Downloads for "something new" took whatever the user saved there from their own browser while a
 // job ran, and moved it into the project (replayed 2026-12-12 with a stand-in bank statement).
-const arrived = new Map<string, string | undefined>();
+const arrived = new Map<string, { name: string; file?: string }>();
 const downloadSessions = new WeakMap<Page, CDPSession>();
 
 // Playwright keeps a download in a per-connection temp file it can delete from under us; pointing Chrome itself at a
@@ -826,10 +855,11 @@ async function useOwnDownloadDir(page: Page): Promise<void> {
   if (!cdp) {
     cdp = await page.context().newCDPSession(page);
     downloadSessions.set(page, cdp);
-    cdp.on("Browser.downloadWillBegin", (e) => void arrived.set(e.guid, undefined));
+    cdp.on("Browser.downloadWillBegin", (e) => void arrived.set(e.guid, { name: e.suggestedFilename }));
     // The path is where Chrome really put it, also when another client has reset the folder: its own Downloads then.
     cdp.on("Browser.downloadProgress", (e) => {
-      if (e.state === "completed") arrived.set(e.guid, (e as { filePath?: string }).filePath ?? join(DOWNLOAD_DIR, e.guid));
+      const file = (e as { filePath?: string }).filePath ?? join(DOWNLOAD_DIR, e.guid);
+      if (e.state === "completed") arrived.set(e.guid, { name: arrived.get(e.guid)?.name ?? "", file });
     });
   }
   await cdp.send("Browser.setDownloadBehavior", { behavior: "allowAndName", downloadPath: DOWNLOAD_DIR, eventsEnabled: true });
@@ -838,14 +868,30 @@ async function useOwnDownloadDir(page: Page): Promise<void> {
 // The downloads known before a new one is asked for.
 const downloadsNow = (): Set<string> => new Set(arrived.keys());
 
-// Waits for the next file Flow's Chrome finishes downloading and returns it.
-async function waitForDownloadedFile(page: Page, before: Set<string>, timeoutMs: number): Promise<string> {
+// Flow names a tile's file "<title with _>_<first 8 characters of its media id>.jpg", with "_2K" and the like after the id
+// for an upscale (read live 2026-12-12). A file that plainly carries another tile's name is a late answer to an earlier
+// request: taken as it came, scene 1's clip was saved as scene 2.
+function belongsTo(fileName: string, tile: { name?: string; id?: string }): boolean {
+  const parts = /^(.*)_([0-9a-f]{8})(?:_[0-9a-z]+)?\.\w+$/i.exec(fileName);
+  if (!parts) return true;
+  if (MEDIA_UUID.test(tile.id ?? "")) return tile.id!.slice(0, 8).toLowerCase() === parts[2].toLowerCase();
+  const [theirs, ours] = [lettersOnly(parts[1]), lettersOnly(tile.name ?? "")];
+  return !theirs || !ours || theirs.startsWith(ours) || ours.startsWith(theirs);
+}
+
+class NoFile extends Error {}
+// Set once a request has gone unanswered: only then can a file belong to an earlier one.
+let owed = false;
+
+// Waits for the next file Flow's Chrome finishes downloading (the one of `tile`, when it is a tile's) and returns it.
+async function waitForDownloadedFile(page: Page, before: Set<string>, timeoutMs: number, tile?: { name?: string; id?: string }): Promise<string> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     await pause(page, 250);
-    for (const [id, file] of arrived) if (!before.has(id) && file && existsSync(file)) return file;
+    for (const [id, { name, file }] of arrived) if (!before.has(id) && file && existsSync(file) && (!owed || !tile || belongsTo(name, tile))) return file;
   }
-  throw new Error("Flow was asked for the download but Chrome never reported a finished file.");
+  owed = true;
+  throw new NoFile("Flow was asked for the download but Chrome never reported a finished file.");
 }
 
 // Flow reveals a tile's controls on a genuine pointer move, so the mouse is driven to the tile itself.
@@ -889,12 +935,9 @@ function unpackTakes(zip: string, targetStem: string): string[] {
   const work = mkdtempSync(join(tmpdir(), "flow-takes-"));
   const takes = extractZip(zip, work).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   const out: string[] = [];
-  for (const [i, path] of takes.entries()) {
-    const dest = `${targetStem}${i ? `-v${i + 1}` : ""}${extensionOf(path)}`;
-    renameSync(path, dest);
-    out.push(dest);
-  }
-  renameSync(zip, `${targetStem}-takes.zip`);
+  for (const [i, path] of takes.entries()) out.push(keepTake(path, `${targetStem}${i ? `-v${i + 1}` : ""}${extensionOf(path)}`));
+  rmSync(work, { recursive: true, force: true });
+  keepTake(zip, `${targetStem}-takes.zip`);
   if (!out.length) throw new Error("Flow sent a ZIP with nothing usable inside it.");
   return out;
 }
@@ -976,13 +1019,7 @@ async function selectTiles(page: Page, ids: string[]): Promise<string | undefine
       }
     }
     if (!left.size) break;
-    const moved = await page.evaluate(() => {
-      const el = document.querySelector(".page-container");
-      if (!el) return false;
-      const before = el.scrollTop;
-      el.scrollTop = before + el.clientHeight * 0.8;
-      return el.scrollTop > before;
-    });
+    const moved = await scrollDown(page);
     if (!moved) break;
     await pause(page, 700);
   }
@@ -1013,14 +1050,8 @@ async function idsInView(page: Page): Promise<Set<string>> {
   const ids = new Set<string>();
   await scrollToTop(page);
   for (let step = 0; step < 100; step++) {
-    for (const id of await mediaIds(page)) ids.add(id);
-    const moved = await page.evaluate(() => {
-      const el = document.querySelector(".page-container");
-      if (!el) return false;
-      const before = el.scrollTop;
-      el.scrollTop = before + el.clientHeight * 0.8;
-      return el.scrollTop > before;
-    });
+    for (const { id } of await topTiles(page)) if (id) ids.add(id);
+    const moved = await scrollDown(page);
     if (!moved) break;
     await pause(page, 600);
   }
@@ -1073,25 +1104,22 @@ function unpackCollection(zip: string, dir: string, wanted?: { id: string; stem:
     if (!wanted) {
       mkdirSync(dir, { recursive: true });
       for (const p of entries) {
-        const dest = join(dir, basename(p, extname(p)).replace(/[^\w.-]+/g, "_") + extensionOf(p));
-        copyFileSync(p, dest);
-        files.push(dest);
+        files.push(keepTake(p, join(dir, safeName(basename(p, extname(p))) + extensionOf(p))));
       }
       return { files, saved };
     }
     const byId = new Map<string, string>();
-    for (const p of entries) {
-      const tag = basename(p, extname(p)).match(/_([0-9a-f]{8})$/)?.[1];
-      if (tag) byId.set(tag, p);
-    }
+    for (const p of entries) byId.set(basename(p, extname(p)).match(/_([0-9a-f]{8})$/)?.[1] ?? p, p);
     for (const w of wanted) {
       const p = byId.get(w.id.slice(0, 8));
       if (!p) continue;
-      const dest = `${w.stem}${extensionOf(p)}`;
-      copyFileSync(p, dest);
+      const dest = keepTake(p, `${w.stem}${extensionOf(p)}`);
+      byId.delete(w.id.slice(0, 8));
       files.push(dest);
       saved.set(w.id, dest);
     }
+    // Somebody may have dragged another picture into the collection: it is saved too, under its own name.
+    if (dir) for (const p of byId.values()) files.push(keepTake(p, join(dir, safeName(basename(p, extname(p))) + extensionOf(p))));
     return { files, saved };
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -1179,7 +1207,7 @@ async function collectAndDownloadOnce(page: Page, job: Job | undefined, name: st
 }
 
 const MANIFESTS = join(HOME_DIR, "collections");
-const manifestFile = (name: string) => join(MANIFESTS, `${name.replace(/[^\w.-]+/g, "_")}.json`);
+const manifestFile = (name: string) => join(MANIFESTS, `${safeName(name)}.json`);
 
 function writeManifest(name: string, wanted: { id: string; stem: string }[]): void {
   mkdirSync(MANIFESTS, { recursive: true });
@@ -1191,7 +1219,7 @@ function writeManifest(name: string, wanted: { id: string; stem: string }[]): vo
 // The whole collection in one ZIP. A collection made by an image batch is saved under the batch's scene names (its
 // manifest says which image is which scene); any other collection keeps Flow's titles. Both land in `dir`: going by
 // the manifest's full paths put them back in the batch's first folder, whatever folder was asked for.
-export async function downloadCollection(name: string, dir: string): Promise<string[]> {
+export async function downloadCollection(name: string, dir: string): Promise<{ files: string[]; note?: string }> {
   const page = await projectPage();
   await openCollection(page, name);
   await page.goto(inEnglish(page.url()), { waitUntil: "domcontentloaded" });
@@ -1200,7 +1228,8 @@ export async function downloadCollection(name: string, dir: string): Promise<str
   const manifest = existsSync(manifestFile(name)) ? (JSON.parse(readFileSync(manifestFile(name), "utf8")) as { id: string; stem: string }[]) : undefined;
   const out = unpackCollection(zip, dir, manifest?.map((m) => ({ ...m, stem: join(dir, basename(m.stem)) })));
   await ensureProjectGrid(page).catch(() => {});
-  return out.files;
+  const gone = manifest?.filter((m) => !out.saved.has(m.id)).map((m) => basename(m.stem)) ?? [];
+  return { files: out.files, note: gone.length ? `Not in the collection's ZIP: ${gone.join(", ")}. Flow may still hold them outside the collection (flow_assets).` : undefined };
 }
 
 // Flow titles clips itself and happily reuses a title: two takes of the same scene both came back as "Woman climbing
@@ -1230,14 +1259,21 @@ async function renameTile(page: Page, tile: Locator, title: string): Promise<boo
   }
 }
 
-async function downloadTile(page: Page, target: Locator | TileResolver, targetStem: string, quality: DownloadQuality): Promise<string[]> {
+async function downloadTile(
+  page: Page,
+  target: Locator | TileResolver,
+  targetStem: string,
+  quality: DownloadQuality,
+  which: { name?: string; id?: string },
+  job?: Job,
+): Promise<string[]> {
   await useOwnDownloadDir(page);
   const resolve: TileResolver = typeof target === "function" ? target : async () => target;
+  const before = downloadsNow();
   let lastError: unknown;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const tile = await resolve();
-      const before = downloadsNow();
       // Flow only shows a tile's toolbar for a real pointer move over it - Playwright's hover() does not trigger it.
       // The toolbar's "More options" beats a right-click, which can land on the <video> and raise Chrome's own menu.
       await hoverTile(page, tile, 250);
@@ -1260,14 +1296,12 @@ async function downloadTile(page: Page, target: Locator | TileResolver, targetSt
         await wanted.click();
       }
       // Upscales are rendered on demand, so they can take minutes to appear.
-      const file = await waitForDownloadedFile(page, before, quality === "upscaled" ? 600_000 : 180_000);
+      const file = await waitForDownloadedFile(page, before, quality === "upscaled" ? 600_000 : 180_000, which);
       const kind = extensionOf(file);
       let saved: string[];
       if (kind === ".zip") saved = unpackTakes(file, targetStem);
       else {
-        const target = `${targetStem}${kind}`;
-        renameSync(file, target);
-        saved = [target];
+        saved = [keepTake(file, `${targetStem}${kind}`)];
       }
       await page.keyboard.press("Escape");
       await scrollToTop(page);
@@ -1275,6 +1309,12 @@ async function downloadTile(page: Page, target: Locator | TileResolver, targetSt
     } catch (err) {
       lastError = err;
       await page.keyboard.press("Escape").catch(() => {});
+      // An upscale that never came is not asked for again: each request takes ten minutes, and past 10 s of video costs
+      // credits.
+      if (err instanceof NoFile && quality === "upscaled") {
+        quality = "original";
+        if (job) job.note = [job.note, "Flow never delivered the upscaled file, so this is the original size"].filter(Boolean).join(" · ");
+      }
       await pause(page, 2000);
     }
   }
@@ -1401,12 +1441,12 @@ export async function runGeneration(job: Job): Promise<string[]> {
   const start = page.getByRole("button", { name: "Start generation" });
   if (!(await start.isEnabled())) throw new Error("Flow's Start generation button is disabled; the prompt or inputs were not accepted.");
   await scrollToTop(page);
-  const before = await mediaIds(page);
+  const before = await marksNow(page);
   const variants = s.variants ?? 1;
   markSent(job, { before, count: variants });
   await start.click();
 
-  const fresh = await waitForNewMedia(page, before, variants, s.type === "image" ? IMAGE_TIMEOUT_MS : VIDEO_TIMEOUT_MS, job, s.type === "image" ? "image" : "video");
+  const fresh = await waitForNewMedia(page, before, variants, s.type === "image" ? IMAGE_TIMEOUT_MS : VIDEO_TIMEOUT_MS, s.type, job, s.prompt);
   job.progress = undefined;
   return saveResults(page, job, fresh);
 }
@@ -1433,7 +1473,7 @@ async function saveResults(page: Page, job: Job, fresh: string[]): Promise<strin
     // old title failed every such download after 30 s ("locator.waitFor: Timeout 30000ms exceeded ... aria-label=
     // <the prompt>", reported by a user, 2026-10-15) while the clip sat finished and renamed in Flow.
     const handle = renamed && id.startsWith("title:") ? `title:${newTitle}` : id;
-    files.push(...(await downloadMedia(page, handle, stem, s.download_quality)));
+    files.push(...(await downloadMedia(page, handle, stem, s.download_quality, job)));
     await pause(page, 1500);
   }
   return files;
@@ -1478,11 +1518,13 @@ async function collectSent(job: Job): Promise<string[]> {
   const checked = new Map<string, boolean>();
   const known = (a: FlowAsset) => before.includes(a.id ?? "") || before.includes(`title:${a.name}`);
   let quietSince = Date.now();
+  const giveUp = Date.now() + 4 * quietMs(kind);
   for (;;) {
     checkTab();
     // Everything above the first tile that was there before; the grid lists the newest first.
-    const seen = await scanGrid(page, (assets) => assets.some(known));
-    const first = seen.findIndex(known);
+    const above = (await newTiles(page, before))?.tiles.filter((t) => t.failed === undefined).map((t) => ({ name: t.label, kind: t.kind as FlowAsset["kind"], id: t.id }));
+    const seen: FlowAsset[] = above ?? (await scanGrid(page, (assets) => assets.some(known)));
+    const first = above ? -1 : seen.findIndex(known);
     const others: string[] = [];
     for (const a of first < 0 ? seen : seen.slice(0, first)) {
       const id = a.id ?? `title:${a.name}`;
@@ -1494,19 +1536,18 @@ async function collectSent(job: Job): Promise<string[]> {
       if (named.test(a.name)) continue;
       others.push(a.name || id);
       if (checked.has(id)) continue;
-      await scanGrid(page, (assets) => assets.some((x) => x.id === a.id && x.name === a.name));
-      if (!(await freshMedia(page, before, kind)).includes(id)) continue; // still rendering
+      if (!above) await scanGrid(page, (assets) => assets.some((x) => x.id === a.id && x.name === a.name));
+      if (!(await topTiles(page)).some((t) => t.id === id && !t.busy)) continue;
       const prompt = lettersOnly(await promptOf(page, id).catch(() => ""));
       if (prompt) checked.set(id, prompt === lettersOnly(s.prompt));
-      const clear = page.getByRole("button", { name: "Clear prompt" });
-      if (await clear.isVisible().catch(() => false)) await clear.click().catch(() => {});
+      await clearPrompt(page);
     }
     const found = [...checked].filter(([, yes]) => yes).map(([id]) => id);
     await scrollToTop(page);
-    const rendering = await page.evaluate(() => [...document.querySelectorAll("flow-grid-tile-container")].some((t) => /\d+%/.test((t as HTMLElement).innerText)));
+    const rendering = (await topTiles(page)).some((t) => t.percent);
     if (rendering) quietSince = Date.now();
     if (found.length >= count || (found.length && !rendering && Date.now() - quietSince > 15_000)) return saveResults(page, job, found.slice(0, count));
-    if (Date.now() - quietSince > quietMs(kind)) {
+    if (Date.now() - quietSince > quietMs(kind) || Date.now() > giveUp) {
       // Not knowing is not the same as "never made": the job stays marked, so a retry looks again and pays nothing.
       if (others.length)
         throw new Error(
@@ -1568,13 +1609,7 @@ async function scanGrid(page: Page, stopAt?: (assets: FlowAsset[]) => boolean): 
       else if (!known.id && a.id) known.id = a.id;
     }
     if (stopAt?.([...seen.values()])) break;
-    const moved = await page.evaluate(() => {
-      const el = document.querySelector(".page-container");
-      if (!el) return false;
-      const before = el.scrollTop;
-      el.scrollTop = before + el.clientHeight * 0.8;
-      return el.scrollTop > before;
-    });
+    const moved = await scrollDown(page);
     if (!moved) break;
     await pause(page, 700);
   }
@@ -1582,6 +1617,9 @@ async function scanGrid(page: Page, stopAt?: (assets: FlowAsset[]) => boolean): 
   const loaded = new Set([...seen].filter(([key]) => MEDIA_UUID.test(key)).map(([, a]) => a.name));
   return [...seen].filter(([key, a]) => a.kind !== "image" || MEDIA_UUID.test(key) || !loaded.has(a.name)).map(([, a]) => a);
 }
+
+// A character tile's text without the Material icon names Flow renders in it ("Pip accessibility_new").
+const characterName = (text: string) => text.replace(/\b(accessibility_new|person|movie|image|videocam|mic)\b/g, "").replace(/\s+/g, " ").trim();
 
 // Characters live in their own left-nav section. With none yet, Flow shows a template chooser instead, so only
 // entries that actually carry a character thumbnail count.
@@ -1594,10 +1632,8 @@ export async function listCharacters(): Promise<string[]> {
     [...document.querySelectorAll("flow-character-tile")].map((t) => (t as HTMLElement).innerText.replace(/\s+/g, " ").trim()).filter(Boolean),
   );
   await ensureProjectGrid(page).catch(() => {});
-  // Strip Material icon ligatures Flow renders as text ("accessibility_new", "person") and its own avatar.
-  return [...new Set(names.map((n) => n.replace(/\b(accessibility_new|person|movie|image|videocam|mic)\b/g, "").replace(/\s+/g, " ").trim()))].filter(
-    (n) => n && n !== "Me",
-  );
+  // "Me" is the user's own avatar.
+  return [...new Set(names.map(characterName))].filter((n) => n && n !== "Me");
 }
 
 // A run that stopped half-way leaves Flow inside a character's editor, where the project navigation is gone. Done keeps
@@ -1616,8 +1652,7 @@ async function leaveCharacterEditor(page: Page): Promise<void> {
 // download through the same watched folders as every other file.
 async function savePortrait(page: Page, name: string): Promise<string> {
   await useOwnDownloadDir(page);
-  const dir = join(process.env.FLOW_MCP_OUTPUT ?? join(homedir(), "flow-mcp-out"), "_cast");
-  mkdirSync(dir, { recursive: true });
+  mkdirSync(CAST_DIR, { recursive: true });
   const picture = page.getByRole("img", { name: "Generated character image" }).first();
   const button = page.getByRole("button", { name: "Download image", exact: true });
   const before = downloadsNow();
@@ -1631,8 +1666,17 @@ async function savePortrait(page: Page, name: string): Promise<string> {
   }
   if (!pressed) throw new Error("Flow never showed the portrait's Download image button");
   const file = await waitForDownloadedFile(page, before, 90_000);
-  const portrait = join(dir, `${name.replace(/[^\w.-]+/g, "_")}${extensionOf(file)}`);
-  renameSync(file, portrait);
+  return asPortrait(file, name);
+}
+
+const CAST_DIR = join(process.env.FLOW_MCP_OUTPUT ?? join(homedir(), "flow-mcp-out"), "_cast");
+
+// The newest portrait carries the character's name; the one before it, maybe of a namesake in another project, stays.
+function asPortrait(made: string, name: string): string {
+  const portrait = join(CAST_DIR, `${safeName(name)}${extensionOf(made)}`);
+  if (made === portrait) return portrait;
+  if (existsSync(portrait)) renameSync(portrait, freeName(portrait));
+  renameSync(made, portrait);
   return portrait;
 }
 
@@ -1646,8 +1690,10 @@ export async function editCharacter(name: string, change?: string, job?: Job): P
   await openProjectNav(page, "Characters");
   await pause(page, 2500);
 
-  const card = page.locator("flow-character-tile").filter({ hasText: name }).first();
-  if (!(await card.isVisible().catch(() => false))) throw new Error(`No character called "${name}". Use flow_characters to list them.`);
+  const cards = page.locator("flow-character-tile");
+  const index = (await cards.allInnerTexts()).findIndex((text) => characterName(text).toLowerCase() === name.trim().toLowerCase());
+  const card = cards.nth(index);
+  if (index < 0) throw new Error(`No character called "${name}". Use flow_characters to list them.`);
   await card.scrollIntoViewIfNeeded();
   await card.click();
   await page.waitForURL(/\/character\/[0-9a-f-]{36}/, { timeout: 20_000 });
@@ -1675,7 +1721,7 @@ export async function editCharacter(name: string, change?: string, job?: Job): P
     for (;;) {
       await pause(page, 3000);
       const now = await portraitImg.getAttribute("src").catch(() => null);
-      const pct = (await page.locator("main").first().innerText()).match(/\d+%/)?.[0];
+      const pct = (await page.locator("main").first().innerText()).replaceAll(told, "").match(/\d+%/)?.[0];
       if (job) job.progress = pct;
       if (now && now !== before && !pct) break;
       if (Date.now() > deadline) throw new Error("Timed out waiting for Flow to redraw the character.");
@@ -1708,15 +1754,30 @@ export async function listAssets(): Promise<FlowAsset[]> {
   return assets;
 }
 
-// Downloads media that already exists in the project, matched by (the start of) its title.
+// The item a title (or an image's id) means, left on screen: the whole title first, else the one title that starts that
+// way. The newest clip that merely started the same used to win, and the wrong one was edited for credits.
+async function findAsset(page: Page, name: string, kind?: FlowAsset["kind"]): Promise<FlowAsset> {
+  const what = kind ?? "asset";
+  const said = name.trim().toLowerCase();
+  const right = (a: FlowAsset) => !kind || a.kind === kind;
+  const exact = (a: FlowAsset) => right(a) && (a.id === name || a.name.toLowerCase() === said);
+  const all = await scanGrid(page, (assets) => assets.some(exact));
+  const found = all.find(exact);
+  if (found) return found;
+  const starts = all.filter((a) => right(a) && a.name.toLowerCase().startsWith(said));
+  if (!starts.length) throw new Error(`No ${what} whose title starts with "${name}". Use flow_assets to list titles.`);
+  if (starts.length > 1)
+    throw new Error(`${starts.length} titles start with "${name}": ${starts.slice(0, 6).map((a) => `"${a.name}"`).join(", ")}. Give the whole title of the one you mean (flow_assets shows an id for images that share one).`);
+  await scanGrid(page, (assets) => assets.some((a) => a.name === starts[0].name && a.id === starts[0].id));
+  return starts[0];
+}
+
 export async function downloadAsset(name: string, targetStem: string, quality: DownloadQuality): Promise<string[]> {
   const page = await projectPage();
   await ensureProjectGrid(page);
-  const matches = (a: FlowAsset) => a.id === name || a.name.toLowerCase().startsWith(name.toLowerCase());
-  const found = (await scanGrid(page, (assets) => assets.some(matches))).find(matches);
-  if (!found) throw new Error(`No asset whose title starts with "${name}". Use flow_assets to list titles.`);
+  const found = await findAsset(page, name);
   if (found.kind === "scene") return downloadScene(page, found, targetStem);
-  return downloadTile(page, tileOf(page, found), targetStem, quality);
+  return downloadTile(page, tileOf(page, found), targetStem, quality, found);
 }
 
 // Moves one item in the open project to Flow's Trash. Flow keeps it there with Restore and Delete permanently, so this
@@ -1741,13 +1802,7 @@ async function countTitled(page: Page, name: string): Promise<number> {
     );
     together = Math.max(together, found.length);
     for (const id of found) if (id && !id.startsWith("title:")) ids.add(id);
-    const moved = await page.evaluate(() => {
-      const el = document.querySelector(".page-container");
-      if (!el) return false;
-      const before = el.scrollTop;
-      el.scrollTop = before + el.clientHeight * 0.8;
-      return el.scrollTop > before;
-    });
+    const moved = await scrollDown(page);
     if (!moved) break;
     await pause(page, 500);
   }
@@ -1790,8 +1845,7 @@ async function downloadScene(page: Page, scene: FlowAsset, targetStem: string): 
   const before = downloadsNow();
   await page.getByRole("button", { name: "Download scene", exact: true }).click();
   const file = await waitForDownloadedFile(page, before, 600_000);
-  const target = `${targetStem}${extensionOf(file)}`;
-  renameSync(file, target);
+  const target = keepTake(file, `${targetStem}${extensionOf(file)}`);
   await page.getByRole("button", { name: "Back button to go to previous page" }).click().catch(() => {});
   await pause(page, 2000);
   await ensureProjectGrid(page).catch(() => {});
@@ -1839,7 +1893,6 @@ export async function createCharacter(c: CharacterParams, job?: Job): Promise<{ 
   if (!c.image) {
     if (!c.describe) throw new Error("Pass either an image or a description for the character.");
     if (job) job.progress = "drawing the character";
-    const dir = join(process.env.FLOW_MCP_OUTPUT ?? join(homedir(), "flow-mcp-out"), "_cast");
     const made = await runGeneration({
       ...(job ?? ({ id: "char", status: "running", files: [], attempts: 1, createdAt: "" } as unknown as Job)),
       files: [],
@@ -1848,11 +1901,11 @@ export async function createCharacter(c: CharacterParams, job?: Job): Promise<{ 
         type: "image",
         max_credits: 0,
         aspect_ratio: (c.aspect_ratio as "3:4") ?? "3:4",
-        output_dir: dir,
-        file_stem: c.name.replace(/[^\w.-]+/g, "_"),
+        output_dir: CAST_DIR,
+        file_stem: safeName(c.name),
       },
     } as Job);
-    portrait = made[0];
+    portrait = asPortrait(made[0], c.name);
     c = { ...c, image: portrait };
   }
   const image = c.image!;
@@ -1872,13 +1925,13 @@ export async function createCharacter(c: CharacterParams, job?: Job): Promise<{ 
     await page.getByRole("button", { name: "Add from project", exact: true }).click();
     const list = page.getByRole("listbox", { name: "Asset list" });
     await list.waitFor({ state: "visible", timeout: 10_000 });
-    let option = optionByName(list, title);
-    if (!(await option.isVisible().catch(() => false))) {
+    let option = await optionByName(list, title);
+    if (!option) {
       await page.getByRole("tab", { name: "Uploads" }).click();
       await pause(page, 1000);
-      option = optionByName(list, title);
+      option = await optionByName(list, title);
     }
-    if (!(await option.isVisible().catch(() => false))) {
+    if (!option) {
       await page.keyboard.press("Escape");
       throw new Error(`No image titled "${title}" in the Flow project. Use flow_assets to list titles.`);
     }
@@ -1903,8 +1956,8 @@ export async function createCharacter(c: CharacterParams, job?: Job): Promise<{ 
     await page.getByRole("button", { name: "Select a voice" }).click();
     const voices = page.getByRole("listbox", { name: "Asset list" });
     await voices.waitFor({ state: "visible", timeout: 10_000 });
-    const option = optionByName(voices, c.voice);
-    if (!(await option.isVisible().catch(() => false))) {
+    const option = await optionByName(voices, c.voice);
+    if (!option) {
       const available = (await voices.getByRole("option").allInnerTexts()).map((t) => t.split("\n").filter((l) => l && l !== "voice_selection").join(" - "));
       await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
       throw new Error(`Voice "${c.voice}" not found. Character was created without a voice. Available: ${available.join("; ")}`);
@@ -1940,10 +1993,8 @@ export async function runEdit(job: Job): Promise<string[]> {
   const balance = await readCredits(page).catch(() => undefined);
   // New tiles always appear at the top, so the "before" snapshot is taken there, ahead of the search: scrolling
   // back to the top after the scan would unmount the tile we are about to click (the grid is virtualised).
-  const before = await mediaIds(page);
-  const matches = (a: FlowAsset) => a.kind === "video" && a.name.toLowerCase().startsWith(title.toLowerCase());
-  const found = (await scanGrid(page, (assets) => assets.some(matches))).find(matches);
-  if (!found) throw new Error(`No video whose title starts with "${title}". Use flow_assets to list titles.`);
+  const before = await marksNow(page);
+  const found = await findAsset(page, title, "video");
 
   const tile = tileOf(page, found);
   await tile.scrollIntoViewIfNeeded();
@@ -1969,12 +2020,12 @@ export async function runEdit(job: Job): Promise<string[]> {
   for (;;) {
     await pause(page, 3000);
     checkTab();
-    const text = await page.locator("main").first().innerText();
+    const text = (await page.locator("main").first().innerText()).replaceAll(prompt, "").replaceAll(found.name, "");
     const pct = text.match(/(\d+)%/)?.[0];
     job.progress = pct;
     if (pct) seenProgress = true;
     else if (seenProgress) break;
-    const failure = text.split("\n").find((l) => FAILURE_TEXT.test(l) && !l.includes(prompt));
+    const failure = text.split("\n").find((l) => FAILURE_TEXT.test(l));
     if (!pct && failure && Date.now() > deadline - EDIT_TIMEOUT_MS + 15_000) {
       job.sent = undefined;
       throw new Error(`Flow reported a failed edit: ${failure.slice(0, 300)}`);
@@ -1986,9 +2037,9 @@ export async function runEdit(job: Job): Promise<string[]> {
   await page.getByRole("button", { name: "Back button to go to previous page" }).click();
   await pause(page, 2500);
   await ensureProjectGrid(page);
-  const fresh = await waitForNewMedia(page, before, 1, 90_000, undefined, "video");
+  const fresh = await waitForNewMedia(page, before, 1, 90_000, "video");
   mkdirSync(s.output_dir, { recursive: true });
-  const saved = await downloadMedia(page, fresh[0], join(s.output_dir, s.file_stem), s.download_quality);
+  const saved = await downloadMedia(page, fresh[0], join(s.output_dir, s.file_stem), s.download_quality, job);
   const after = await readCredits(page).catch(() => undefined);
   if (balance !== undefined && after !== undefined) job.credits = balance - after;
   return saved;
@@ -2008,9 +2059,7 @@ export async function runExtend(job: Job): Promise<string[]> {
   await ensureProjectGrid(page);
   await closeAgentPanel(page);
   await setAgentMode(page, false);
-  const matches = (a: FlowAsset) => a.kind === "video" && a.name.toLowerCase().startsWith(title.toLowerCase());
-  const found = (await scanGrid(page, (assets) => assets.some(matches))).find(matches);
-  if (!found) throw new Error(`No video whose title starts with "${title}". Use flow_assets to list titles.`);
+  const found = await findAsset(page, title, "video");
   const tile = tileOf(page, found);
   await tile.scrollIntoViewIfNeeded();
   await tile.click();
@@ -2070,7 +2119,8 @@ export async function runExtend(job: Job): Promise<string[]> {
   job.credits = cost;
 
   await box.click();
-  await page.keyboard.type(s.prompt.replace(/\s*\n+\s*/g, " ").trim(), { delay: 8 });
+  const prompt = s.prompt.replace(/\s*\n+\s*/g, " ").trim();
+  await page.keyboard.type(prompt, { delay: 8 });
   await pause(page, 600);
   const start = page.getByRole("button", { name: "Start generation" });
   if (!(await start.isEnabled())) {
@@ -2088,7 +2138,7 @@ export async function runExtend(job: Job): Promise<string[]> {
     await pause(page, 3000);
     checkTab();
     const busy = (await generating.count()) > 0;
-    const text = await page.locator("main").first().innerText();
+    const text = (await page.locator("main").first().innerText()).replaceAll(prompt, "").replaceAll(found.name, "");
     const pct = text.match(/(\d+)%/)?.[0];
     job.progress = pct;
     if (busy || pct) seen = true;
@@ -2113,7 +2163,9 @@ export async function runExtend(job: Job): Promise<string[]> {
   await page.getByRole("button", { name: "Back button to go to previous page" }).click();
   await pause(page, 2500);
   mkdirSync(s.output_dir, { recursive: true });
-  return downloadAsset(found.name, join(s.output_dir, s.file_stem), s.download_quality ?? "original");
+  await ensureProjectGrid(page);
+  const longer = await findAsset(page, found.name, "video");
+  return downloadTile(page, tileOf(page, longer), join(s.output_dir, s.file_stem), s.download_quality ?? "original", longer, job);
 }
 
 // The agent session panel hides the composer, so a toggle attempted underneath it does nothing at all. Leaving agent
@@ -2141,6 +2193,10 @@ async function setAgentMode(page: Page, on: boolean): Promise<void> {
 }
 
 // "Never" lets the agent generate without asking; it is switched back to "Always" as soon as the batch ends.
+// While it is on "Never", a file says so: a program closed in the middle leaves Flow's agent spending without asking, and
+// the next one puts it back.
+const UNATTENDED = join(HOME_DIR, "agent-unattended");
+
 async function setAgentSettings(page: Page, confirm: "Always" | "Never", imageAspect?: string, imageModel?: string): Promise<void> {
   // Scoped to the prompt box: Flow added a second "Settings" button to the top bar ("View settings", seen 2026-10-13),
   // and an unscoped lookup matched both and failed every agent batch.
@@ -2150,6 +2206,7 @@ async function setAgentSettings(page: Page, confirm: "Always" | "Never", imageAs
   try {
     const panel = page.locator("flow-agent-panel");
     await page.getByRole("heading", { name: "Agent settings" }).waitFor({ state: "visible", timeout: 8000 });
+    if (confirm === "Never") writeFileSync(UNATTENDED, projectRoot(page.url()) ?? "");
     await panel.getByRole("radio", { name: new RegExp(`^${confirm}`) }).click();
     if (imageAspect) {
       // Aspect, outputs and model now live in the "Image defaults" sub-panel, and every change saves by itself.
@@ -2168,6 +2225,7 @@ async function setAgentSettings(page: Page, confirm: "Always" | "Never", imageAs
     const save = page.getByRole("button", { name: "Save", exact: true });
     if (await save.isVisible().catch(() => false)) await save.click();
     await pause(page, 1200);
+    if (confirm === "Always") rmSync(UNATTENDED, { force: true });
   } finally {
     // Saved or not, never leave the panel covering the composer: the next step needs the Agent button.
     await closeAgentSettings(page);
@@ -2193,7 +2251,14 @@ async function closeAgentSession(page: Page): Promise<void> {
 }
 
 const STOP_WORDS = new Set("the and with from into over under that this then than are was for her his its their onto next near across wide shot close scene image".split(" "));
-const words = (text: string) => new Set(text.toLowerCase().match(/[a-z0-9']{3,}/g)?.filter((w) => !STOP_WORDS.has(w)) ?? []);
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+// Scripts written without spaces are compared by pairs of characters.
+const words = (text: string) =>
+  new Set(
+    (text.toLowerCase().match(/[\p{L}\p{M}\p{N}']+/gu) ?? []).flatMap((w) =>
+      UNSPACED.test(w) ? [...w].slice(1).map((c, i) => [...w][i] + c) : w.length >= 3 && !STOP_WORDS.has(w) ? [w] : [],
+    ),
+  );
 
 // Returns, per scene, the indexes of the tiles that belong to it (best match first). A tile counts when at least
 // half of the scene's meaningful words appear in the prompt Flow stored for that tile.
@@ -2235,9 +2300,8 @@ export function matchScenes(scenes: string[], prompts: string[]): number[][] {
 interface RoundOutcome {
   produced: number;
   timedOut: boolean;
-  failedTiles: number;
-  // What the agent wrote back, when it drew nothing (it answers in text instead of generating).
-  reply?: string;
+  // Why no scene could be saved.
+  problem?: string;
 }
 
 // Scenes per request to Flow's agent. 17 and 20 worked; 30 and 39 came back with nothing drawn (2026-11-07).
@@ -2276,9 +2340,8 @@ async function agentRound(
   const numberOf = (i: number) => s.agent_numbers?.[i] ?? base + i;
   await ensureProjectGrid(page);
   const seenBefore = await scanGrid(page);
-  // Ids are unique per generation; titles are not (the agent reuses wording), so only id-less tiles fall back to a name.
+  // Ids are unique per generation; titles are not (the agent reuses wording).
   const before = new Set<string>(seenBefore.map((a) => a.id).filter((v): v is string => Boolean(v)));
-  const beforeNames = new Set<string>(seenBefore.filter((a) => !a.id).map((a) => a.name));
   await scrollToTop(page);
 
   const clear = page.getByRole("button", { name: "Clear prompt" });
@@ -2319,7 +2382,7 @@ async function agentRound(
   const start = page.getByRole("button", { name: "Start generation" });
   if (!(await start.isEnabled())) throw new Error("Flow's agent did not accept the script (Start generation stayed disabled).");
   const textBefore = new Set((await page.locator("body").innerText().catch(() => "")).split("\n").map((l) => l.trim()));
-  markSent(job, { before: [...before], count: indexes.length, agent: { indexes, names: [...beforeNames] } });
+  markSent(job, { before: [...before], count: indexes.length, agent: { indexes } });
   await start.click();
   return agentCollect(page, job, scenes, files, done, textBefore);
 }
@@ -2330,11 +2393,10 @@ async function agentCollect(page: Page, job: Job, scenes: string[], files: strin
   const s = job.params;
   const base = Number(s.file_stem.match(/\d+/)?.[0] ?? 1);
   const numberOf = (i: number) => s.agent_numbers?.[i] ?? base + i;
-  const { indexes, names } = job.sent!.agent!;
+  const { indexes } = job.sent!.agent!;
   const before = new Set(job.sent!.before);
-  const beforeNames = new Set(names);
   // Already matched when it was interrupted: some may be in the collection by now and no longer in the grid.
-  if (job.sent!.agent!.wanted) return deliver(page, job, job.sent!.agent!.wanted, files, done, numberOf, { timedOut: false, failedTiles: 0 });
+  if (job.sent!.agent!.wanted) return deliver(page, job, job.sent!.agent!.wanted, files, done, numberOf, false);
   if (!textBefore) {
     let seen = 0;
     for (let since = Date.now(); Date.now() - since < quietMs("image"); ) {
@@ -2358,8 +2420,7 @@ async function agentCollect(page: Page, job: Job, scenes: string[], files: strin
   for (;;) {
     await pause(page, 3000);
     checkTab();
-    const main = await page.locator("main").first().innerText();
-    const pending = main.match(/\d+%/g) ?? [];
+    const pending = (await topTiles(page)).filter((t) => t.percent);
     const working = pending.length > 0 || (await stop.isVisible().catch(() => false));
     step(job, working ? (pending.length ? `${pending.length} rendering` : "the agent is working") : "the agent has finished");
     if (working) idleSince = 0;
@@ -2374,11 +2435,7 @@ async function agentCollect(page: Page, job: Job, scenes: string[], files: strin
     }
   }
 
-  step(job, "checking for failed tiles");
-  const failedTiles = await retryNewErrorTiles(page, before, true)
-    .then((r) => r.errors)
-    .catch(() => 0);
-  const fresh = (await scanGrid(page)).filter((t) => t.id && !before.has(t.id) && !beforeNames.has(t.name) && t.kind === "image");
+  const fresh = (await scanGrid(page)).filter((t) => t.id && !before.has(t.id) && !t.name.startsWith("fm-") && t.kind === "image");
   if (!fresh.length) {
     // Nothing drawn: keep what the agent wrote instead, so the reason reaches the user rather than a silent retry.
     const reply = (await page.locator("body").innerText().catch(() => ""))
@@ -2389,7 +2446,7 @@ async function agentCollect(page: Page, job: Job, scenes: string[], files: strin
       .slice(0, 600);
     await closeAgentSession(page);
     job.sent = undefined;
-    return { produced: 0, timedOut, failedTiles, reply: reply || undefined };
+    return { produced: 0, timedOut, problem: `it drew nothing${reply ? `; it said: "${reply}"` : ""}.` };
   }
 
   // Tiles finish in any order and the agent rewords prompts, so each image is matched back to its scene by the
@@ -2398,7 +2455,7 @@ async function agentCollect(page: Page, job: Job, scenes: string[], files: strin
   for (const [k, tile] of fresh.entries()) {
     step(job, `matching image ${k + 1} of ${fresh.length} to its scene`);
     await scanGrid(page, (seen) => seen.some((x) => x.id === tile.id));
-    prompts.push(await promptOf(page, tile.id!));
+    prompts.push(await promptOf(page, tile.id!).catch(() => ""));
   }
   await closeAgentSession(page);
 
@@ -2415,9 +2472,14 @@ async function agentCollect(page: Page, job: Job, scenes: string[], files: strin
     for (const [v, tileIndex] of tileIndexes.entries())
       wanted.push({ scene: sceneIndex, id: fresh[tileIndex].id!, stem: join(s.output_dir, `scene-${String(numberOf(sceneIndex)).padStart(2, "0")}${v ? `-v${v + 1}` : ""}`) });
   }
+  if (!wanted.length) {
+    job.sent = undefined;
+    const titles = [...new Set(fresh.map((t) => `"${t.name}"`))].slice(0, 8).join(", ");
+    return { produced: 0, timedOut, problem: `it drew ${fresh.length} image(s), but their prompts match none of the scenes, so it is not clear which is which. They are in Flow (${titles}): flow_download fetches them by title.` };
+  }
   job.sent!.agent!.wanted = wanted;
   saveJobs();
-  return deliver(page, job, wanted, files, done, numberOf, { timedOut, failedTiles });
+  return deliver(page, job, wanted, files, done, numberOf, timedOut);
 }
 
 async function deliver(
@@ -2427,7 +2489,7 @@ async function deliver(
   files: string[],
   done: Set<number>,
   numberOf: (i: number) => number,
-  seen: { timedOut: boolean; failedTiles: number },
+  timedOut: boolean,
 ): Promise<RoundOutcome> {
   const s = job.params;
   let produced = 0;
@@ -2442,7 +2504,7 @@ async function deliver(
       // New tiles sit at the top of the grid, so a scan is only needed when this one has scrolled out of the page.
       if (!(await mediaTile(page, w.id).count())) await scanGrid(page, (seen) => seen.some((x) => x.id === w.id));
       step(job, `downloading scene ${numberOf(w.scene)}`);
-      files.push(...(await downloadTile(page, mediaTile(page, w.id), w.stem, s.download_quality ?? "original")));
+      files.push(...(await downloadTile(page, mediaTile(page, w.id), w.stem, s.download_quality ?? "original", { id: w.id }, job)));
       await pause(page, Math.max(0, downloadPace() - (Date.now() - started)));
     }
   }
@@ -2452,7 +2514,7 @@ async function deliver(
   }
   job.sent = undefined;
   saveJobs();
-  return { produced, ...seen };
+  return { produced, timedOut };
 }
 
 // Hands a whole multi-scene script to Flow's own agent, which generates every image in parallel (seconds instead
@@ -2467,10 +2529,7 @@ export async function runContinue(job: Job): Promise<string[]> {
   const balance = await readCredits(page).catch(() => undefined);
 
   await ensureProjectGrid(page);
-  const wanted = s.continue_from!.toLowerCase();
-  const matches = (a: FlowAsset) => a.kind === "video" && a.name.toLowerCase().startsWith(wanted);
-  const source = (await scanGrid(page, (assets) => assets.some(matches))).find(matches);
-  if (!source) throw new Error(`No video whose title starts with "${s.continue_from}". Use flow_assets to list titles.`);
+  const source = await findAsset(page, s.continue_from!, "video");
 
   try {
     // 1. Open the clip and park the playhead on its final frame, then let Flow save that frame as an image.
@@ -2518,29 +2577,32 @@ export async function runContinue(job: Job): Promise<string[]> {
     // Naming the tool settles it in one go. Flow offers first-frame animation (I2V), which continues an image exactly
     // but ignores other references, or reference-to-video (R2V), which honours a character but only approximates the
     // frame. Left unsaid, the agent stops mid-run and asks - which stalls an unattended job.
-    await typePrompt(
-      page,
+    const ask =
       (exact
         ? `Use I2V, Flow's first frame animation tool. The attached frame is the FIRST FRAME of this clip: begin exactly ` +
           `on it, with the same framing, lighting, colours, wardrobe and set, and continue from there with no cut, as an ` +
           `unbroken continuation of the shot it came from. Do not use any other reference.`
         : `Use R2V, reference-to-video, with the attached frame and ${cast || "the attached reference"} both as references, ` +
           `so the look and the person stay consistent through the clip. Open as close to the attached frame as you can.`) +
-        ` ${s.prompt}`,
-    );
-    const before = await mediaIds(page);
+        ` ${s.prompt}`;
+    await typePrompt(page, ask);
+    const before = await marksNow(page);
+    const lines = async () => (await page.locator("body").innerText()).split("\n").map((l) => l.trim());
+    const old = new Set(await lines());
     job.progress = "generating";
     markSent(job, { before, count: 1, look: true });
     await page.getByRole("button", { name: "Start generation" }).click();
 
-    // The agent sometimes still stops to ask which tool to use. Nobody is watching an unattended run, so answer it.
+    // The agent sometimes still stops to ask which tool to use. Nobody is watching an unattended run, so answer it. Only
+    // its own new words count: the request itself stays on the page and names both tools, and answering that was a
+    // second, paid, request.
     for (let i = 0; i < 12; i++) {
       await pause(page, 5000);
       checkTab();
-      const asking = await page.evaluate(() => /Would you like to|which you prefer|I2V|R2V/i.test(document.body.innerText));
-      const working = await page.evaluate(() => /\d{1,3}%/.test(document.body.innerText));
-      if (working) break;
-      if (!asking) continue;
+      if ((await newTiles(page, before))?.tiles.some((t) => couldBe(t, "video"))) break;
+      const said = (await lines()).filter((l) => l && !old.has(l) && !lettersOnly(ask).includes(lettersOnly(l))).join(" ");
+      if (/\d{1,3}%/.test(said)) break;
+      if (!/Would you like to|which you prefer/i.test(said)) continue;
       job.progress = "answering the agent's question";
       await typePrompt(
         page,
@@ -2553,10 +2615,10 @@ export async function runContinue(job: Job): Promise<string[]> {
       break;
     }
 
-    const fresh = await waitForNewMedia(page, before, 1, VIDEO_TIMEOUT_MS, job, "video");
+    const fresh = await waitForNewMedia(page, before, 1, VIDEO_TIMEOUT_MS, "video", job);
     job.progress = undefined;
     mkdirSync(s.output_dir, { recursive: true });
-    const saved = await downloadMedia(page, fresh[0], join(s.output_dir, s.file_stem), s.download_quality);
+    const saved = await downloadMedia(page, fresh[0], join(s.output_dir, s.file_stem), s.download_quality, job);
     const after = await readCredits(page).catch(() => undefined);
     if (balance !== undefined && after !== undefined) job.credits = balance - after;
     return saved;
@@ -2592,12 +2654,11 @@ export async function runAgentBatch(job: Job): Promise<string[]> {
   const firstNumber = Number(s.file_stem.match(/\d+/)?.[0] ?? 1);
   const numberOf = (i: number) => s.agent_numbers?.[i] ?? firstNumber + i;
   let agentTimedOut = false;
-  let failedTiles = 0;
   let agentRetries = 0;
   let agentProblem = "";
   let collectionProblem = "";
-  // Scene numbers are handed out once, so a scene already on disk under its number is this batch's own.
-  if (job.resumed && existsSync(s.output_dir)) {
+  // Scene numbers are handed out once (core.ts), so a scene already on disk under its number is this batch's own.
+  if (existsSync(s.output_dir)) {
     const saved = readdirSync(s.output_dir);
     for (const i of scenes.keys()) {
       const have = saved.filter((f) => new RegExp(`^scene-${String(numberOf(i)).padStart(2, "0")}(-v\\d+)?\\.`).test(f));
@@ -2640,10 +2701,9 @@ export async function runAgentBatch(job: Job): Promise<string[]> {
         if (todo.length > AGENT_CHUNK) step(job, `asking the agent for scenes ${numberOf(chunk[0])}-${numberOf(chunk[chunk.length - 1])}`);
         const out = await agentRound(page, job, scenes, chunk, round > 0, files, done);
         agentTimedOut ||= out.timedOut;
-        failedTiles = out.failedTiles;
         if (!out.produced) {
-          // The agent drew nothing for a whole request: stop asking it, and never quietly switch to one by one.
-          if (!done.size) agentProblem = `it drew nothing${out.reply ? `; it said: "${out.reply}"` : ""}.`;
+          // Nothing came of a whole request: stop asking the agent, and never quietly switch to one by one.
+          if (!done.size) agentProblem = out.problem!;
           break rounds;
         }
       }
@@ -2749,7 +2809,6 @@ export async function runAgentBatch(job: Job): Promise<string[]> {
     `${done.size} of ${scenes.length} scenes came from the agent`,
     s.agent_refs?.length ? `${s.agent_refs.length} reference image(s) attached` : "",
     agentRetries ? `${agentRetries} asked again` : "",
-    failedTiles ? `${failedTiles} tile(s) failed in Flow` : "",
     missing.length > failed.length ? `${missing.length - failed.length} re-run one by one` : "",
   ]
     .filter(Boolean)

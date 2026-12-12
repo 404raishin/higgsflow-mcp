@@ -1,4 +1,4 @@
-import { existsSync, renameSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { extname, resolve } from "node:path";
 
 // A name the user typed, as a file or folder name. Letters of every alphabet stay: when they all became "_", two
@@ -21,16 +21,41 @@ export function freeName(file: string): string {
   for (let i = 1, name = file; ; name = `${file.slice(0, file.length - ext.length)}-${++i}${ext}`) if (!existsSync(name)) return name;
 }
 
+// The films folder can be on another drive, where a rename is refused.
+function move(from: string, to: string): void {
+  try {
+    renameSync(from, to);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "EXDEV") throw err;
+    copyFileSync(from, to);
+    rmSync(from, { force: true });
+  }
+}
+
+const sameBytes = (a: string, b: string) => statSync(a).size === statSync(b).size && readFileSync(a).equals(readFileSync(b));
+
+// Moves a take onto its name without ever replacing another one: what Flow made cost credits. Fetching the same file
+// again changes nothing.
+export function keepTake(made: string, file: string): string {
+  if (existsSync(file) && sameBytes(made, file)) {
+    rmSync(made, { force: true });
+    return file;
+  }
+  const free = freeName(file);
+  move(made, free);
+  return free;
+}
+
 // Moves a finished file onto its name. Windows refuses to replace a film that is open in a player; the new one then gets
 // the next free name instead of being lost.
 export function putInPlace(made: string, file: string): string {
   try {
-    renameSync(made, file);
+    move(made, file);
     return file;
   } catch (err) {
     if (!existsSync(file)) throw err;
     const free = freeName(file);
-    renameSync(made, free);
+    move(made, free);
     return free;
   }
 }

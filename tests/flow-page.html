@@ -1,0 +1,228 @@
+<!doctype html>
+<!-- A stand-in for Flow's project page: only the parts src/flow.ts looks for, with the names the real page gave them.
+     What it does is set from the tests (tests/stand-in.mjs): window.fake.state.plan. It keeps its state over a reload. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; font: 14px sans-serif }
+  .page-container { height: 560px; overflow-y: auto; width: 620px; margin-left: 150px; position: relative }
+  .list { position: relative }
+  flow-grid-tile-container { display: block; position: absolute; left: 0; width: 600px; height: 138px; border: 1px solid #999; overflow: hidden }
+  nav { position: absolute; left: 0; top: 0; width: 140px }
+  flow-prompt-box { position: fixed; bottom: 0; left: 150px }
+  .ProseMirror { border: 1px solid; min-height: 24px; width: 600px; white-space: pre-wrap }
+  #menu, flow-agent-panel, #picker { position: fixed; right: 10px; top: 10px; background: #eee; padding: 8px; z-index: 5 }
+  #chat { position: fixed; right: 10px; top: 320px; width: 300px; height: 200px; overflow: hidden }
+</style>
+</head>
+<body>
+<main>
+  <nav aria-label="Project navigation"><button id="all">All media</button></nav>
+  <div class="page-container"><div class="list"></div></div>
+  <flow-project-page><flow-prompt-box><flow-base-prompt-box>
+    <div class="ProseMirror" contenteditable="true"></div>
+    <span id="chips"></span>
+    <button aria-label="Add ingredients to the prompt box" id="add">+</button>
+    <button aria-label="Clear prompt" id="clear">x</button>
+    <button aria-label="Settings trigger" id="settings">Video x1</button>
+    <button aria-pressed="false" id="agent">Flow Agent</button>
+    <button id="agentSettings">Agent settings</button>
+    <button aria-label="Start generation" id="start">go</button>
+  </flow-base-prompt-box></flow-prompt-box></flow-project-page>
+</main>
+<div id="menu" hidden></div>
+<div id="chat"></div>
+<script>
+const $ = (q, el = document) => el.querySelector(q);
+const ROW = 142;
+const grid = $(".page-container"), list = $(".list"), box = $(".ProseMirror"), menuBox = $("#menu"), agent = $("#agent");
+// plan: what Flow does with a prompt (matched by the words it contains): { ms, title, fail: {times, reason}, download: ms, stored, kind }
+const fresh = () => ({ tiles: [], log: [], type: "Video", mode: "Ingredients", takes: "x1", confirm: "Always", plan: {}, question: "" });
+const state = JSON.parse(localStorage.getItem("fake") ?? "null") ?? fresh();
+const save = () => localStorage.setItem("fake", JSON.stringify(state));
+const planFor = (prompt) => Object.entries(state.plan).find(([words]) => prompt.includes(words))?.[1] ?? {};
+const log = (line) => { state.log.push(line); save(); };
+const PICTURE = "data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=";
+
+// Only the tiles near the window exist, as in Flow.
+function draw() {
+  list.style.height = `${state.tiles.length * ROW}px`;
+  const first = Math.floor(grid.scrollTop / ROW);
+  const want = new Map(state.tiles.slice(first, first + 5).map((t, i) => [[t.id, t.state, t.title, t.percent].join("|"), [t, first + i]]));
+  for (const el of [...list.children]) if (!want.has(el.key)) el.remove();
+  const there = new Map([...list.children].map((el) => [el.key, el]));
+  // Put in from the bottom up, so the order in the page says nothing about the order on screen.
+  for (const [key, [t, row]] of [...want].reverse()) {
+    const el = there.get(key) ?? list.appendChild(tile(key, t));
+    el.style.top = `${row * ROW}px`;
+  }
+}
+grid.addEventListener("scroll", draw);
+
+function tile(key, t) {
+  const el = document.createElement("flow-grid-tile-container");
+  el.key = key;
+  el.setAttribute("aria-label", t.state === "failed" ? "" : t.title);
+  const kind = `flow-${t.kind}-tile`;
+  const picture = t.state !== "done" ? "" : t.kind === "video" ? `<img alt="Generated video thumbnail" src="${PICTURE}">` : `<img data-media-id="${t.id}" src="${PICTURE}">`;
+  el.innerHTML = t.state === "failed"
+    ? `<${kind}><flow-error-tile><div class="error-title">Failed</div><div class="error-message-text"></div>${t.byAgent ? "" : "<button>Retry</button>"}</flow-error-tile></${kind}>`
+    : `<${kind}>${picture}<span>${t.percent ?? ""}</span><p></p></${kind}><button aria-label="More options">...</button><button>Reuse prompt</button>`;
+  if (t.state === "failed") {
+    $(".error-message-text", el).textContent = t.reason;
+    if (!t.byAgent) $("button", el).onclick = () => { log(`retry: ${t.prompt}`); state.tiles.splice(state.tiles.indexOf(t), 1); generate(t.prompt, t.kind); };
+    return el;
+  }
+  $("p", el).textContent = t.title;
+  $("[aria-label='More options']", el).onclick = (e) => { e.stopPropagation(); tileMenu(t); };
+  $("button:last-child", el).onclick = (e) => { e.stopPropagation(); box.textContent = t.prompt; };
+  el.onclick = () => openClip(t);
+  return el;
+}
+
+function menu(items) {
+  menuBox.replaceChildren(...Object.entries(items).map(([name, run]) => {
+    const b = document.createElement("button");
+    b.setAttribute("role", "menuitem");
+    b.textContent = name;
+    b.onclick = () => { menuBox.hidden = true; run(); };
+    return b;
+  }));
+  menuBox.hidden = false;
+}
+
+function tileMenu(t) {
+  menu({
+    Rename: () => {
+      menuBox.innerHTML = "<input>";
+      menuBox.hidden = false;
+      const name = $("input", menuBox);
+      name.focus();
+      name.onkeydown = (e) => { if (e.key === "Enter") { t.title = name.value; menuBox.hidden = true; save(); draw(); } };
+    },
+    Download: () => menu({ "720p Original size": () => download(t, "original"), "1080p Upscaled": () => download(t, "upscaled") }),
+    ...(t.kind === "image" ? { Animate: () => agent.setAttribute("aria-pressed", "true") } : {}),
+  });
+}
+
+function download(t, size) {
+  log(`download ${size}: ${t.prompt}`);
+  const wait = planFor(t.prompt).download ?? 0;
+  if (wait === "never" && size === "upscaled") return;
+  setTimeout(() => {
+    const head = t.kind === "video" ? [0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d] : [0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1];
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([new Uint8Array(head), `${size}: ${t.prompt}`]));
+    a.download = `${t.title.replace(/\W+/g, "_")}_${t.id.slice(0, 8)}${size === "upscaled" ? "_1080p" : ""}.${t.kind === "video" ? "mp4" : "jpg"}`;
+    a.click();
+  }, wait === "never" ? 0 : wait);
+}
+
+// Flow shows the prompt as the title for a moment, then counts up, then gives the tile a title of its own.
+function generate(prompt, kind, byAgent = false) {
+  const plan = planFor(prompt);
+  const t = { id: crypto.randomUUID(), kind: plan.kind ?? kind, prompt: plan.stored ?? prompt, title: prompt, state: "new", byAgent };
+  state.tiles.unshift(t);
+  log(`made: ${prompt}`);
+  draw();
+  const ms = plan.ms ?? 5000;
+  setTimeout(() => { Object.assign(t, { state: "busy", percent: "40%" }); save(); draw(); }, Math.min(1500, ms / 2));
+  setTimeout(() => {
+    t.percent = undefined;
+    if (plan.fail?.times) { plan.fail.times--; Object.assign(t, { state: "failed", reason: plan.fail.reason }); }
+    else Object.assign(t, { state: "done", title: plan.title ?? `Clip of ${prompt.slice(0, 30)}` });
+    save();
+    draw();
+  }, ms);
+}
+
+// ---- composer
+const said = () => { const text = box.innerText.trim(); box.textContent = ""; return text; };
+const askAgent = () => {
+  const ask = said();
+  log(`agent asked: ${ask}`);
+  $("#chat").append(Object.assign(document.createElement("p"), { textContent: ask }));
+  if (state.question) { $("#chat").append(Object.assign(document.createElement("p"), { textContent: state.question })); state.question = ""; return; }
+  const scenes = ask.split(/Scene \d+(?: \([^)]*\))?: /).slice(1);
+  for (const s of scenes.length ? scenes : [ask]) generate(s.trim(), scenes.length ? "image" : "video", true);
+};
+$("#start").onclick = () => (agent.getAttribute("aria-pressed") === "true" ? askAgent() : generate(said(), state.type === "Image" ? "image" : "video"));
+box.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("#start").click(); } });
+$("#clear").onclick = () => { box.textContent = ""; $("#chips").replaceChildren(); };
+agent.onclick = () => agent.setAttribute("aria-pressed", String(agent.getAttribute("aria-pressed") !== "true"));
+$("#all").onclick = () => { if (/collection/.test(location.pathname)) history.pushState(0, "", location.pathname.replace(/\/collection.*/, "")); draw(); };
+
+const radio = (name, checked) => `<button role="radio" aria-checked="${checked}">${name}</button>`;
+function settings() {
+  menuBox.innerHTML = radio("Image", state.type === "Image") + radio("Video", state.type === "Video")
+    + (state.type === "Video" ? radio("Frames", state.mode === "Frames") + radio("Ingredients", state.mode === "Ingredients") : "")
+    + radio("x1", state.takes === "x1") + '<span class="credit-cost-label"><a href="#">' + (state.type === "Video" ? 5 : 0) + " credits</a></span>";
+  menuBox.hidden = false;
+  for (const b of menuBox.querySelectorAll("[role=radio]")) b.onclick = () => {
+    const key = { Image: "type", Video: "type", Frames: "mode", Ingredients: "mode" }[b.textContent] ?? "takes";
+    state[key] = b.textContent;
+    save();
+    settings();
+  };
+}
+$("#settings").onclick = () => (menuBox.hidden ? settings() : (menuBox.hidden = true));
+addEventListener("keydown", (e) => { if (e.key === "Escape") { menuBox.hidden = true; $("#picker")?.remove(); } });
+
+$("#agentSettings").onclick = () => {
+  const panel = document.createElement("flow-agent-panel");
+  panel.innerHTML = `<h2>Agent settings</h2>${radio("Always", false)}${radio("Never", false)}<button aria-label="Aspect ratio: 16:9">16:9</button>${radio("x1", true)}<button>Back</button>`;
+  document.body.append(panel);
+  for (const b of panel.querySelectorAll("[role=radio]")) b.onclick = () => { if (/Always|Never/.test(b.textContent)) { state.confirm = b.textContent; save(); } };
+  $("button:last-child", panel).onclick = () => panel.remove();
+};
+
+// ---- the media picker
+$("#add").onclick = () => {
+  $("#picker")?.remove();
+  const picker = document.createElement("div");
+  picker.id = "picker";
+  picker.innerHTML = `<button role="tab">All</button><div role="listbox" aria-label="Asset list"></div>`;
+  for (const t of state.tiles.filter((t) => t.state === "done")) {
+    const o = document.createElement("div");
+    o.setAttribute("role", "option");
+    const name = t.title.length > 30 ? `${t.title.slice(0, 28)}…` : t.title;
+    o.setAttribute("aria-label", `${name} ${t.kind === "video" ? "Video" : "Image"}`);
+    o.textContent = name;
+    o.onclick = () => { log(`attached: ${t.title}`); picker.remove(); $("#chips").append(Object.assign(document.createElement("button"), { ariaLabel: "Ingredient", textContent: "chip" })); };
+    $("[role=listbox]", picker).append(o);
+  }
+  document.body.append(picker);
+};
+
+// ---- a clip's own view
+function openClip(t) {
+  history.pushState(0, "", `${location.pathname.replace(/\/$/, "")}/edit/abc`);
+  menuBox.innerHTML = "<button>Skip to next clip</button><button>Save frame</button><button>Back button to go to previous page</button>";
+  menuBox.hidden = false;
+  const [, frame, back] = menuBox.children;
+  frame.onclick = () => { state.tiles.unshift({ id: crypto.randomUUID(), kind: "image", prompt: "frame", title: `Saved frame from ${t.title}`, state: "done" }); save(); draw(); };
+  back.onclick = () => { menuBox.hidden = true; history.pushState(0, "", location.pathname.replace(/\/edit.*/, "")); };
+}
+
+window.fake = {
+  state,
+  draw,
+  // tiles: newest first, each with a title and whatever differs from a finished clip
+  set({ tiles = [], ...rest } = {}) {
+    Object.assign(state, fresh(), rest, { tiles: tiles.map((t) => ({ id: crypto.randomUUID(), kind: "video", state: "done", prompt: t.title ?? "old", title: "", ...t })) });
+    box.textContent = "";
+    $("#chips").replaceChildren();
+    $("#chat").replaceChildren();
+    agent.setAttribute("aria-pressed", "false");
+    list.replaceChildren();
+    grid.scrollTop = 0;
+    save();
+    draw();
+  },
+  generate,
+};
+draw();
+</script>
+</body>
+</html>

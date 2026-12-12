@@ -47,8 +47,8 @@ export interface Sent {
   // What the top of the grid held before: only tiles above those can be the result.
   before: string[];
   count: number;
-  // An image batch: the scenes asked for, the id-less tiles seen before, and, once matched, which image is which file.
-  agent?: { indexes: number[]; names: string[]; wanted?: { scene: number; id: string; stem: string }[] };
+  // An image batch: the scenes asked for and, once matched, which image is which file.
+  agent?: { indexes: number[]; wanted?: { scene: number; id: string; stem: string }[] };
   // An edit, extension or continuation. Its result cannot be told apart safely afterwards, so the user has to look.
   look?: boolean;
 }

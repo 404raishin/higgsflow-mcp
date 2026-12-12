@@ -1,0 +1,157 @@
+// What ends up on disk when Flow behaves as it has been seen to behave (tests/flow-page.html).
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { close, flow, look, onDisk, page, project, run } from "./stand-in.mjs";
+
+after(close);
+const POLICY = "This prompt might violate our policies about generating prominent people.";
+const BUSY = "Sorry, this video failed to generate.";
+const count = (log, line) => log.filter((l) => l === line).length;
+
+test("a clip is made once, saved and renamed", async () => {
+  await project({ tiles: [{ title: "Old clip" }] });
+  const { error, saved } = await run({ prompt: "a red fox", file_stem: "scene-01" });
+  assert.equal(error, undefined);
+  assert.deepEqual(saved, { "scene-01.mp4": "original: a red fox" });
+  assert.equal((await look()).tiles[0].title, "Film-scene-01");
+});
+
+test("an older refusal in the grid is not this scene's", async () => {
+  await project({ tiles: [{ state: "failed", reason: POLICY, prompt: "other" }, { title: "Old clip" }] });
+  const { error, saved } = await run({ prompt: "a quiet lake", file_stem: "scene-02" });
+  assert.equal(error, undefined);
+  assert.deepEqual(saved, { "scene-02.mp4": "original: a quiet lake" });
+});
+
+test("Retry is pressed on the new failure, never on an old one", async () => {
+  await project({ tiles: [{ state: "failed", reason: BUSY, prompt: "other" }, { title: "Old clip" }], plan: { "grey cat": { fail: { times: 1, reason: BUSY } } } });
+  const { error, saved } = await run({ prompt: "a grey cat", file_stem: "scene-03" });
+  assert.equal(error, undefined);
+  assert.deepEqual(saved, { "scene-03.mp4": "original: a grey cat" });
+  const { log } = await look();
+  assert.equal(count(log, "retry: a grey cat"), 1);
+  assert.equal(count(log, "retry: other"), 0);
+});
+
+test("a refusal ends the scene in Flow's words and leaves it free to run again", async () => {
+  await project({ tiles: [{ title: "Old clip" }], plan: { "famous": { fail: { times: 9, reason: POLICY } } } });
+  const { job, error } = await run({ prompt: "a famous face", file_stem: "scene-04" });
+  assert.match(error, /prominent people/);
+  assert.equal(job.sent, undefined);
+});
+
+test("a new clip that gets the title of an old one is found", async () => {
+  await project({ tiles: [{ title: "Woman climbing wall", prompt: "the old take" }], plan: { climbs: { title: "Woman climbing wall" } } });
+  const { error, saved } = await run({ prompt: "a woman climbs", file_stem: "scene-05" });
+  assert.equal(error, undefined);
+  assert.deepEqual(saved, { "scene-05.mp4": "original: a woman climbs" });
+});
+
+test("scrolling down while a clip renders does not hand over an old clip", async () => {
+  await project({ tiles: Array.from({ length: 14 }, (_, i) => ({ title: `Old ${i}` })), plan: { tram: { ms: 9000 } } });
+  const running = run({ prompt: "a yellow tram", file_stem: "scene-06" });
+  while (!(await look()).log.includes("made: a yellow tram")) await page.waitForTimeout(200);
+  await page.evaluate(() => (document.querySelector(".page-container").scrollTop = 900));
+  const { error, saved } = await running;
+  assert.equal(error, undefined);
+  assert.deepEqual(saved, { "scene-06.mp4": "original: a yellow tram" });
+});
+
+test("an earlier clip still rendering, or one started by hand, is not this scene's", async () => {
+  await project({ tiles: [{ title: "Old clip" }] });
+  await page.evaluate(() => { Object.assign(window.fake.state.plan, { earlier: { ms: 14000 }, hand: { ms: 1000 }, "blue boat": { ms: 16000 } }); window.fake.generate("an earlier one", "video"); });
+  const running = run({ prompt: "a blue boat", file_stem: "scene-07" });
+  while (!(await look()).log.includes("made: a blue boat")) await page.waitForTimeout(200);
+  await page.evaluate(() => window.fake.generate("made by hand", "video"));
+  const { error, saved } = await running;
+  assert.equal(error, undefined);
+  assert.deepEqual(saved, { "scene-07.mp4": "original: a blue boat" });
+});
+
+test("an old clip moved to the trash meanwhile changes nothing", async () => {
+  await project({ tiles: [{ title: "Top" }, { title: "Second" }, { title: "Third" }], plan: { heron: { ms: 8000 } } });
+  const running = run({ prompt: "a heron", file_stem: "scene-08" });
+  while (!(await look()).log.includes("made: a heron")) await page.waitForTimeout(200);
+  await page.evaluate(() => { const { state, draw } = window.fake; state.tiles.splice(state.tiles.findIndex((t) => t.title === "Top"), 1); draw(); });
+  const { error, saved } = await running;
+  assert.equal(error, undefined);
+  assert.deepEqual(saved, { "scene-08.mp4": "original: a heron" });
+});
+
+test("a title with a percent sign is not a clip still rendering", async () => {
+  await project({ tiles: [{ title: "Old clip" }], plan: { sale: { title: "Shop sign 50% off" } } });
+  const { error, saved } = await run({ prompt: "a sale sign", file_stem: "scene-09" });
+  assert.equal(error, undefined);
+  assert.deepEqual(saved, { "scene-09.mp4": "original: a sale sign" });
+});
+
+test("a saved take is never replaced", async () => {
+  await project({ tiles: [{ title: "Old clip" }] });
+  await run({ prompt: "first take", file_stem: "scene-10" });
+  const { saved } = await run({ prompt: "second take", file_stem: "scene-10" });
+  assert.deepEqual(saved, { "scene-10-2.mp4": "original: second take" });
+  assert.ok(onDisk().includes("scene-10.mp4"));
+});
+
+test("titles: the whole one wins, one longer one will do, several are refused", async () => {
+  await project({ tiles: [{ title: "Kite at dawn", prompt: "longer" }, { title: "Kite", prompt: "exact" }, { title: "Boat one", prompt: "b1" }, { title: "Boat two", prompt: "b2" }] });
+  const fetch = (name, stem) => flow.downloadAsset(name, `${process.env.FLOW_MCP_OUTPUT}/${stem}`, "original");
+  await fetch("Kite", "kite");
+  assert.deepEqual((await look()).log, ["download original: exact"]);
+  await fetch("Kite at", "dawn");
+  assert.equal((await look()).log.at(-1), "download original: longer");
+  await assert.rejects(fetch("Boat", "boat"), /"Boat one", "Boat two"/);
+  assert.equal((await look()).log.length, 2);
+});
+
+test("an ambiguous reference stops before anything is made", async () => {
+  await project({ tiles: [{ title: "Metal bottle", kind: "image" }, { title: "Metal bowl", kind: "image" }] });
+  const { error } = await run({ prompt: "a picnic", file_stem: "scene-11", reference_images: ["asset:Metal"] });
+  assert.match(error, /Metal bottle/i);
+  assert.equal(count((await look()).log, "made: a picnic"), 0);
+  const { saved } = await run({ prompt: "a picnic", file_stem: "scene-11", reference_images: ["asset:Metal bowl"] });
+  assert.deepEqual(saved, { "scene-11.mp4": "original: a picnic" });
+  assert.equal(count((await look()).log, "attached: Metal bowl"), 1);
+});
+
+test("a continuation asks Flow's agent once, and answers it when it really asks", async () => {
+  await project({ tiles: [{ title: "Shot one" }] });
+  const once = await run({ continue_from: "Shot one", prompt: "she waves", file_stem: "shot-01" });
+  assert.equal(once.error, undefined);
+  let { log, confirm } = await look();
+  assert.equal(log.filter((l) => l.startsWith("agent asked")).length, 1);
+  assert.equal(confirm, "Always");
+  await project({ tiles: [{ title: "Shot one" }], question: "Would you like to use the first frame tool or the reference tool?" });
+  const asked = await run({ continue_from: "Shot one", prompt: "she waves", file_stem: "shot-02" });
+  assert.equal(asked.error, undefined);
+  ({ log, confirm } = await look());
+  assert.equal(log.filter((l) => l.startsWith("agent asked")).length, 2);
+  assert.equal(confirm, "Always");
+});
+
+test("a batch is matched to its scenes in any alphabet, and one already there is not made again", async () => {
+  const scenes = ["黄色电车穿过安静的街道", "红色风筝飞过海滩上空", "a green lamp on a wooden table"];
+  await project({ tiles: [{ title: "Old picture", kind: "image" }] });
+  const batch = { type: "image", agent_scenes: scenes, download_quality: "upscaled", max_credits: 0, prompt: "batch", file_stem: "scene-21" };
+  const { error, saved } = await run(batch);
+  assert.equal(error, undefined);
+  assert.deepEqual(saved, { "scene-21.jpeg": `upscaled: ${scenes[0]}`, "scene-22.jpeg": `upscaled: ${scenes[1]}`, "scene-23.jpeg": `upscaled: ${scenes[2]}` });
+  await project({ tiles: [{ title: "Old picture", kind: "image" }] });
+  const again = await run({ ...batch, agent_scenes: [...scenes, "a paper boat on a river"] });
+  assert.equal(again.error, undefined);
+  assert.deepEqual((await look()).log.filter((l) => l.startsWith("made")), ["made: a paper boat on a river"]);
+});
+
+test("pictures that fit no scene are reported, not called nothing", async () => {
+  await project({ tiles: [{ title: "Old picture", kind: "image" }], plan: { lantern: { stored: "something else entirely", title: "Odd one" } } });
+  const { error } = await run({ type: "image", agent_scenes: ["a lantern in fog"], max_credits: 0, prompt: "batch", file_stem: "scene-31" });
+  assert.match(error, /drew 1 image\(s\).*"Odd one"/);
+});
+
+test("the agent asks before spending again after a program closed in the middle", async () => {
+  await project({ tiles: [{ title: "Shot one" }], confirm: "Never" });
+  const { writeFileSync } = await import("node:fs");
+  writeFileSync(`${process.env.FLOW_MCP_HOME}/agent-unattended`, "");
+  await run({ prompt: "a red fox", file_stem: "scene-41" });
+  assert.equal((await look()).confirm, "Always");
+});

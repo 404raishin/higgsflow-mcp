@@ -683,7 +683,7 @@ export class LocalCore implements Core {
     if (!assets.length && !collection) throw new Error("Name the assets to download, or a collection.");
     const dir = projectDir(project);
     mkdirSync(dir, { recursive: true });
-    const files: string[] = collection ? await downloadCollection(collection, dir) : [];
+    const { files, note } = collection ? await downloadCollection(collection, dir) : { files: [] as string[], note: undefined };
     // Numbering from 1 every call overwrote clips fetched earlier - it destroyed a finished shot once. Carry on from
     // the highest clip-NN already on disk instead.
     let next = Math.max(0, ...readdirSync(dir).map((f) => Number(f.match(/^clip-(\d+)/)?.[1] ?? 0))) + 1;
@@ -694,7 +694,7 @@ export class LocalCore implements Core {
         throw new Error(`${err instanceof Error ? err.message : err} (downloaded so far: ${files.length})`);
       }
     }
-    return { dir, files };
+    return { dir, files, note };
   }
 
   assemble = assembleHere;
