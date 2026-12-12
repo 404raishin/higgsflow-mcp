@@ -12,7 +12,7 @@ export const PLAYBOOK = {
   models: {
     "Omni 1.2 Flash": "Flow's default video model since 2026-11-21: better character and scene consistency, fewer jump cuts. Any length from 3 to 15 s. 720p costs 3 credits a second up to 10 s, then 6 a second (4 s = 12, 8 s = 24, 10 s = 30, 15 s = 60); 360p costs a third of that (10 s = 10, 15 s = 20). Size each clip to its words: past 10 s every second costs double. A 10 s clip is above the default max_credits of 25, so raise it (with the user's OK) or use 360p for drafts.",
     "Veo 3.1 - Lite": "10 credits, fixed 8s.",
-    "Nano Banana (newest, 3 since 2026-12-08)": "Images, 0 credits; picked automatically for images, drawn at 2k. Use it to make keyframes and product stills before spending on video. 2.1 and 2 Lite are also 0 credits, when named; Nano Banana Pro leaves Flow on 2026-12-22.",
+    "Nano Banana (newest, 3 since 2026-12-08)": "Images, 0 credits; picked automatically for images. The original is about 1376x768; download_quality 'upscaled' saves it at 2k, also free. Use it to make keyframes and product stills before spending on video. 2.1 and 2 Lite are also 0 credits, when named; Nano Banana Pro leaves Flow on 2026-12-22.",
   },
   prompt_order: "subject and action -> shot size and camera move -> location -> visual style -> lighting -> sound/dialogue",
   prompt_rules: [

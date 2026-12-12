@@ -445,7 +445,7 @@ export const shapes = {
     prompt: z.string().min(1).describe("What to change, e.g. 'change the time of day to golden hour', 'remove the cup', 'make it snow'."),
     acknowledge_cost: z
       .literal(true)
-      .describe("Must be true. Flow shows no quote for edits: a 4 s clip cost 20 credits when measured. The real cost is reported on the finished job."),
+      .describe("Must be true. Flow shows no quote for edits. Measured: 20 credits for 4 s in September 2026, 9 for 3 s in December. The real cost is reported on the finished job."),
     max_credits: z.number().int().min(0).default(25).describe("Safety cap against an estimate, 5 credits a second of the clip (4 s is 20, 10 s is 50). Above it, or with too few credits left, nothing is generated."),
     download_quality: z.enum(["original", "upscaled"]).optional(),
   },

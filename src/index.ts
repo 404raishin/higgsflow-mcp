@@ -271,7 +271,7 @@ server.registerTool(
   {
     title: "Edit an existing video",
     description:
-      "Video-to-video edit of a clip already in the Flow project (relight, change weather/background, remove or restyle objects) using Flow's edit view. Queued like a generation; use flow_wait for the file. Spends credits without a prior quote (about 20 for a 4 s clip), so ask the user before calling; max_credits holds it to an estimate, 5 credits a second of the clip.",
+      "Video-to-video edit of a clip already in the Flow project (relight, change weather/background, remove or restyle objects) using Flow's edit view. Queued like a generation; use flow_wait for the file. Spends credits without a prior quote (measured: 3 to 5 for each second of the clip), so ask the user before calling; max_credits holds it to an estimate of 5 a second. The edited version takes the clip's place in Flow under the same title; Flow keeps the earlier one in the clip's History.",
     inputSchema: schemas.edit,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   },

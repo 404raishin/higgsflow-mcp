@@ -149,6 +149,18 @@ test("Studio panel: #s_max persists, broken chain/match stops, Cast offers 15 Fl
   await page.click("#v_out [data-capthis]");
   assert.equal(await page.evaluate(() => S.captions.position), 72);
   assert.match(await page.locator("#cap_video").textContent(), /film-vertical\.mp4/);
+  // 8. On a phone no tab is wider than the screen, with clips and a narration in Cut too.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.evaluate(() => {
+    S.cut.clips = [{ path: "C:/films/A/scene-01.mp4", name: "A film with quite a long name / scene-01.mp4" }];
+    S.cut.voiceover = { path: "C:/films/A/narration-01.m4a", name: "narration-01.m4a" };
+    renderAll();
+  });
+  for (const tab of await page.locator("button[data-tab]").evaluateAll((all) => all.map((b) => b.dataset.tab))) {
+    await page.click(`button[data-tab="${tab}"]`);
+    const over = await page.evaluate(() => Math.round(document.querySelector("main").getBoundingClientRect().right) - document.documentElement.clientWidth);
+    assert.ok(over <= 0, `the ${tab} tab is ${over} px wider than the phone`);
+  }
   if (process.env.FLOW_MCP_SHOTS) {
     await page.click('button[data-tab="cast"]');
     await page.setViewportSize({ width: 390, height: 844 });
