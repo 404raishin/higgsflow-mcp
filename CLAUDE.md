@@ -828,6 +828,10 @@ The preview tool could not read the project while it lived in ~/Desktop; check t
 - BATCH IMAGES COUNTED BY TITLE (2026-12-12): a 20-scene agent request drew 20 images, but scanGrid kept one entry per
   title and Flow gave them 5 different titles, so the batch saw 5 and asked for the rest again. scanGrid now keys a loaded
   image by its media id (videos and scenes still by title), flow_assets shows the id of images that share a title, and
-  flow_download accepts that id. Checked on a stand-in page only (20 of 20 found and selected), not on Flow.
+  flow_download accepts that id. Checked on Flow: 39 of 39 images seen, 23 selected and downloaded as one collection.
+- COLLECTION FOLDER (2026-12-12): downloadCollection saved to the paths in the old manifest instead of the project asked for.
+  It now keeps only the file names from the manifest.
+- IMAGE ALLOWANCE (2026-12-12): each image model has its own daily allowance ("0 images left in its 24-hour window").
+  flow_agent_images takes `model`, and the error names the way on. The plan name is read from the account panel.
 - REMOTION (2026-12-12): `flow_to_remotion` (src/remotion.ts) runs in the caller, like narration. Media files are named by
   position (shot-01.mp4), so a redone take replaces the old one. An existing composition file is never overwritten.

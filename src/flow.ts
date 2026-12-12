@@ -34,8 +34,9 @@ export async function getFlowState(detailed = false): Promise<FlowState> {
   if (!signedIn) state.hint = "Not signed in. Run `npm run login` and sign in to Google in the Flow Chrome window.";
   else if (!inProject) state.hint = "Signed in, but no project is open. Open or create a project in the Flow Chrome window.";
   else if (detailed) {
-    state.plan = await page.getByRole("button", { name: "Account details" }).innerText().then((t) => t.trim().split("\n")[0], () => undefined);
-    state.credits_remaining = await readCredits(page).catch(() => undefined);
+    const account = await readAccount(page).catch(() => undefined);
+    state.plan = account?.plan;
+    state.credits_remaining = account?.credits;
     state.composer = await settingsTrigger(page).innerText().then((t) => t.replace(/\s+/g, " ").trim(), () => undefined);
   }
   return state;
@@ -108,7 +109,7 @@ const agentToggle = (page: Page) => page.getByRole("button", { name: /^(Flow )?A
 
 // The agent's own image model, set to the newest Nano Banana like single images. Best effort: a batch never fails over it.
 // Since 2026-11-21 it is a radio group "Model" inside the "Image defaults" sub-panel (radios "🍌 Nano Banana 2.1" ...).
-async function pickAgentImageModel(page: Page): Promise<void> {
+async function pickAgentImageModel(page: Page, wanted?: string): Promise<void> {
   const group = page.locator("flow-agent-panel").getByRole("radiogroup", { name: "Model" });
   const radios = group.getByRole("radio");
   if (!(await radios.first().isVisible().catch(() => false))) return;
@@ -116,7 +117,9 @@ async function pickAgentImageModel(page: Page): Promise<void> {
   // empty names and the agent silently stayed on its old model (found 2026-12-08 when Nano Banana 3 arrived). The
   // accessibility snapshot carries the computed names, in the same order as the radios.
   const names = [...(await group.ariaSnapshot()).matchAll(/- radio "((?:[^"\\]|\\.)*)"/g)].map((m) => m[1].replace(/\s+/g, " ").trim());
-  const index = names.length === (await radios.count()) ? newestNanoBanana(names) : -1;
+  const readable = names.length === (await radios.count());
+  const index = !readable ? -1 : wanted ? names.findIndex((n) => n.toLowerCase().includes(wanted.toLowerCase())) : newestNanoBanana(names);
+  if (index < 0 && wanted) throw new Error(`Model "${wanted}" not found in the agent's settings. Available here: ${names.join(", ")}`);
   if (index < 0 || (await radios.nth(index).isChecked().catch(() => true))) return;
   // A click on the <input> itself times out (its label takes the pointer); the label's own text is what a person clicks.
   await group.getByText(names[index], { exact: true }).first().click({ timeout: 4000 }).catch(() => radios.nth(index).click({ timeout: 2000, force: true }).catch(() => {}));
@@ -146,7 +149,10 @@ async function closeAgentSettings(page: Page): Promise<void> {
 }
 
 // The balance only shows inside the account panel. That panel also holds "Sign out": never touch anything else in it.
-async function readCredits(page: Page): Promise<number | undefined> {
+const readCredits = (page: Page): Promise<number | undefined> => readAccount(page).then((a) => a.credits);
+
+// The plan is a short line of capitals in the same panel ("PRO", mapped 2026-12-12); the round button itself has no text.
+async function readAccount(page: Page): Promise<{ credits?: number; plan?: string }> {
   await dismissOverlays(page);
   await scrollToTop(page);
   await page.getByRole("button", { name: "Account details" }).click({ timeout: 5000 });
@@ -154,7 +160,13 @@ async function readCredits(page: Page): Promise<number | undefined> {
   try {
     await link.waitFor({ state: "visible", timeout: 5000 });
     const n = Number((await link.innerText()).replace(/[^\d]/g, ""));
-    return Number.isNaN(n) ? undefined : n;
+    const panel = await link.evaluate((el) => {
+      let box: HTMLElement | null = el as HTMLElement;
+      while (box && !/Switch account/.test(box.innerText)) box = box.parentElement;
+      return box?.innerText ?? "";
+    });
+    const plan = panel.split("\n").map((l) => l.trim()).find((l) => /^(free|plus|pro|ultra)$/i.test(l));
+    return { credits: Number.isNaN(n) ? undefined : n, plan };
   } finally {
     await dismissOverlays(page);
     await pause(page, 300);
@@ -1104,8 +1116,8 @@ function writeManifest(name: string, wanted: { id: string; stem: string }[]): vo
 }
 
 // The whole collection in one ZIP. A collection made by an image batch is saved under the batch's scene names (its
-// manifest says which image is which scene) in the batch's own folder; any other collection keeps Flow's titles in
-// `dir`.
+// manifest says which image is which scene); any other collection keeps Flow's titles. Both land in `dir`: going by
+// the manifest's full paths put them back in the batch's first folder, whatever folder was asked for.
 export async function downloadCollection(name: string, dir: string): Promise<string[]> {
   const state = await getFlowState();
   if (!state.signedIn || !state.inProject) throw new Error(state.hint);
@@ -1115,7 +1127,7 @@ export async function downloadCollection(name: string, dir: string): Promise<str
   await pause(page, 3000);
   const zip = await downloadOpenCollection(page, 300_000);
   const manifest = existsSync(manifestFile(name)) ? (JSON.parse(readFileSync(manifestFile(name), "utf8")) as { id: string; stem: string }[]) : undefined;
-  const out = unpackCollection(zip, dir, manifest);
+  const out = unpackCollection(zip, dir, manifest?.map((m) => ({ ...m, stem: join(dir, basename(m.stem)) })));
   await ensureProjectGrid(page).catch(() => {});
   return out.files;
 }
@@ -1971,7 +1983,7 @@ async function setAgentMode(page: Page, on: boolean): Promise<void> {
 }
 
 // "Never" lets the agent generate without asking; it is switched back to "Always" as soon as the batch ends.
-async function setAgentSettings(page: Page, confirm: "Always" | "Never", imageAspect?: string): Promise<void> {
+async function setAgentSettings(page: Page, confirm: "Always" | "Never", imageAspect?: string, imageModel?: string): Promise<void> {
   // Scoped to the prompt box: Flow added a second "Settings" button to the top bar ("View settings", seen 2026-10-13),
   // and an unscoped lookup matched both and failed every agent batch.
   // Renamed "Settings" -> "Agent settings" on 2026-11-21; either name works.
@@ -1989,7 +2001,7 @@ async function setAgentSettings(page: Page, confirm: "Always" | "Never", imageAs
         await page.getByRole("heading", { name: "Image defaults" }).waitFor({ state: "visible", timeout: 8000 });
       }
       // Model first: on 2.1 a new shape could hide the model choice, as it does in the composer.
-      await pickAgentImageModel(page);
+      await pickAgentImageModel(page, imageModel);
       await pickAspect(page, imageAspect, panel);
       await panel.getByRole("radio", { name: "x1", exact: true }).first().click();
     }
@@ -2394,7 +2406,7 @@ export async function runAgentBatch(job: Job): Promise<string[]> {
     step(job, "switching Agent mode on");
     await setAgentMode(page, true);
     step(job, "setting the agent to generate without asking");
-    await setAgentSettings(page, "Never", s.aspect_ratio ?? "16:9");
+    await setAgentSettings(page, "Never", s.aspect_ratio ?? "16:9", s.model);
     rounds: for (let round = 0; round < 3; round++) {
       const todo = scenes.map((_, i) => i).filter((i) => !done.has(i));
       if (!todo.length) break;
@@ -2436,7 +2448,9 @@ export async function runAgentBatch(job: Job): Promise<string[]> {
   // "I always see you creating one by one"). Stop and say why; the one-by-one route is only for the few scenes a
   // working agent dropped.
   if (agentProblem && !done.size) {
-    throw new Error(`Flow's agent could not run this batch: ${agentProblem} Nothing was made one by one instead.`);
+    // Each image model has its own daily allowance (2026-12-12: Nano Banana 3 ran out, 2.1 and 2 Lite were still offered).
+    const spent = /\b0 images left\b/i.test(agentProblem) ? ' To go on now, call again with model "Nano Banana 2.1".' : "";
+    throw new Error(`Flow's agent could not run this batch: ${agentProblem} Nothing was made one by one instead.${spent}`);
   }
   if (collectionProblem) {
     throw new Error(
@@ -2480,6 +2494,7 @@ export async function runAgentBatch(job: Job): Promise<string[]> {
       params: {
         prompt: scenes[i],
         type: "image",
+        model: s.model,
         max_credits: 0,
         reference_images: refsFor(i),
         aspect_ratio: s.aspect_ratio,

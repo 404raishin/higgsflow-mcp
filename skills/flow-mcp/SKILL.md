@@ -78,5 +78,7 @@ Tell the user where the film is, how long it is, what it cost, and anything in i
   again can pay twice.
 - If a paid job disappears or times out, look at `flow_assets` before running it again: Flow may have finished it.
 - `flow_edit` and `flow_continue` show no price in advance. Ask the user each time.
-- At most 10 scenes in one `flow_agent_images` call. A batch of 32 stopped after 9.
+- Keep `flow_agent_images` to about 10 scenes a call until a larger batch has been run from start to finish.
+- Images are free but each image model has a daily allowance. If Flow says "0 images left", tell the user and offer
+  `model: "Nano Banana 2.1"`, which draws smaller pictures (1376x768 instead of 2720x1530).
 - `flow_transcribe` and `flow_captions` need whisper.cpp. Without it, take subtitles from the script (see edit.md).

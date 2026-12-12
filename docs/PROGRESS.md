@@ -33,7 +33,14 @@ then assembly (Remotion for cartoon ads, DaVinci only for live-action grading). 
 | `flow_generate` video | Omni 1.2 Flash, 360p, 3 s, first frame from an image: 3 credits, 640x360, with audio |
 | `flow_character` (describe) | Works; takes longer than the 45 s tool limit, so poll with `flow_wait` on the task id |
 | Two clips sharing one photo | The photo is uploaded once (2 clips, 360p, 6 credits). The check that compares file content was added after this run |
-| Character reference in scenes | 2 of 3 scenes came back on-model; scene 2 produced no file (cause not yet read) |
+| Character reference in scenes | All 3 drawn on-model. Scene 2 was in Flow but had not been saved; it was downloaded later. Why it was not saved is not known |
+| `flow_agent_images` with `model` "Nano Banana 2.1" (3 scenes) | 0 credits, all 3 saved, 1376x768 |
+| `flow_download` of a collection into another folder | 23 of 23 files in the folder asked for |
+| `flow_download` by media id | Works for images in the main grid. An image inside a collection is not found by id; download the collection |
+| `flow_narrate` (Kokoro) | Works; 36 s the first time with the download, about 3 s after |
+| `flow_transcribe` (whisper.cpp) | 15 of 15 English words right. Other languages not tested |
+| `flow_captions` | Works (bold style, English) |
+| `flow_assemble` | 2 clips and a voice joined; -13.7 LUFS measured for a -14 target |
 
 Notes:
 - The video model is **Omni 1.2 Flash**, not "2.1" (that name belongs to an image model, Nano Banana 2.1).
@@ -71,28 +78,27 @@ To install the skill, link the folder into the skills folder of the app, so ther
 
 ## Caveats
 
-- The account has Google AI Pro. `flow_status` reads the credit balance, but returns an empty plan name.
+- The account has Google AI Pro. `flow_status` reads the credit balance and the plan name.
 - Costs seen (720p, Omni 1.2 Flash): 3 credits a second up to 10 s, 6 after. 360p is a third of that.
 - Characters belong to one project, not the whole account.
 - Characters made from a real person's photo can make stills but video may be refused as a "prominent person".
   Draw characters from a description.
 - `remove_watermark` stays in the tool. No visible mark was found on the one 360p clip checked.
-- One agent batch of 32 images stopped after 9 ("None of the 5 image(s) could be selected in Flow's grid").
-  Flow had drawn 20, but the grid scan counted images by title and Flow reuses titles, so it saw 5. Images are now
-  counted by media id. Checked on a stand-in page (20 of 20 found and selected), not on Flow. Why the 5 could not be
-  selected is not proven, so keep to 10 scenes per call until a large batch has worked.
-- `flow_transcribe` and `flow_captions` need `whisper-cli`, which is not installed on the test PC. `flow_to_remotion`
-  does not need it.
-- `flow_narrate` (Kokoro) has never been run on Windows.
-- ZIP downloads went to the wrong folder once, with a custom project path.
+- One agent batch of 32 images stopped after 9. Flow had drawn the images, but the grid scan counted them by title and
+  Flow reuses titles. Images are now counted by media id. On Flow, the scan then found all 39 mug images, and the 23
+  missing ones were matched to their scenes and downloaded as one collection. A new batch of more than 3 scenes has not
+  been run from start to finish since the fix, because the daily allowance ran out.
+- Images cost 0 credits but each image model has a daily allowance. Nano Banana 3 reached 0 images left on 2026-12-12.
+  Pass `model` to `flow_agent_images` to use another one.
+- `flow_transcribe` and `flow_captions` need whisper.cpp. Set `FLOW_MCP_WHISPER` to `whisper-cli.exe` if it is not on the
+  PATH, then restart the app.
+- `npm audit` went from 13 warnings to 4. The 4 left come from `sharp` (through `kokoro-js`), which has no compatible fix
+  yet, and `tar`, used only by an install script that is skipped.
 - The flow-mcp README says Windows was never tested; the paths above now are.
 
 ## Next steps
 
-- Re-run the failed character scene and read the failure reason.
-- Test `flow_assemble` (join clips, loudness, captions) without spending credits.
+- Run one new batch of about 20 images when the daily allowance is back.
 - Make one short film through `/flow-mcp` from start to finish. That tests the skill, Kokoro and `flow_to_remotion`.
 - Review the whole server and the skill after that.
-- Run `npm audit fix` and rebuild.
 - Test label-trace on a product that has a label. The other recipes stay as they are.
-- Retry the 23 missing angle and light images in small batches.
