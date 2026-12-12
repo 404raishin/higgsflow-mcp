@@ -34,11 +34,17 @@ test("Studio panel: #s_max persists, broken chain/match stops, Cast offers 15 Fl
   writeFileSync(join(home, "红狐狸", "scene-01.jpeg"), Buffer.from([0xff, 0xd8, 0xff, 0xe0]));
 
   const generated = [];
+  let castRead;
+  const castReading = new Promise((resolve) => (castRead = resolve));
   const core = new LocalCore({
-    getFlowState: async () => ({ url: "https://flow.google.com/project/11111111-1111-4111-8111-111111111111", signedIn: true, inProject: true }),
-    listCharacters: async () => ["小明"],
+    getFlowState: async (detailed) => ({ ...(detailed ? { credits_remaining: 512 } : {}), url: "https://flow.google.com/project/11111111-1111-4111-8111-111111111111", signedIn: true, inProject: true }),
+    listCharacters: async () => (await castReading, ["小明"]),
     runJob: async (job) => {
       generated.push(job.params);
+      if (job.params.prompt.includes("a dear clip") && job.params.max_credits < 40) {
+        job.quoted_credits = 40;
+        throw new Error("Flow quotes 40 credits, above max_credits");
+      }
       return ["scene-01.jpeg"];
     },
   });
@@ -49,7 +55,12 @@ test("Studio panel: #s_max persists, broken chain/match stops, Cast offers 15 Fl
   t.after(() => browser.close());
   const page = await browser.newPage();
   page.on("dialog", (d) => d.accept());
-  await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "networkidle" });
+  await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "domcontentloaded" });
+
+  // 0. While Flow is still being read the cast is "being looked for", not "none yet", and the credits come in later.
+  await page.waitForFunction(() => /Looking in Flow/.test(document.querySelector("#castList").textContent));
+  castRead();
+  await page.waitForFunction(() => /512 credits/.test(document.querySelector("#status").textContent));
 
   // 1. Cast voice menu has Flow's 15 voices (plus "No voice").
   await page.waitForFunction(() => document.querySelectorAll("#castVoice option").length > 1);
@@ -108,6 +119,15 @@ test("Studio panel: #s_max persists, broken chain/match stops, Cast offers 15 Fl
   await page.waitForFunction(() => !document.querySelector("#jobs .job"));
   assert.equal(await page.locator("#tidy").isHidden(), true);
   assert.equal(existsSync(join(home, "红狐狸", "scene-01.jpeg")), true);
+
+  // 6b. A clip refused over its price says what a retry may cost, and the click raises the cap to that.
+  await core.generate({ project: "dear", scenes: [{ type: "video", prompt: "a dear clip", max_credits: 25 }] });
+  await page.evaluate(() => poll());
+  const dear = page.locator("#jobs [data-retry]", { hasText: "Retry for up to 40 credits" });
+  await dear.waitFor();
+  await dear.click();
+  await page.waitForFunction(() => /done/.test(document.querySelector("#jobs .badge")?.textContent ?? ""));
+  assert.equal(generated.at(-1).max_credits, 40);
 
   // 7. A wide film becomes a tall one, with a preview first, and goes on to Captions at a height that suits it.
   const film = join(home, "红狐狸", "film.mp4");

@@ -261,6 +261,7 @@ export class JobQueue {
       job.note = undefined;
       job.finishedAt = undefined;
       job.restored = undefined;
+      job.quoted_credits = undefined;
       if (maxCredits !== undefined && job.params.type === "video") job.params.max_credits = maxCredits;
       saveJobs();
       void this.work();

@@ -498,7 +498,7 @@ const S = Object.assign(structuredClone(DEFAULTS), JSON.parse(localStorage.getIt
 const save = () => localStorage.setItem("flow-studio-v2", JSON.stringify(S));
 if (!["kokoro", "gemini"].includes(S.narrate.engine)) S.narrate.engine = "kokoro"; // the computer-voice engine is gone
 if (!VIDEO_COST[S.shots.model]) S.shots.model = DEFAULTS.shots.model; // Omni 1.1, Veo Fast and Veo Quality left Flow on 2026-12-05
-let TECH = [], VOICES = { kokoro: [], gemini: [], flow: [] }, CAST = [], LIB = [], GAL = [], castImage = null, pickTarget = null, busy = false, lastFolder = "";
+let TECH = [], VOICES = { kokoro: [], gemini: [], flow: [] }, CAST = null, LIB = [], GAL = [], castImage = null, pickTarget = null, busy = false, lastFolder = "";
 
 /* ---------- tabs ---------- */
 function showTab(name) {
@@ -611,7 +611,8 @@ $("#pickList").addEventListener("click", (e) => { const b = e.target.closest("bu
 
 /* ---------- cast ---------- */
 function renderCast() {
-  $("#castList").innerHTML = CAST.length
+  // Until Flow has been read the list is unknown, not empty: "No characters yet" had people draw the same one twice.
+  $("#castList").innerHTML = !CAST ? `<p class="empty">${LIVE ? "Looking in Flow for your characters…" : "Your characters show here."}</p>` : CAST.length
     ? CAST.map((c) => `<div class="cast-card"><img src="${media(c.portrait ?? "")}" onerror="this.style.visibility='hidden'"><div class="grow"><b>${esc(c.name)}</b><span class="empty">use in a frame or shot as a reference</span></div>
         <button class="btn small ghost" data-castuse="${esc(c.name)}">Use</button><button class="btn small ghost" data-castedit="${esc(c.name)}">Edit</button></div>`).join("")
     : `<p class="empty">No characters yet — describe one below and Flow will draw it.</p>`;
@@ -1118,6 +1119,8 @@ renderVertical();
 
 /* ---------- library ---------- */
 const chosen = new Set();
+// Flow gives several images one title; those are told apart by the id that comes with them.
+const refOf = (a) => (a.kind === "image" && a.id) || a.name;
 $("#l_load").onclick = async () => {
   if (!guard()) return;
   const b = $("#l_load"); b.disabled = true; b.textContent = "Reading Flow…";
@@ -1131,7 +1134,7 @@ function renderLib() {
   $("#l_dl").disabled = $("#l_dlhd").disabled = $("#l_trash").disabled = !chosen.size;
 }
 $("#l_list").addEventListener("click", (e) => { const b = e.target.closest("button[data-n]"); if (!b) return; const n = +b.dataset.n; chosen.has(n) ? chosen.delete(n) : chosen.add(n); renderLib(); });
-const dl = (quality) => async () => { if (!guard()) return; toast("Downloading…"); try { const out = await api("download", { project: $("#l_project").value.trim() || "MyFilm", assets: [...chosen].map((n) => LIB[n].name), quality }); toast(`Saved ${out.files.length} file(s)`); loadGallery(folderOf(out.dir)); } catch (err) { toast(err.message, true); } };
+const dl = (quality) => async () => { if (!guard()) return; toast("Downloading…"); try { const out = await api("download", { project: $("#l_project").value.trim() || "MyFilm", assets: [...chosen].map((n) => refOf(LIB[n])), quality }); toast(`Saved ${out.files.length} file(s)`); loadGallery(folderOf(out.dir)); } catch (err) { toast(err.message, true); } };
 $("#l_dl").onclick = dl("original"); $("#l_dlhd").onclick = dl("upscaled");
 $("#l_trash").onclick = async () => {
   if (!guard()) return;
@@ -1140,7 +1143,7 @@ $("#l_trash").onclick = async () => {
   if (!confirm(`Move ${names.length === 1 ? "this" : `these ${names.length}`} to Flow's Trash?\n\n${names.join("\n")}\n\nYou can restore ${names.length === 1 ? "it" : "them"} from Trash in Flow.`)) return;
   const b = $("#l_trash"); b.disabled = true; b.textContent = "Moving…";
   const failed = [];
-  for (const name of names) { try { await api("trash", { name }); } catch (err) { failed.push(`${name}: ${err.message}`); } }
+  for (const a of [...chosen].map((n) => LIB[n])) { try { await api("trash", { name: refOf(a) }); } catch (err) { failed.push(`${a.name}: ${err.message}`); } }
   b.textContent = "Move to Flow's Trash";
   toast(failed.length ? `${names.length - failed.length} moved to Trash. Not moved: ${failed.join("; ")}` : `${names.length} moved to Flow's Trash`, Boolean(failed.length));
   LIB = []; chosen.clear(); $("#l_load").click();
@@ -1291,7 +1294,7 @@ $("#galTrashDir").onclick = async () => {
 };
 $("#jobs").addEventListener("click", async (e) => {
   const r = e.target.closest("[data-retry]"), c = e.target.closest("[data-cancel]");
-  try { if (r) await api("retry", { job_ids: [r.dataset.retry] }); if (c) await api("cancel", { job_id: c.dataset.cancel }); if (r || c) poll(); }
+  try { if (r) await api("retry", { job_ids: [r.dataset.retry], ...(r.dataset.cap ? { max_credits: +r.dataset.cap } : {}) }); if (c) await api("cancel", { job_id: c.dataset.cancel }); if (r || c) poll(); }
   catch (err) { toast(err.message, true); }
 });
 $("#tidy").onclick = async () => {
@@ -1327,7 +1330,7 @@ function renderStatus(st) {
     renderStatus.sig = sig;
     $("#jobs").innerHTML = jobs.map((j) => `<div class="job"><div class="top"><span class="name">${esc((j.project || "").split(/[\\/]/).pop())} · ${esc(j.scene)}</span>
       <span class="badge ${j.status}">${j.status}${j.progress ? " " + esc(j.progress) : ""}</span>${j.credits !== undefined ? `<span class="badge">${j.credits} cr</span>` : ""}${j.attempts > 1 ? `<span class="badge">try ${j.attempts}</span>` : ""}
-      ${j.status === "queued" ? `<button class="btn small ghost" data-cancel="${j.id}">Cancel</button>` : ""}${/failed|cancelled/.test(j.status) ? `<button class="btn small" data-retry="${j.id}">Retry</button>` : ""}${j.status === "done" && j.failed_scenes?.length ? `<button class="btn small" data-retry="${j.id}">Retry ${j.failed_scenes.length} failed image${j.failed_scenes.length > 1 ? "s" : ""}</button>` : ""}</div>
+      ${j.status === "queued" ? `<button class="btn small ghost" data-cancel="${j.id}">Cancel</button>` : ""}${/failed|cancelled/.test(j.status) ? `<button class="btn small" data-retry="${j.id}"${j.quoted_credits ? ` data-cap="${j.quoted_credits}"` : ""}>Retry${j.quoted_credits ? ` for up to ${j.quoted_credits} credits` : ""}</button>` : ""}${j.status === "done" && j.failed_scenes?.length ? `<button class="btn small" data-retry="${j.id}">Retry ${j.failed_scenes.length} failed image${j.failed_scenes.length > 1 ? "s" : ""}</button>` : ""}</div>
       ${j.status === "running" ? `<div class="meter"><i style="width:${parseInt(j.progress) || 4}%"></i></div>` : ""}
       <p>${esc(j.prompt)}</p>${j.note ? `<p style="color:var(--warn)">${esc(j.note)}</p>` : ""}${j.error ? `<p class="err">${esc(j.error)}</p>` : ""}
       ${j.files.map((p) => (/\.(mp4|webm|mov)$/i.test(p) ? `<video controls playsinline preload="metadata" src="${media(p)}"></video>` : /\.(m4a|mp3|wav)$/i.test(p) ? `<audio controls src="${media(p)}"></audio>` : `<img class="out" src="${media(p)}">`)).join("")}</div>`).join("") || `<p class="empty">Nothing queued yet.</p>`;
@@ -1335,13 +1338,16 @@ function renderStatus(st) {
   estimate();
   return active;
 }
-let timer, wasActive = false;
+let timer, wasActive = false, creditTries = 8;
 async function poll(detailed = false) {
   clearTimeout(timer);
   try {
-    const active = renderStatus(await api("status", { detailed }));
+    // Flow can be busy on the first look (the cast is being read) and give no credits: ask again soon, a few times.
+    const unknown = LIVE && renderStatus.credits === undefined && creditTries > 0;
+    if (unknown) creditTries--;
+    const active = renderStatus(await api("status", { detailed: detailed || unknown }));
     if (wasActive && !active) { wasActive = false; loadGallery(lastFolder); return poll(true); }
-    wasActive = active; timer = setTimeout(poll, active ? 3000 : 20000);
+    wasActive = active; timer = setTimeout(poll, active || (creditTries && renderStatus.credits === undefined) ? 3000 : 20000);
   } catch { $("#status").innerHTML = `<span class="pill"><i class="tally down"></i>Server offline</span>`; timer = setTimeout(poll, 5000); }
 }
 
@@ -1373,7 +1379,7 @@ for (const [id, path] of [["f_project", "frames"], ["s_project", "shots"], ["n_p
   }
   try { [TECH, VOICES] = await Promise.all([api("techniques"), api("voices")]); } catch { VOICES = { kokoro: [], gemini: [], flow: [] }; }
   applyPlace(VOICES.place);
-  loadCast().then((c) => { CAST = c; renderCast(); }).catch(() => {});
+  loadCast().then((c) => { CAST = c; renderCast(); }).catch((err) => { $("#castList").innerHTML = `<p class="empty">Could not read your characters: ${esc(err.message)}</p>`; });
   renderAll(); showTab(hashTab() ?? S.tab); poll(true); loadGallery();
 })();
 </script>
