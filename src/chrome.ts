@@ -169,6 +169,15 @@ export function getFlowPage(): Promise<Page> {
 // The tab used last time, so another Flow tab opened in the same window does not take its place.
 let ours: Page | undefined;
 
+// The open Flow project, without launching Chrome: the live tab if attached, otherwise the last project remembered.
+export function openProject(): string | undefined {
+  if (ours && !ours.isClosed()) {
+    const root = projectRoot(ours.url());
+    if (root) return root;
+  }
+  return lastProject();
+}
+
 // Behind whatever is open: an ordinary new tab brings a minimised window back up and takes over the tab being looked at.
 async function openTab(b: Browser, context: BrowserContext): Promise<Page> {
   const cdp = await b.newBrowserCDPSession();

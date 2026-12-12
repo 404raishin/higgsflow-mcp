@@ -149,7 +149,7 @@ export class JobQueue {
     void this.work();
   }
 
-  add(params: SceneParams): Job {
+  add(params: SceneParams, project?: string): Job {
     const job: Job = {
       id: randomUUID().slice(0, 8),
       status: "queued",
@@ -157,6 +157,7 @@ export class JobQueue {
       files: [],
       attempts: 0,
       createdAt: new Date().toISOString(),
+      ...(project ? { project } : {}),
     };
     this.jobs.set(job.id, job);
     saveJobs();

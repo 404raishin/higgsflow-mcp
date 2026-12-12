@@ -2877,5 +2877,7 @@ export async function createProject(title?: string): Promise<{ id: string; url: 
     await page.waitForTimeout(1200);
   }
   const shown = (await name.inputValue().catch(() => "")) || title || "";
-  return { id, url: `https://flow.google.com/project/${id}`, title: shown };
+  const url = `https://flow.google.com/project/${id}`;
+  rememberProject(url);
+  return { id, url, title: shown };
 }

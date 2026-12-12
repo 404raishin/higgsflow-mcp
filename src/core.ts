@@ -10,9 +10,9 @@ import { burnCaptions, captionedName, captionSetup, previewCaptions, transcribe 
 import { presenter } from "./presenter.js";
 import { toRemotion } from "./remotion.js";
 import { CLASSIC_ASPECTS, IMAGE_ASPECTS, characterLook, createCharacter, createProject, downloadAsset, downloadCollection, trashAsset, editCharacter, getFlowState, listAssets, forgetCharacter, listCharacters, rememberCharacter, runJob } from "./flow.js";
-import { HOME_DIR } from "./chrome.js";
+import { HOME_DIR, openProject, projectRoot } from "./chrome.js";
 import { safeName } from "./files.js";
-import { JobQueue, type Job } from "./queue.js";
+import { JobQueue, saveJobs, type Job, type SceneParams } from "./queue.js";
 import { BIN, COMPUTER, moveToBin } from "./platform.js";
 import { TECHNIQUES, techniqueById } from "./techniques.js";
 
@@ -517,9 +517,49 @@ export const VOICES = [
   { name: "Iapetus", description: "male, clear, mid-low pitch" },
 ];
 
-const BUSY = "A generation is running in the Flow tab. Wait for it to finish (flow_wait), then retry.";
+const defaultDriver = {
+  runJob,
+  listAssets,
+  downloadAsset,
+  downloadCollection,
+  trashAsset,
+  createProject,
+  createCharacter,
+  editCharacter,
+  listCharacters,
+  getFlowState,
+  openProject,
+};
+export type FlowDriver = typeof defaultDriver;
 
 export class LocalCore implements Core {
+  private driver: FlowDriver;
+  private windowTail: Promise<void> = Promise.resolve();
+  private windowUsers = 0;
+
+  constructor(driver: Partial<FlowDriver> = {}) {
+    this.driver = { ...defaultDriver, ...driver };
+  }
+
+  // One caller at a time may drive the Flow Chrome window (first come, first served). Never nest calls to this.
+  private async withWindow<T>(fn: () => Promise<T>): Promise<T> {
+    this.windowUsers++;
+    const prev = this.windowTail;
+    let release!: () => void;
+    this.windowTail = new Promise<void>((r) => (release = r));
+    try {
+      await prev;
+      return await fn();
+    } finally {
+      this.windowUsers--;
+      release();
+    }
+  }
+
+  private enqueue(params: SceneParams, project?: string): Job {
+    return this.queue.add(params, project ?? this.driver.openProject());
+  }
+
   private queue: JobQueue = new JobQueue(async (job) => {
     const { chain_from, reference_from } = job.params;
     if (reference_from) {
@@ -541,7 +581,7 @@ export class LocalCore implements Core {
       if (!clip) throw new Error(`chain_previous: the previous scene (${chain_from}) produced no video, so this scene was skipped.`);
       job.params.first_frame = await extractLastFrame(clip);
     }
-    return runJob(job);
+    return this.withWindow(() => this.driver.runJob(job));
   });
 
   // Called once this process owns Flow: from here on the job list is on disk.
@@ -550,7 +590,7 @@ export class LocalCore implements Core {
   }
 
   async status({ detailed }: Args<"status">) {
-    const flow = await getFlowState(detailed && !this.queue.busy);
+    const flow = await this.driver.getFlowState(detailed && !this.windowUsers && !this.queue.busy);
     return { flow, pacing: this.queue.pausedReason, output_root: OUTPUT_ROOT, jobs: this.queue.list().map(jobView) };
   }
 
@@ -603,7 +643,7 @@ export class LocalCore implements Core {
         ? " Match the previous image exactly for the subject's appearance, colour palette, lighting and rendering style; this is the same scene a moment later."
         : "";
       jobs.push(
-        this.queue.add({
+        this.enqueue({
           ...scene,
           prompt: `${textFirst}${scene.prompt.trim().replace(/\.?$/, ".")}${phrase ? ` ${phrase}` : ""}${lock}${inherit}${textLast}`,
           chain_from: chain_previous ? jobs[i - 1].id : undefined,
@@ -650,14 +690,17 @@ export class LocalCore implements Core {
         const pick = job.failed_scenes.map((n) => numbers.indexOf(n)).filter((i) => i >= 0);
         job.failed_scenes = undefined;
         jobs.push(
-          this.queue.add({
-            ...p,
-            prompt: `Agent batch: ${pick.length} failed image(s) again`,
-            agent_scenes: pick.map((i) => p.agent_scenes![i]),
-            agent_numbers: pick.map((i) => numbers[i]),
-            agent_scene_refs: p.agent_scene_refs ? pick.map((i) => p.agent_scene_refs![i]) : undefined,
-            file_stem: `scene-${String(numbers[pick[0]]).padStart(2, "0")}`,
-          }),
+          this.enqueue(
+            {
+              ...p,
+              prompt: `Agent batch: ${pick.length} failed image(s) again`,
+              agent_scenes: pick.map((i) => p.agent_scenes![i]),
+              agent_numbers: pick.map((i) => numbers[i]),
+              agent_scene_refs: p.agent_scene_refs ? pick.map((i) => p.agent_scene_refs![i]) : undefined,
+              file_stem: `scene-${String(numbers[pick[0]]).padStart(2, "0")}`,
+            },
+            job.project,
+          ),
         );
         continue;
       }
@@ -669,30 +712,32 @@ export class LocalCore implements Core {
   }
 
   async assets({ kind }: Args<"assets">) {
-    if (this.queue.busy) throw new Error(BUSY);
-    const all = await listAssets();
-    // Flow reuses titles, so an image that shares one also shows its id; flow_download takes that id as the name.
-    const shared = (a: { name: string }) => all.filter((b) => b.name === a.name).length > 1;
-    return all.filter((a) => !kind || a.kind === kind).map((a) => ({ name: a.name, kind: a.kind, ...(a.id && shared(a) ? { id: a.id } : {}) }));
+    return this.withWindow(async () => {
+      const all = await this.driver.listAssets();
+      // Flow reuses titles, so an image that shares one also shows its id; flow_download takes that id as the name.
+      const shared = (a: { name: string }) => all.filter((b) => b.name === a.name).length > 1;
+      return all.filter((a) => !kind || a.kind === kind).map((a) => ({ name: a.name, kind: a.kind, ...(a.id && shared(a) ? { id: a.id } : {}) }));
+    });
   }
 
   async download({ project, assets, quality, collection }: Args<"download">) {
-    if (this.queue.busy) throw new Error(BUSY);
     if (!assets.length && !collection) throw new Error("Name the assets to download, or a collection.");
-    const dir = projectDir(project);
-    mkdirSync(dir, { recursive: true });
-    const { files, note } = collection ? await downloadCollection(collection, dir) : { files: [] as string[], note: undefined };
-    // Numbering from 1 every call overwrote clips fetched earlier - it destroyed a finished shot once. Carry on from
-    // the highest clip-NN already on disk instead.
-    let next = Math.max(0, ...readdirSync(dir).map((f) => Number(f.match(/^clip-(\d+)/)?.[1] ?? 0))) + 1;
-    for (const name of assets) {
-      try {
-        files.push(...(await downloadAsset(name, join(dir, `clip-${String(next++).padStart(2, "0")}`), quality)));
-      } catch (err) {
-        throw new Error(`${err instanceof Error ? err.message : err} (downloaded so far: ${files.length})`);
+    return this.withWindow(async () => {
+      const dir = projectDir(project);
+      mkdirSync(dir, { recursive: true });
+      const { files, note } = collection ? await this.driver.downloadCollection(collection, dir) : { files: [] as string[], note: undefined };
+      // Numbering from 1 every call overwrote clips fetched earlier - it destroyed a finished shot once. Carry on from
+      // the highest clip-NN already on disk instead.
+      let next = Math.max(0, ...readdirSync(dir).map((f) => Number(f.match(/^clip-(\d+)/)?.[1] ?? 0))) + 1;
+      for (const name of assets) {
+        try {
+          files.push(...(await this.driver.downloadAsset(name, join(dir, `clip-${String(next++).padStart(2, "0")}`), quality)));
+        } catch (err) {
+          throw new Error(`${err instanceof Error ? err.message : err} (downloaded so far: ${files.length})`);
+        }
       }
-    }
-    return { dir, files, note };
+      return { dir, files, note };
+    });
   }
 
   assemble = assembleHere;
@@ -754,7 +799,7 @@ export class LocalCore implements Core {
     for (const r of references ?? []) {
       if (!r.image.startsWith("asset:") && !existsSync(r.image)) throw new Error(`Reference image not found: ${r.image}`);
     }
-    const job = this.queue.add({
+    const job = this.enqueue({
       agent_refs: references?.length ? references : undefined,
       agent_scene_refs: references?.length ? scene_references : undefined,
       prompt: `Agent batch: ${scenes.length} images`,
@@ -772,7 +817,7 @@ export class LocalCore implements Core {
 
   async edit({ project, asset, prompt, download_quality }: Args<"edit">) {
     const output_dir = projectDir(project);
-    const job = this.queue.add({ prompt, type: "video", max_credits: 0, edit_asset: asset, download_quality, output_dir, file_stem: this.nextStem(output_dir, "edit") });
+    const job = this.enqueue({ prompt, type: "video", max_credits: 0, edit_asset: asset, download_quality, output_dir, file_stem: this.nextStem(output_dir, "edit") });
     return { output_dir, jobs: [jobView(job)] };
   }
 
@@ -784,7 +829,7 @@ export class LocalCore implements Core {
     const opening = /^\s*continue\b/i.test(body) ? "" : `Continue the scene seamlessly for ${seconds} seconds, picking up exactly where the clip ends. `;
     const keep = /\b(keep|maintain)\b[^.]*\b(same|style|look)\b/i.test(body) ? "" : " Keep the same characters, look, style, lighting and camera as the clip so far.";
     const text = `NO SUBTITLES, NO CAPTIONS, NO TEXT OF ANY KIND ON SCREEN. ${opening}${body}${keep} NO TEXT ON SCREEN: never add subtitles, captions, titles, speech transcripts, words or letters anywhere in the picture, at any moment; any speech is heard only, never written.`;
-    const job = this.queue.add({ prompt: text, type: "video", max_credits, duration: seconds, extend_asset: asset, download_quality, output_dir, file_stem: this.nextStem(output_dir, "extend") });
+    const job = this.enqueue({ prompt: text, type: "video", max_credits, duration: seconds, extend_asset: asset, download_quality, output_dir, file_stem: this.nextStem(output_dir, "extend") });
     return { output_dir, jobs: [jobView(job)] };
   }
 
@@ -794,7 +839,7 @@ export class LocalCore implements Core {
     // while Flow carries on and charges for it. Re-running then spends twice, which is exactly what happened on
     // 2026-09-20. Flow's own grid is the only honest record, so ask it before starting another paid generation.
     if (!force) {
-      const recent = (await listAssets()).slice(0, 6).filter((a) => a.kind === "video");
+      const recent = await this.withWindow(async () => (await this.driver.listAssets()).slice(0, 6).filter((a) => a.kind === "video"));
       const source = from_asset.toLowerCase();
       const echo = recent.find((a) => {
         const n = a.name.toLowerCase();
@@ -808,7 +853,7 @@ export class LocalCore implements Core {
       }
     }
     const output_dir = projectDir(project);
-    const job = this.queue.add({
+    const job = this.enqueue({
       prompt,
       type: "video",
       max_credits: 0,
@@ -835,42 +880,54 @@ export class LocalCore implements Core {
   }
 
   async trash({ name }: Args<"trash">) {
-    if (this.queue.busy) throw new Error(BUSY);
-    return trashAsset(name);
+    return this.withWindow(() => this.driver.trashAsset(name));
   }
 
   async new_project({ title }: Args<"new_project">) {
-    if (this.queue.busy) throw new Error(BUSY);
-    const made = await createProject(title);
-    return { ...made, note: "The Flow window now has this empty project open; every generation goes into it. Characters belong to a project, so make them again here." };
+    return this.withWindow(async () => {
+      // Pin any waiting jobs that have no project yet to the currently open one before moving the window.
+      const unpinned = this.queue.list().filter((j) => j.status === "queued" && !j.project);
+      if (unpinned.length) {
+        const current =
+          this.driver.openProject() ??
+          projectRoot((await this.driver.getFlowState(false).catch(() => undefined))?.url ?? "");
+        if (current) {
+          for (const j of unpinned) j.project = current;
+          saveJobs();
+        }
+      }
+      const made = await this.driver.createProject(title);
+      return { ...made, note: "The Flow window now has this empty project open; every generation goes into it. Characters belong to a project, so make them again here." };
+    });
   }
 
   async character(a: Args<"character">) {
-    if (this.queue.busy) throw new Error(BUSY);
     if (!a.image && !a.describe) throw new Error("Pass either `describe` (Flow draws the portrait) or `image`.");
-    const made = await createCharacter(a);
-    // Every scene quotes the saved description in its character lock, so a character made from a picture must not
-    // inherit an older description saved under the same name: it described someone else (a "Maya" with a ponytail and
-    // a mustard sweater, when the new picture showed loose hair and a grey tee).
-    if (a.describe) rememberCharacter(a.name, a.describe);
-    else if (a.look) rememberCharacter(a.name, a.look);
-    else forgetCharacter(a.name);
-    return { ...made, use_as: `asset:${a.name}` };
+    return this.withWindow(async () => {
+      const made = await this.driver.createCharacter(a);
+      // Every scene quotes the saved description in its character lock, so a character made from a picture must not
+      // inherit an older description saved under the same name: it described someone else (a "Maya" with a ponytail and
+      // a mustard sweater, when the new picture showed loose hair and a grey tee).
+      if (a.describe) rememberCharacter(a.name, a.describe);
+      else if (a.look) rememberCharacter(a.name, a.look);
+      else forgetCharacter(a.name);
+      return { ...made, use_as: `asset:${a.name}` };
+    });
   }
 
   async character_edit({ name, change, look }: Args<"character_edit">) {
-    if (this.queue.busy) throw new Error(BUSY);
-    const out = await editCharacter(name, change);
-    // Every scene that references the character quotes this description in its character lock, so it has to describe
-    // the NEW look - "deep navy coat" left in it would argue with a portrait whose coat is now red.
-    if (look) rememberCharacter(name, look);
-    else if (change) rememberCharacter(name, `${characterLook(name) ?? ""} Changed since, and this wins over anything above: ${change.replace(/[.\s]+$/, "")}`.trim());
-    return { ...out, use_as: `asset:${name}` };
+    return this.withWindow(async () => {
+      const out = await this.driver.editCharacter(name, change);
+      // Every scene that references the character quotes this description in its character lock, so it has to describe
+      // the NEW look - "deep navy coat" left in it would argue with a portrait whose coat is now red.
+      if (look) rememberCharacter(name, look);
+      else if (change) rememberCharacter(name, `${characterLook(name) ?? ""} Changed since, and this wins over anything above: ${change.replace(/[.\s]+$/, "")}`.trim());
+      return { ...out, use_as: `asset:${name}` };
+    });
   }
 
   async characters() {
-    if (this.queue.busy) throw new Error(BUSY);
-    return (await listCharacters()).map((name) => ({ name, use_as: `asset:${name}` }));
+    return this.withWindow(async () => (await this.driver.listCharacters()).map((name) => ({ name, use_as: `asset:${name}` })));
   }
 
   // Panel only: deliberately NOT registered as an MCP tool, so a key typed into Flow Studio never reaches Claude.
