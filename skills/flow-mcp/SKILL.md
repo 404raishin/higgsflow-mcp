@@ -51,17 +51,18 @@ If the flow tools are missing, the server is not connected: tell the user to reg
 
 1. **Shot list.** One line per shot: what happens, camera, seconds, spoken line. Size each shot to its line (about 2.5
    words a second).
-2. **Stills first.** Make each opening frame as a free image and look at it. A wrong product or face costs nothing here.
+2. **Stills first (smart image tiering).** Make exploratory storyboards, angle tests, and lighting tests on `Nano Banana 2.1` (`quality: "draft"`, or default for `flow_agent_images`) to preserve `Nano Banana 3`'s smaller daily pool (~75–150/day). Use `Nano Banana 3` (`quality: "hero"`, default for `img-product-start-frame` and `flow_character`) for final hero start frames and character portraits. If `Nano Banana 3` hits its daily limit, `higgsflow-mcp` automatically falls back to `Nano Banana 2.1`.
 3. **Show the plan and the price** before the first paid call: the shot list, the stills, the total credits. One yes
    covers that list; ask again only for more than it.
 4. **Generate** with `flow_generate`, all scenes of one sequence in one call, `max_credits` set just above each
-   shot's price. Then call `flow_wait` until `finished` is true.
-5. **Check every clip** before showing it. Make a contact sheet and look at it:
-   `ffmpeg -y -i scene-01.mp4 -vf "fps=8,scale=320:-1,tile=6x4" -frames:v 1 check.jpg` (3 seconds per sheet; add
-   `-ss 3` before `-i` for the next three). Look for a product that changes shape, extra limbs, stray text, a place that
-   changes mid-shot. Redo only the clip that failed, and change the prompt first: the same prompt fails the same way.
-   A redo is saved under the next free number (`scene-07`, not `scene-02`), so keep a list of the approved files in play
-   order and pass that list when finishing.
+   shot's price. You can stack orthogonal presets on one scene (`technique` + `angle` + `light` + `look` + `cinema`
+   optics) and set `silent: true` for product ads or clips meant for external narration/music. Then call `flow_wait`
+   until `finished` is true.
+5. **Check every clip** before showing it. Call `flow_contact_sheet` (local, 0 credits; default 3 seconds at 8 fps on a
+   6x4 grid; pass `start_seconds: 3` for the next 3 seconds) and inspect the resulting JPEG. Look for a product that
+   changes shape, extra limbs, stray text, a place that changes mid-shot. Redo only the clip that failed, and change
+   the prompt first: the same prompt fails the same way. A redo is saved under the next free number (`scene-07`, not
+   `scene-02`), so keep a list of the approved files in play order and pass that list when finishing.
 
 360p costs a third of 720p. Use it to find out whether an idea works, but the 720p version is a new take, not a
 sharper copy of the draft.
@@ -79,6 +80,6 @@ Tell the user where the film is, how long it is, what it cost, and anything in i
 - If a paid job disappears or times out, look at `flow_assets` before running it again: Flow may have finished it.
 - `flow_edit` and `flow_continue` show no price in advance. Ask the user each time.
 - Keep `flow_agent_images` to about 10 scenes a call until a larger batch has been run from start to finish.
-- Images are free but each image model has a daily allowance. If Flow says "0 images left", tell the user and offer
-  `model: "Nano Banana 2.1"`, which draws smaller pictures (1376x768 instead of 2720x1530).
+- Images are free but each image model has a daily allowance (Nano Banana 3: ~150/day 1K or ~75/day 2K; Nano Banana 2.1 pool: ~400–1,000/day). `flow_status` reports today's `image_usage`, and `higgsflow-mcp` automatically falls back to `Nano Banana 2.1` when Nano Banana 3 hits its daily limit.
+- **Voice strategy:** for speaking Google Flow video films, prefer Flow's native in-video character voice (`flow_character` with a stock voice, `clip_volume: 1`, no external `flow_narrate`) + `flow_captions`. Reserve local TTS (`flow_narrate`) for silent B-roll, product montages, or Remotion cartoon/motion-graphics projects.
 - `flow_transcribe` and `flow_captions` need whisper.cpp. Without it, take subtitles from the script (see edit.md).

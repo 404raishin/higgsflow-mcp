@@ -1,20 +1,26 @@
 {
-  "name": "flow-mcp",
-  "version": "0.2.0",
-  "description": "Local MCP server that drives Google Flow in a dedicated Chrome profile",
+  "name": "higgsflow-mcp",
+  "version": "0.3.0",
+  "description": "Local MCP server that drives Google Flow with Higgsfield-style presets, Cinema Studio optics, Remotion export, and local post-production (evolved from GTAI-1/flow-mcp)",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/404raishin/higgsflow-mcp.git"
+  },
   "main": "dist/index.js",
   "scripts": {
     "test": "tsc && node --test --test-concurrency=1 --test-force-exit \"tests/*.test.mjs\"",
     "build": "tsc",
     "start": "node dist/index.js",
     "login": "node dist/login.js",
-    "studio": "node dist/studio.js"
+    "studio": "node dist/studio.js",
+    "install-skills": "node scripts/install-skills.mjs"
   },
-  "keywords": [],
+  "keywords": ["mcp", "google-flow", "veo", "nano-banana", "higgsfield", "remotion", "video-generation"],
   "author": "",
   "license": "ISC",
   "type": "module",
   "bin": {
+    "higgsflow-mcp": "dist/index.js",
     "flow-mcp": "dist/index.js"
   },
   "dependencies": {

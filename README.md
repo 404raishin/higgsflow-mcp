@@ -27,11 +27,11 @@ New here? [GETTING-STARTED.md](GETTING-STARTED.md) takes you from nothing to you
 Built on top of [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) with Higgsfield-style presets, Remotion export,
 multi-process safety, driver accuracy fixes, and an automated test suite:
 
-- **Presets, Remotion & directing skill:** added 50 presets distilled from Higgsfield to `flow_techniques` (90 total: 18 product-video recipes, 16 camera angles, 16 lighting looks), `flow_to_remotion` for editable Remotion compositions, and the `/flow-mcp` directing skill (`skills/flow-mcp/`).
-- **Flow driver accuracy (`src/flow.ts`, `src/chrome.ts`):** tracks new results by screen position above the pre-generation grid (`newTiles` LCS alignment, `topmost` screen-order selection, sorted `scanGrid`) instead of recycled DOM order or unseen ids; exact titles win over unique prefixes; CDP-only downloads with per-tile matching, non-overwriting takes, and upscale timeout fallback; Unicode batch matching, model choice on image batches, minimised background operation, and crash/closed-tab recovery without double-spending.
-- **Window lock, queue & multi-process safety (`src/core.ts`, `src/queue.ts`, `src/server.ts`, `src/remote.ts`):** FIFO Flow window lock so direct tools wait behind running jobs instead of racing or failing with `BUSY` (without blocking pacing pauses, `flow_status`, or `flow_wait`); pins `job.project` across `flow_new_project`; counts all scene numbers of queued batches; hardens `jobs.json` (read retries, `.bad` preservation, 200-job trim keeping open/`sent` jobs, cross-port live-owner guard, `role: "none"` Flow tool refusal); fixes `flow_wait` unknown ids and `restored` clearing; tightens `continue_shot` double-spend checks; switches `RemoteCore` to `http.request` with `/api/health` preflight; hardens `/media` range handling (`416`/`404`, `stream.pipeline`, `res.headersSent`) and enforces strict Zod schemas.
-- **Leaner MCP replies & Studio panel fixes (`src/index.ts`, `studio/index.html`, `src/files.ts`, `src/media.ts`):** trims verbose job prompts in MCP replies, adds `playbook: false` to `flow_status`, compacts uncategorised `flow_techniques` (keeping full phrases for Studio), persists `#s_max`, blocks broken chain/match-previous scenes, exposes Flow's 15 Cast voices, uses server-side Unicode-safe folder/portrait names, and shares file/FFmpeg helpers across local media tools.
-- **Automated test suite & Windows verification (`tests/`):** added 54 automated tests (`npm test`) covering the headless stand-in Flow driver, film/media assembly, scene numbering, queue persistence, owner takeover, window locking, continuation guard, HTTP/MCP validation, and Studio UI; verified end to end on Windows 11.
+- **Higgsfield-style presets, Cinema Studio optics, Remotion & directing skill:** 104 presets in `flow_techniques` (18 product-video recipes + shared start frame, 16 camera angles, 16 lighting looks, 6 style/color looks, 22 camera moves including `dolly-in`/`dolly-out`/`crane-down`/`orbit-left`/`orbit-right`/`dutch-push`/`rack-focus`/`snorricam`, transitions, and image commands), orthogonal multi-preset stacking (`technique` + `angle` + `light` + `look`), structured Cinema Studio `cinema` controls (camera body, lens, focal length, aperture), `silent` video toggle, `flow_to_remotion`, `flow_contact_sheet` (zero-credit frame inspection), and the `/flow-mcp` directing skill (`npm run install-skills`).
+- **Smart image tiering, daily-limit auto-fallback & model normalization (`src/usage.ts`, `src/flow.ts`):** strips emoji prefixes (`🍌`) when matching Flow models across Composer and Agent mode; routes drafts, angle/light exploration, and agent batches to `Nano Banana 2.1` while reserving `Nano Banana 3` for hero/product/character frames; automatically falls back from `Nano Banana 3` to `Nano Banana 2.1` (including clicking Flow Agent's inline switch button) when the daily allowance runs out, and tracks daily image counts in `flow_status` (`image_usage`).
+- **Flow driver accuracy & E2E audit fixes (`src/flow.ts`, `src/chrome.ts`, `src/presenter.ts`):** tracks new results by screen position (`newTiles` LCS alignment, `topmost`, sorted `scanGrid`); fixes `flow_character_edit` fast-fail limit detection and uploaded-image portrait saving, `flow_continue` docked agent composer prompt targeting and stage progress, `flow_edit` progress stages, `flow_download` image naming (`image-NN`), `flow_presenter` `shrink` transition PTS alignment (no solid-color ring flash), and `flow_to_remotion` `import type React`.
+- **Window lock, queue, error hygiene & multi-process safety (`src/core.ts`, `src/queue.ts`, `src/errors.ts`, `src/server.ts`, `src/remote.ts`):** FIFO Flow window lock; pins `job.project` across `flow_new_project` and scopes default `flow_retry()` to the currently open project; reports `credits: 0` + `quoted_credits` on `max_credits` rejections; skips pacing cooldown on pre-submit failures; strips Playwright ANSI codes and verbose call logs globally; hardens `jobs.json` and `/media` streaming; adds double-voice warning in `flow_assemble`.
+- **Flow Studio panel & automated test suite (`studio/index.html`, `tests/`):** exposes all `recipe`/`angle`/`light`/`look` presets, Cinema Studio optics, `silent` toggle, image tier selector, and a one-click **Send to Shots (first frame)** button on gallery images; verified end to end on Windows 11 with 60+ automated tests (`npm test`).
 
 ---
 
@@ -150,11 +150,14 @@ The repo ships a directing skill in `skills/flow-mcp/` that turns your AI assist
 the shot list first, proves the look with free Nano Banana 3 stills, quotes the credits before spending, and finishes
 the cut in Remotion or FFmpeg.
 
-Install it by copying `skills/flow-mcp/` to your assistant's global skills folder:
+Install or sync it to Claude Code, Antigravity, and OpenCode in one command:
 
-- **Claude Code:** `~/.claude/skills/flow-mcp/`
-- **Antigravity:** `~/.gemini/config/skills/flow-mcp/`
-- **OpenCode:** `~/.config/opencode/skills/flow-mcp/`
+```bash
+npm run install-skills
+```
+
+(This copies `skills/flow-mcp/` to `~/.claude/skills/flow-mcp/`, `~/.gemini/config/skills/flow-mcp/`, and
+`~/.config/opencode/skills/flow-mcp/` plus `~/.config/opencode/commands/flow-mcp.md`.)
 
 Invoke it with `/flow-mcp <mode> <brief>` (or just describe what you want):
 
@@ -167,9 +170,10 @@ Invoke it with `/flow-mcp <mode> <brief>` (or just describe what you want):
 | `images` | Free stills only — storyboards, product angles, lighting tests (0 credits) | `/flow-mcp images 4 studio angles + lighting tests of product.png` |
 | `edit` | Finish existing clips with Remotion, `flow_presenter`, voice-over, subtitles, or FFmpeg join | `/flow-mcp edit finish my clips in Remotion with subtitles` |
 
-**90 built-in presets (`flow_techniques`):** 18 Higgsfield-style product-video recipes (`recipe-*`) plus the shared
-`img-product-start-frame`, 16 camera angles (`angle-*`), 16 lighting looks (`light-*`), and 39 camera moves, product
-shots, transitions, and image commands.
+**104 built-in presets (`flow_techniques`) + Cinema Studio optics:** 18 Higgsfield-style product-video recipes
+(`recipe-*`) plus `img-product-start-frame`, 16 camera angles (`angle-*`), 16 lighting looks (`light-*`), 6 style/color
+looks (`look-*`), and 47 camera moves, product shots, transitions, and image commands — stackable on one scene alongside
+`cinema: { camera, lens, focal_length, aperture }` and `silent: true`.
 
 ---
 
@@ -263,7 +267,8 @@ agree on what is running. That API listens on 127.0.0.1 only and needs a per-run
 | `flow_character_edit` | Restyle an existing character in place (free) and save the new portrait; name, personality and voice are kept, so every scene referencing it updates. Pass `look` with the updated description; with only a name it re-saves the current portrait |
 | `flow_new_project` | Start a new, empty Google Flow project in the Flow window, optionally with a name. Free; characters belong to a project, so create them again in the new one |
 | `flow_characters` | List the project's characters |
-| `flow_techniques` | 90 film-technique prompt presets (camera moves, product shots, transitions, image commands, 18 product-video recipes, 16 camera angles, 16 lighting looks); pass an id as a scene's `technique` |
+| `flow_techniques` | 104 film-technique prompt presets (camera moves, product shots, transitions, image commands, 18 product-video recipes, 16 camera angles, 16 lighting looks, 6 style/color looks); stack orthogonal presets on one scene alongside Cinema Studio `cinema` optics |
+| `flow_contact_sheet` | Turn any local `.mp4` into a JPEG contact sheet (default 3 s at 8 fps on a 6×4 grid) to inspect motion frame by frame before showing a clip (local FFmpeg, 0 credits) |
 | `flow_narrate` | Free narration audio, any length: `kokoro` (the default, a voice that runs on your computer, 28 voices and a `speed`), or `gemini` (Google AI Studio text-to-speech, with the same voices Flow has, plus a `style` note; falls back to Kokoro when the daily limit is used up) |
 | `flow_voices` | Narrator voices available, whether Kokoro's model is downloaded yet, and whether a Google key is set up |
 | `flow_captions` | Burn spoken-word captions into any video, landscape or vertical, in one of five styles, at any height and size, in normal, capital or lowercase letters, in about 100 languages; returns the transcript so a misheard word can be fixed and the call repeated (local whisper.cpp, Chrome and FFmpeg, no credits) |
@@ -337,14 +342,8 @@ build."* Then fully quit and reopen your assistant app so it loads the new versi
 
 ## Roadmap
 
-Planned improvements toward full Higgsfield MCP parity:
-
-- **Automatic image-model fallback:** automatically fall back from `Nano Banana 3` to `Nano Banana 2.1` when Flow reports the daily Nano Banana 3 allowance is exhausted.
-- **Multi-preset stacking:** combine orthogonal presets on a single scene (`angle` + `light` + `recipe`/`camera`) while blocking conflicting moves in the same category.
-- **Cinema Studio optical controls:** structured `cinema` scene options for camera body, lens, focal length, and aperture.
-- **Additional camera moves & `silent` toggle:** add `dolly-in`, `dolly-out`, `crane-down`, `orbit-left`, `orbit-right`, `dutch-push` (plus `rack-focus` / `snorricam`), and a `silent` flag to keep product/VO clips free of generated background audio.
-- **Flow Studio panel parity:** expose all `recipe`, `angle`, `light`, `cinema`, and `silent` options directly in the local web UI.
-- **Look / palette presets:** lightweight style and color-palette presets for consistent multi-shot series.
+- **Collection visibility in `flow_assets`:** optionally list or filter items moved into Flow collections by `flow_agent_images`.
+- **Job list cleanup (`flow_clear_jobs`):** optional command to prune old finished jobs from previous projects.
 
 ---
 
