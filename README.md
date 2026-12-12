@@ -256,7 +256,8 @@ agree on what is running. That API listens on 127.0.0.1 only and needs a per-run
 | `flow_wait` | Wait for jobs, or for the task id of a slow call; returns file paths and results. Answers within about 40 s, so call again until `finished` is true |
 | `flow_cancel` | Cancel a job that has not started |
 | `flow_retry` | Re-queue failed jobs with the same settings and file names (a failed tile is first retried inside Flow with its own free Retry button: `retries`, default 1) |
-| `flow_assets` | List images and videos already in the Flow project (usable as `asset:<title>`) |
+| `flow_clear_jobs` | Drop finished and cancelled jobs from the list `flow_status` shows. Files and Flow are not touched; open jobs, and jobs whose result may still be waiting in Flow, always stay. `include_failed` drops failed ones too |
+| `flow_assets` | List the images, videos, scenes and collections in the Flow project. Image and video titles work as `asset:<title>`; a collection (where an agent batch leaves its images) is fetched with `flow_download`'s `collection` |
 | `flow_download` | Download existing project media without regenerating. Free, including the 1080p / 2K upscale. A scene comes down as one stitched film. `collection` brings a whole Flow collection down as one ZIP of originals |
 | `flow_trash` | Move an image, video or scene in the Flow project to Flow's Trash, where it can be restored. Exact title only; refuses if two items share it; never deletes permanently |
 | `flow_agent_images` | Fast image batch: hands up to 50 scenes to Flow's own Agent mode, rendered in parallel (20 images in ~204 s), 0 credits. The finished images are gathered into a Flow collection and come down as ONE ZIP of originals, checked against the batch and downloaded again if one is missing; if that step fails, the batch stops and says where the images are, and never downloads them one by one. If Agent mode cannot be used at all, the batch stops with the reason. Each image is matched back to its scene by its stored prompt, so file numbers are right in any finish order. Scenes the agent drops are re-asked of it (up to 2 rounds), then re-run one by one. `references` attaches characters, places and objects once in the agent's composer (like its + button), and `scene_references` says which scenes use which, so a whole story stays on-model; scenes made one by one keep their references |
@@ -337,13 +338,6 @@ key → Save key**. It's checked with Google before it's saved, and stored only 
 
 Tell your assistant: *"Update higgsflow-mcp: in my higgsflow-mcp folder, run git pull, then npm install, then npm run
 build."* Then fully quit and reopen your assistant app so it loads the new version.
-
----
-
-## Roadmap
-
-- **Collection visibility in `flow_assets`:** optionally list or filter items moved into Flow collections by `flow_agent_images`.
-- **Job list cleanup (`flow_clear_jobs`):** optional command to prune old finished jobs from previous projects.
 
 ---
 

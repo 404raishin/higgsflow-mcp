@@ -52,11 +52,11 @@ logins and tabs stay untouched.
   one has to run on your own computer, because it drives the Chrome window there.
 - **No assistant at all**: the control panel does everything on its own.
 
-Mac is the tested platform. Windows support is new and hasn't been tried on a real PC yet.
+Tested on Mac and on Windows 11.
 
 ---
 
-## The toolkit: 24 tools
+## The toolkit: 26 tools
 
 ### Getting set up
 
@@ -66,6 +66,7 @@ Mac is the tested platform. Windows support is new and hasn't been tried on a re
 | **Progress Watcher** | Waits and reports as each shot finishes |
 | **Cancel** | Drops something that hasn't started yet |
 | **Retry Failed** | Re-runs anything that failed, with the same settings and file names |
+| **Tidy List** | Clears finished jobs off the list. Your files and Flow itself are left alone |
 | **New Project** | Starts a fresh, empty Flow project in the Flow window, optionally with a name |
 
 ### Making things
@@ -77,7 +78,7 @@ Mac is the tested platform. Windows support is new and hasn't been tried on a re
 | **Continue a Shot** | Picks up on the real last frame of a clip you already made, so the two play as one unbroken take and you cannot see the join. This is how you follow someone across a cut without them changing |
 | **Extend a Shot** | Makes a clip you already have longer, 3 to 10 seconds at a time, carrying straight on from where it ends. Do it again and again for one long continuous shot. It reads Flow's price first and stops if it's over your limit. Google needs a paid AI plan for this one |
 | **Restyle Clip** | Takes a clip you already made and changes it: relight it, change the weather, swap a background. Costs about 20 credits, and Flow shows no price beforehand, so this one always asks you first |
-| **Camera Move Library** | 90 ready-written prompt presets: camera moves, product shots, transitions, image commands, 18 product-video recipes, 16 camera angles, and 16 lighting looks |
+| **Camera Move Library** | 104 ready-written prompt presets: camera moves, product shots, transitions, image commands, 18 product-video recipes, 16 camera angles, 16 lighting looks, and 6 colour looks |
 
 **One rule worth knowing before you use Continue a Shot.** Flow makes you pick one of two things, and it will not do both:
 

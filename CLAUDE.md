@@ -12,13 +12,15 @@ OmniFlow (lingoflow.pro/omniflow), using subscription credits instead of the API
 - `src/core.ts` all tool logic, strict Zod schemas (`schemas`), FIFO Flow window lock (`LocalCore`)
 - `src/server.ts` localhost HTTP API + Studio page + range-safe `/media`
 - `src/remote.ts` `RemoteCore` over `http.request` (used when another process owns `FLOW_MCP_PORT`)
-- `src/index.ts` stdio MCP server (24 tools), 45 s `patient()` wrapper, compact MCP job/technique replies
+- `src/index.ts` stdio MCP server (26 tools), 45 s `patient()` wrapper, compact MCP job/technique replies
 - `src/studio.ts` standalone panel launcher · `studio/index.html` Studio UI (single file, vanilla JS, mobile-first)
 - `src/files.ts` shared naming / non-overwriting file helpers · `src/media.ts` shared ffmpeg/ffprobe helpers
 - `src/chain.ts`, `src/assemble.ts`, `src/presenter.ts`, `src/captions.ts`, `src/remotion.ts` local video/audio pipelines
 - `src/kokoro.ts`, `src/kokoro-worker.ts`, `src/gemini.ts` local Kokoro and Google AI Studio TTS
-- `src/techniques.ts`, `src/presets.ts`, `src/playbook.ts` 90 presets + prompt guidance returned by `flow_status`
-- `tests/` automated test suite (`npm test`): film, numbering, queue, takeover, window-lock, continue-guard, server, panel, headless driver stand-in
+- `src/techniques.ts`, `src/presets.ts`, `src/playbook.ts` 104 presets, stacking, Cinema Studio optics + prompt guidance returned by `flow_status`
+- `src/usage.ts` image model tiering, daily-limit fallback (Nano Banana 3 -> 2.1 only), `usage.json` · `src/errors.ts` error clean-up · `src/inspect.ts` contact sheets
+- `tests/` automated test suite (`npm test`): film, numbering, queue, takeover, window-lock, continue-guard, server, panel, headless driver stand-in.
+  A test that loads `dist/` in its own process imports `./isolate.mjs` FIRST, or it writes into the user's real `~/.flow-mcp`
 - Manual E2E: `node scripts/e2e.mjs <project> '<scenes json>'` (spends credits unless scenes are images)
 
 ## Rules
@@ -67,7 +69,8 @@ OmniFlow (lingoflow.pro/omniflow), using subscription credits instead of the API
   `flow_continue` uses `mode: "exact"` (I2V, exact last frame, ignores extra references) OR `mode: "likeness"` (R2V,
   locked character, approximate opening frame) — Flow does not combine both.
 - **Characters (per project):** `flow-character-tile` elements; `/character/<uuid>` has `Character name`, `Select a voice`,
-  `Character personality`, `Download image` (revealed on mouse hover), `Done editing` / `Done`.
+  `Character personality`, `Download image` (revealed on mouse hover), `Done editing` / `Done`. Its prompt bar (`flow-character-prompt-box`) has
+  `Select model family` directly and NO `Settings trigger`.
 - **Account panel:** button `Account details` -> link `/Google Flow credits/` + plan tier line + `Close account panel`.
 
 ## History

@@ -790,3 +790,16 @@
      on; later than that, open jobs wait as failed for flow_retry. Old jobs are retried only by their own id.
   5. TAKEOVER: clients check the port every 10 s and on each call. Only ECONNREFUSED counts as "owner gone", never a
      timeout. A line cut during a call that may have queued work is reported, not repeated.
+- V0.3 REVIEW (2026-12-13). Looked at on the live page, 0 credits, nothing generated:
+  1. CHARACTER EDITOR: no `Settings trigger`; `Select model family` sits in `flow-character-prompt-box` (menu: 2 Lite, 2.1, 3).
+     The model choice went through the trigger, so it never happened and the step down to 2.1 redrew with 3 again.
+  2. SIDE PANEL: with Agent on, `Use side panel` moves the prompt box into `flow-agent-panel` and the composer's own box is
+     gone (activePromptBox). `Close` brings the composer back with Agent still on.
+  3. COLLECTIONS: a collection tile carries its name as aria-label like any tile; flow_assets now lists it.
+  Not seen live: a daily limit being met. The wording, and the agent's inline "Switch to ... Nano Banana 2.1" button, come
+  from an earlier run's report; the step down is covered by the stand-in page only.
+- LIMIT MET HALF-WAY (2026-12-13, stand-in page): when the agent drew some scenes and then ran out, the round counted as fine and
+  the next one took the same sentence for old text, so the batch never stepped down. The limit is now read in the round it
+  appears in, and the rest of the batch goes to 2.1. The closing summary also no longer wipes the note that says so.
+- TESTS WROTE INTO THE REAL HOME (2026-12-13): four test files loaded dist/ without FLOW_MCP_HOME. They marked Nano Banana 3 as
+  used up for the day, pointed flow_to_remotion at a deleted folder and left folders among the films. See tests/isolate.mjs.
