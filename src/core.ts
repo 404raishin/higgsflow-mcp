@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { z } from "zod";
 import { assemble } from "./assemble.js";
 import { GEMINI_VOICES, geminiKey, saveGeminiKey, speakWithGemini } from "./gemini.js";
@@ -15,6 +15,7 @@ import { safeName } from "./files.js";
 import { JobQueue, saveJobs, type Job, type SceneParams } from "./queue.js";
 import { BIN, COMPUTER, moveToBin } from "./platform.js";
 import { TECHNIQUES, techniqueById } from "./techniques.js";
+import { getImageUsage, resolveImageModel } from "./usage.js";
 
 export const OUTPUT_ROOT = process.env.FLOW_MCP_OUTPUT ?? join(homedir(), "flow-mcp-out");
 // Clips this tool renamed in Flow (<project>-scene-01, <project>-edit-02...): not an untracked Flow continuation.
@@ -29,7 +30,11 @@ const sceneSchema = z
   model: z
     .string()
     .optional()
-    .describe("Model label as shown in Flow, e.g. 'Omni 1.2 Flash' (Flow's default video model since 2026-11-21), 'Veo 3.1 - Lite', 'Nano Banana Pro'. Images default to the newest Nano Banana (Nano Banana 3 since 2026-12-08); video omitted keeps Flow's current model."),
+    .describe("Model label as shown in Flow, e.g. 'Omni 1.2 Flash' (Flow's default video model), 'Veo 3.1 - Lite', 'Nano Banana 3', 'Nano Banana 2.1'. Emoji prefixes like '🍌 ' are optional. Images auto-tier (hero/product/character -> Nano Banana 3; draft/exploration -> Nano Banana 2.1) and auto-fall back to Nano Banana 2.1 if Nano Banana 3 hits its daily limit."),
+  quality: z
+    .enum(["draft", "hero"])
+    .optional()
+    .describe("Image tier shortcut when `model` is omitted: 'draft' uses Nano Banana 2.1 (large daily pool) for storyboards/tests; 'hero' uses Nano Banana 3 (max detail, smaller daily pool)."),
   aspect_ratio: z.enum(IMAGE_ASPECTS).optional().describe("Images: 21:9, 16:9, 4:3, 3:2, 5:4, 4:1, 8:1, 9:16, 3:4, 2:3, 4:5, 1:4, 1:8 or 1:1 (all but 16:9, 9:16, 4:3, 3:4 and 1:1 need Nano Banana 3, the default, or 2.1). Video: 16:9 or 9:16 only."),
   duration: z.number().int().min(3).max(15).optional().describe("Video length in seconds. Omni 1.2 Flash: any whole second from 3 to 15. Leave it out for Veo 3.1 - Lite."),
   resolution: z.enum(["360p", "720p"]).optional().describe("Video resolution. Omni models only."),
@@ -334,7 +339,8 @@ export const shapes = {
     project: z.string().min(1).describe("Folder name for the downloaded images."),
     scenes: z.array(z.string().min(1)).min(1).max(50).describe("One image description per scene, in order."),
     aspect_ratio: z.enum(IMAGE_ASPECTS).default("16:9").describe("Any of Flow's 14 image shapes: 21:9, 16:9, 4:3, 3:2, 5:4, 4:1, 8:1, 9:16, 3:4, 2:3, 4:5, 1:4, 1:8, 1:1."),
-    model: z.string().min(1).optional().describe("Image model as Flow names it, e.g. 'Nano Banana 2.1'. Default: the newest. Each model has its own daily allowance, so name another when Flow says the newest has 0 images left."),
+    model: z.string().min(1).optional().describe("Image model as Flow names it, e.g. 'Nano Banana 2.1' or 'Nano Banana 3' (emoji optional). Default: smart tiering (Nano Banana 2.1 for batches unless quality: 'hero' is set), with automatic fallback to Nano Banana 2.1 if Nano Banana 3 hits its daily limit."),
+    quality: z.enum(["draft", "hero"]).optional().describe("Image tier when `model` is omitted: 'draft' (default for agent batches) uses Nano Banana 2.1; 'hero' uses Nano Banana 3."),
     download_quality: z.enum(["original", "upscaled"]).optional(),
     references: z
       .array(
@@ -441,6 +447,11 @@ export const shapes = {
       .describe(
         "The character's whole description AFTER the change, e.g. the old one with 'navy coat' swapped for 'red coat'. Scenes quote it word for word to hold the design, so a stale colour in it fights the new portrait. Without it, the change is added to the end of the old description.",
       ),
+    model: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("Optional image model override when redrawing (e.g. 'Nano Banana 2.1'). Defaults to Nano Banana 3 with automatic fallback to 2.1 on daily limit."),
   },
   new_project: {
     title: z.string().max(80).optional().describe("Name for the new project, e.g. 'Desk lamp UGC ad'. Default: Flow's own date-and-time name."),
@@ -458,6 +469,11 @@ export const shapes = {
       .optional()
       .describe("Existing picture instead of `describe`: absolute path, or 'asset:<title>' of an image already in the Flow project."),
     aspect_ratio: z.enum(["3:4", "1:1", "9:16", "16:9", "4:3"]).optional().describe("Frame for the drawn portrait when using `describe`. Default 3:4."),
+    model: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("Optional image model when using `describe` (e.g. 'Nano Banana 2.1' or 'Nano Banana 3'). Defaults to Nano Banana 3 with automatic fallback to 2.1 on daily limit."),
     look: z
       .string()
       .max(1200)
@@ -622,7 +638,7 @@ export class LocalCore implements Core {
       detailed && !this.windowUsers && !this.queue.busy
         ? await this.withWindow(() => this.driver.getFlowState(true))
         : await this.driver.getFlowState(false);
-    return { flow, pacing: this.queue.pausedReason, output_root: OUTPUT_ROOT, jobs: this.queue.list().map(jobView) };
+    return { flow, pacing: this.queue.pausedReason, image_usage: getImageUsage(), output_root: OUTPUT_ROOT, jobs: this.queue.list().map(jobView) };
   }
 
   async generate({ project, scenes }: Args<"generate">) {
@@ -647,8 +663,10 @@ export class LocalCore implements Core {
     // Continue numbering after whatever is already on disk or queued, so reruns never overwrite earlier scenes.
     const offset = this.highestNumber(output_dir, "scene");
     const jobs: Job[] = [];
-    for (const [i, { chain_previous, reference_previous, technique, outfit, on_screen_text, ...scene }] of scenes.entries()) {
+    for (const [i, { chain_previous, reference_previous, technique, outfit, on_screen_text, quality, ...scene }] of scenes.entries()) {
       const phrase = technique ? techniqueById(technique)!.phrase : "";
+      const resolvedImage = scene.type === "image" ? resolveImageModel({ model: scene.model, quality, techniques: technique ? [technique] : [] }) : undefined;
+      if (resolvedImage) scene.model = resolvedImage.model;
       // A referenced character must come out identical, not merely similar, so the scene says so explicitly. The
       // wording stays medium-neutral: the same lock has to serve a flat cartoon character and a photoreal avatar.
       const cast = (scene.reference_images ?? [])
@@ -673,16 +691,16 @@ export class LocalCore implements Core {
       const inherit = reference_previous
         ? " Match the previous image exactly for the subject's appearance, colour palette, lighting and rendering style; this is the same scene a moment later."
         : "";
-      jobs.push(
-        this.enqueue({
-          ...scene,
-          prompt: `${textFirst}${scene.prompt.trim().replace(/\.?$/, ".")}${phrase ? ` ${phrase}` : ""}${lock}${inherit}${textLast}`,
-          chain_from: chain_previous ? jobs[i - 1].id : undefined,
-          reference_from: reference_previous ? jobs[i - 1].id : undefined,
-          output_dir,
-          file_stem: `scene-${String(offset + i + 1).padStart(2, "0")}`,
-        }),
-      );
+      const job = this.enqueue({
+        ...scene,
+        prompt: `${textFirst}${scene.prompt.trim().replace(/\.?$/, ".")}${phrase ? ` ${phrase}` : ""}${lock}${inherit}${textLast}`,
+        chain_from: chain_previous ? jobs[i - 1].id : undefined,
+        reference_from: reference_previous ? jobs[i - 1].id : undefined,
+        output_dir,
+        file_stem: `scene-${String(offset + i + 1).padStart(2, "0")}`,
+      });
+      if (resolvedImage?.note) job.note = resolvedImage.note;
+      jobs.push(job);
     }
     return { output_dir, jobs: jobs.map(jobView) };
   }
@@ -778,11 +796,22 @@ export class LocalCore implements Core {
       mkdirSync(dir, { recursive: true });
       const { files, note } = collection ? await this.driver.downloadCollection(collection, dir) : { files: [] as string[], note: undefined };
       // Numbering from 1 every call overwrote clips fetched earlier - it destroyed a finished shot once. Carry on from
-      // the highest clip-NN already on disk instead.
-      let next = Math.max(0, ...readdirSync(dir).map((f) => Number(f.match(/^clip-(\d+)/)?.[1] ?? 0))) + 1;
+      // the highest clip-NN / image-NN already on disk instead, naming downloaded images `image-NN` rather than `clip-NN`.
+      let nextClip = Math.max(0, ...readdirSync(dir).map((f) => Number(f.match(/^clip-(\d+)/)?.[1] ?? 0))) + 1;
+      let nextImage = Math.max(0, ...readdirSync(dir).map((f) => Number(f.match(/^image-(\d+)/)?.[1] ?? 0))) + 1;
       for (const name of assets) {
         try {
-          files.push(...(await this.driver.downloadAsset(name, join(dir, `clip-${String(next++).padStart(2, "0")}`), quality)));
+          const got = await this.driver.downloadAsset(name, join(dir, `clip-${String(nextClip).padStart(2, "0")}`), quality);
+          for (const f of got) {
+            if (/\.(jpe?g|png|webp)$/i.test(f) && existsSync(f)) {
+              const target = join(dir, `image-${String(nextImage++).padStart(2, "0")}${extname(f)}`);
+              renameSync(f, target);
+              files.push(target);
+            } else {
+              nextClip++;
+              files.push(f);
+            }
+          }
         } catch (err) {
           throw new Error(`${err instanceof Error ? err.message : err} (downloaded so far: ${files.length})`);
         }
@@ -839,7 +868,7 @@ export class LocalCore implements Core {
     return `${prefix}-${String(this.highestNumber(output_dir, prefix) + 1).padStart(2, "0")}`;
   }
 
-  async agent({ project, scenes, aspect_ratio, model, download_quality, references, scene_references }: Args<"agent">) {
+  async agent({ project, scenes, aspect_ratio, model, quality, download_quality, references, scene_references }: Args<"agent">) {
     const output_dir = projectDir(project);
     if (scene_references && scene_references.length !== scenes.length) {
       throw new Error(`scene_references has ${scene_references.length} entries for ${scenes.length} scenes; give one list per scene (empty for none).`);
@@ -850,12 +879,13 @@ export class LocalCore implements Core {
     for (const r of references ?? []) {
       if (!r.image.startsWith("asset:") && !existsSync(r.image)) throw new Error(`Reference image not found: ${r.image}`);
     }
+    const resolved = resolveImageModel({ model, quality, isAgentBatch: true });
     const job = this.enqueue({
       agent_refs: references?.length ? references : undefined,
       agent_scene_refs: references?.length ? scene_references : undefined,
       prompt: `Agent batch: ${scenes.length} images`,
       type: "image",
-      model,
+      model: resolved.model,
       max_credits: 0,
       aspect_ratio,
       download_quality,
@@ -863,6 +893,7 @@ export class LocalCore implements Core {
       output_dir,
       file_stem: this.nextStem(output_dir, "scene"),
     });
+    if (resolved.note) job.note = resolved.note;
     return { output_dir, jobs: [jobView(job)] };
   }
 
@@ -970,25 +1001,29 @@ export class LocalCore implements Core {
   async character(a: Args<"character">) {
     if (!a.image && !a.describe) throw new Error("Pass either `describe` (Flow draws the portrait) or `image`.");
     return this.withWindow(async () => {
-      const made = await this.driver.createCharacter(a);
+      const resolved = a.describe && !a.image ? resolveImageModel({ model: a.model, isCharacter: true }) : undefined;
+      const made = await this.driver.createCharacter({ ...a, ...(resolved ? { model: resolved.model } : {}) });
       // Every scene quotes the saved description in its character lock, so a character made from a picture must not
       // inherit an older description saved under the same name: it described someone else (a "Maya" with a ponytail and
       // a mustard sweater, when the new picture showed loose hair and a grey tee).
       if (a.describe) rememberCharacter(a.name, a.describe);
       else if (a.look) rememberCharacter(a.name, a.look);
       else forgetCharacter(a.name);
-      return { ...made, use_as: `asset:${a.name}` };
+      const note = [resolved?.note, made.note].filter(Boolean).join(" · ") || undefined;
+      return { ...made, ...(note ? { note } : {}), use_as: `asset:${a.name}` };
     });
   }
 
-  async character_edit({ name, change, look }: Args<"character_edit">) {
+  async character_edit({ name, change, look, model }: Args<"character_edit">) {
     return this.withWindow(async () => {
-      const out = await this.driver.editCharacter(name, change);
+      const resolved = change ? resolveImageModel({ model, isCharacter: true }) : undefined;
+      const out = await this.driver.editCharacter(name, change, undefined, resolved?.model);
       // Every scene that references the character quotes this description in its character lock, so it has to describe
       // the NEW look - "deep navy coat" left in it would argue with a portrait whose coat is now red.
       if (look) rememberCharacter(name, look);
       else if (change) rememberCharacter(name, `${characterLook(name) ?? ""} Changed since, and this wins over anything above: ${change.replace(/[.\s]+$/, "")}`.trim());
-      return { ...out, use_as: `asset:${name}` };
+      const note = [resolved?.note, out.note].filter(Boolean).join(" · ") || undefined;
+      return { ...out, ...(note ? { note } : {}), use_as: `asset:${name}` };
     });
   }
 

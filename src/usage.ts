@@ -1,0 +1,167 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { HOME_DIR } from "./chrome.js";
+
+const USAGE_FILE = join(HOME_DIR, "usage.json");
+
+export const NB3_LABEL = "Nano Banana 3";
+export const NB21_LABEL = "Nano Banana 2.1";
+
+interface UsageStore {
+  date: string;
+  models: Record<string, number>;
+  nb3_exhausted: boolean;
+}
+
+const today = (): string => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+let memoryStore: UsageStore | undefined;
+
+function loadStore(): UsageStore {
+  const day = today();
+  if (memoryStore && memoryStore.date === day) return memoryStore;
+  if (existsSync(USAGE_FILE)) {
+    try {
+      const parsed = JSON.parse(readFileSync(USAGE_FILE, "utf8")) as Partial<UsageStore>;
+      if (parsed && parsed.date === day && parsed.models && typeof parsed.models === "object") {
+        memoryStore = {
+          date: day,
+          models: { ...parsed.models },
+          nb3_exhausted: Boolean(parsed.nb3_exhausted),
+        };
+        return memoryStore;
+      }
+    } catch {
+      // ignore unreadable usage file and start fresh for today
+    }
+  }
+  memoryStore = { date: day, models: {}, nb3_exhausted: false };
+  return memoryStore;
+}
+
+function persistStore(store: UsageStore): void {
+  try {
+    mkdirSync(HOME_DIR, { recursive: true });
+    writeFileSync(USAGE_FILE, JSON.stringify(store, null, 2));
+  } catch {
+    // best-effort local telemetry
+  }
+}
+
+// Strips leading/embedded emoji (e.g. "🍌 Nano Banana 2.1"), variation selectors, and extra whitespace.
+export function normalizeModelName(name: string): string {
+  return name
+    .replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+export function canonicalImageModel(name?: string): string {
+  const norm = normalizeModelName(name ?? "");
+  if (!norm || norm === "latest" || norm === "nano banana" || norm === "nano banana 2") return NB3_LABEL;
+  if (norm.includes("2.1")) return NB21_LABEL;
+  if (norm.includes("2 lite") || norm.includes("lite")) return "Nano Banana 2 Lite";
+  if (norm.includes("pro")) return "Nano Banana Pro";
+  if (norm.includes("3")) return NB3_LABEL;
+  return name?.trim() || NB3_LABEL;
+}
+
+export function isNb21Model(name?: string): boolean {
+  return normalizeModelName(name ?? "").includes("2.1");
+}
+
+export function isDailyLimitError(text: string): boolean {
+  return /\b0 images left\b|reached your usage limit|daily (?:image )?limit|out of (?:free )?images/i.test(text);
+}
+
+export function markNb3Exhausted(): void {
+  const store = loadStore();
+  store.nb3_exhausted = true;
+  persistStore(store);
+}
+
+export function isNb3Exhausted(): boolean {
+  return loadStore().nb3_exhausted;
+}
+
+export function resetUsageMemoryForTest(): void {
+  memoryStore = undefined;
+}
+
+export function recordImageUsage(model?: string, count = 1): void {
+  if (count <= 0) return;
+  const store = loadStore();
+  const key = canonicalImageModel(model);
+  store.models[key] = (store.models[key] ?? 0) + count;
+  persistStore(store);
+}
+
+export function getImageUsage() {
+  const store = loadStore();
+  return {
+    date: store.date,
+    models: { ...store.models },
+    nb3_exhausted: store.nb3_exhausted,
+    limits: {
+      nano_banana_3: "~150/day (1K) or ~75/day (native 2K); background removal and object extraction share this pool",
+      nano_banana_2_1_pool: "~400/day (Free) or ~450-1,000/day (Pro), shared with Nano Banana 2 Lite",
+    },
+  };
+}
+
+const HERO_IMAGE_TECHNIQUES = new Set(["img-product-start-frame", "img-hero-shot", "img-white-bg", "img-restore", "img-figurine"]);
+
+// Smart image tiering: preserve Nano Banana 3's smaller daily pool for hero/product/character shots,
+// while routing drafts, angle/lighting exploration, and agent batches (unless quality: "hero") to Nano Banana 2.1.
+export function resolveImageModel(opts: {
+  model?: string;
+  quality?: "draft" | "hero";
+  techniques?: string[];
+  isAgentBatch?: boolean;
+  isCharacter?: boolean;
+}): { model?: string; note?: string } {
+  const explicit = opts.model?.trim();
+  const isLegacyDefault = !explicit || /^\s*(nano banana( 2)?|latest)\s*$/i.test(normalizeModelName(explicit));
+
+  if (!isLegacyDefault) {
+    return { model: explicit };
+  }
+
+  if (isNb3Exhausted()) {
+    return {
+      model: NB21_LABEL,
+      note: `Nano Banana 3 daily limit was already reached today; using ${NB21_LABEL}.`,
+    };
+  }
+
+  if (opts.quality === "draft") {
+    return {
+      model: NB21_LABEL,
+      note: `Using ${NB21_LABEL} (draft tier) to save Nano Banana 3 daily allowance.`,
+    };
+  }
+
+  if (opts.quality === "hero" || opts.isCharacter) {
+    return { model: undefined }; // latest (Nano Banana 3)
+  }
+
+  const techs = opts.techniques ?? [];
+  const hasHeroTech = techs.some((t) => HERO_IMAGE_TECHNIQUES.has(t));
+  if (hasHeroTech) {
+    return { model: undefined }; // latest (Nano Banana 3)
+  }
+
+  const isExploration = techs.length > 0 && techs.every((t) => t.startsWith("angle-") || t.startsWith("light-") || t.startsWith("look-"));
+  if (opts.isAgentBatch || isExploration) {
+    return {
+      model: NB21_LABEL,
+      note: `Using ${NB21_LABEL} (${opts.isAgentBatch ? "batch" : "exploration"} tier) to preserve Nano Banana 3 daily allowance; pass quality: "hero" or model: "${NB3_LABEL}" for max detail.`,
+    };
+  }
+
+  return { model: undefined }; // latest (Nano Banana 3)
+}

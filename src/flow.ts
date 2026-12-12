@@ -4,9 +4,11 @@ import { homedir, tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import type { CDPSession, Locator, Page } from "playwright-core";
 import { HOME_DIR, getFlowPage, inEnglish, lastProject, projectRoot, rememberProject, signedOut } from "./chrome.js";
+import { cleanError } from "./errors.js";
 import { freeName, keepTake, safeName } from "./files.js";
 import { saveJobs, type Job, type Sent } from "./queue.js";
 import { extractZip } from "./platform.js";
+import { isDailyLimitError, isNb21Model, markNb3Exhausted, NB21_LABEL, normalizeModelName, recordImageUsage } from "./usage.js";
 
 export interface FlowState {
   url: string;
@@ -203,11 +205,28 @@ async function pickAgentImageModel(page: Page, wanted?: string): Promise<void> {
   // accessibility snapshot carries the computed names, in the same order as the radios.
   const names = [...(await group.ariaSnapshot()).matchAll(/- radio "((?:[^"\\]|\\.)*)"/g)].map((m) => m[1].replace(/\s+/g, " ").trim());
   const readable = names.length === (await radios.count());
-  const index = !readable ? -1 : wanted ? names.findIndex((n) => n.toLowerCase().includes(wanted.toLowerCase())) : newestNanoBanana(names);
+  const wantedNorm = wanted ? normalizeModelName(wanted) : "";
+  const index = !readable
+    ? -1
+    : wantedNorm
+      ? names.findIndex((n) => normalizeModelName(n).includes(wantedNorm))
+      : newestNanoBanana(names);
   if (index < 0 && wanted) throw new Error(`Model "${wanted}" not found in the agent's settings. Available here: ${names.join(", ")}`);
   if (index < 0 || (await radios.nth(index).isChecked().catch(() => true))) return;
-  // A click on the <input> itself times out (its label takes the pointer); the label's own text is what a person clicks.
-  await group.getByText(names[index], { exact: true }).first().click({ timeout: 4000 }).catch(() => radios.nth(index).click({ timeout: 2000, force: true }).catch(() => {}));
+  // A click on the <input> itself times out (its label takes the pointer); try the enclosing label or label text first.
+  const radio = radios.nth(index);
+  const label = radio.locator("xpath=ancestor::label[1]");
+  const clicked = await label
+    .click({ timeout: 3000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!clicked) {
+    await group
+      .getByText(names[index], { exact: true })
+      .first()
+      .click({ timeout: 3000 })
+      .catch(() => radio.click({ timeout: 2000, force: true }).catch(() => {}));
+  }
   await pause(page, 400);
 }
 
@@ -598,21 +617,22 @@ function newestNanoBanana(names: string[]): number {
 async function pickModel(page: Page, model: string): Promise<void> {
   const button = page.getByRole("button", { name: "Select model family" });
   const latest = model === LATEST_IMAGE_MODEL;
+  const wantedNorm = normalizeModelName(model);
   // The nine image ratios added in December (21:9, 3:2, 5:4, 4:1, 8:1, 2:3, 4:5, 1:4, 1:8): on 2.1 picking one removes
   // the model menu, and Pro or 2 Lite switch to 2.1 (mapped 2026-12-06). Nano Banana 3 keeps its menu with all 14.
   if (!(await button.isVisible().catch(() => false))) {
     const shown = (await settingsTrigger(page).innerText().catch(() => "")).replace(/\s+/g, " ");
-    if (latest || shown.toLowerCase().includes(model.toLowerCase())) return;
+    if (latest || normalizeModelName(shown).includes(wantedNorm)) return;
     throw new Error(`Flow offers no model choice with this aspect ratio (it uses ${shown.match(/Nano Banana [\w.]+/)?.[0] ?? "a fixed model"}), so "${model}" cannot be used.`);
   }
-  if (!latest && (await button.innerText()).toLowerCase().includes(model.toLowerCase())) return;
+  if (!latest && normalizeModelName(await button.innerText()).includes(wantedNorm)) return;
   await button.click();
   const items = page.getByRole("menuitem");
   await items.first().waitFor({ state: "visible", timeout: 5000 });
   const names = (await items.allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
-  const index = latest ? newestNanoBanana(names) : names.findIndex((n) => n.toLowerCase().includes(model.toLowerCase()));
-  const shown = (await button.innerText()).replace(/\s+/g, " ");
-  if (index < 0 || (latest && shown.includes(names[index]))) {
+  const index = latest ? newestNanoBanana(names) : names.findIndex((n) => normalizeModelName(n).includes(wantedNorm));
+  const shown = normalizeModelName(await button.innerText());
+  if (index < 0 || (latest && shown.includes(normalizeModelName(names[index])))) {
     // Nothing to change (already the newest, or no numbered Nano Banana here at all): close the menu, pick nothing.
     await page.keyboard.press("Escape");
     await clearBackdrops(page);
@@ -818,12 +838,20 @@ async function attachAsset(page: Page, opener: Locator, assetName: string): Prom
 
 // The composer's prompt box. A Tool opened beside the grid keeps its own "Tool Builder" box alive in the page
 // (flow-applet-keep-alive, seen 2026-12-06), so a bare ".ProseMirror" can match two boxes; the composer is the one
-// inside the project page.
+// inside the project page, or inside the docked flow-agent-panel when Agent mode is open.
 const composerBox = (page: Page) => page.locator("flow-project-page flow-prompt-box .ProseMirror").first();
 
+async function activePromptBox(page: Page): Promise<Locator> {
+  const agentBox = page.locator("flow-agent-panel .ProseMirror").first();
+  if (await agentBox.isVisible().catch(() => false)) return agentBox;
+  const mainBox = composerBox(page);
+  if (await mainBox.isVisible().catch(() => false)) return mainBox;
+  return page.locator("flow-agent-panel .ProseMirror, flow-project-page flow-prompt-box .ProseMirror").first();
+}
+
 async function typePrompt(page: Page, prompt: string): Promise<void> {
-  const box = composerBox(page);
-  await box.click();
+  const box = await activePromptBox(page);
+  await box.click({ timeout: 15_000 });
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.press("Delete");
   // Enter submits in Flow, so the prompt goes in as a single line.
@@ -1485,9 +1513,23 @@ async function runGeneration(job: Job): Promise<string[]> {
   markSent(job, { before, count: variants });
   await start.click();
 
-  const fresh = await waitForNewMedia(page, before, variants, s.type === "image" ? IMAGE_TIMEOUT_MS : VIDEO_TIMEOUT_MS, s.type, job, s.prompt);
-  job.progress = undefined;
-  return saveResults(page, job, fresh);
+  try {
+    const fresh = await waitForNewMedia(page, before, variants, s.type === "image" ? IMAGE_TIMEOUT_MS : VIDEO_TIMEOUT_MS, s.type, job, s.prompt);
+    job.progress = undefined;
+    const saved = await saveResults(page, job, fresh);
+    if (s.type === "image") recordImageUsage(s.model, saved.length);
+    return saved;
+  } catch (err) {
+    const msg = cleanError(err);
+    if (s.type === "image" && !isNb21Model(s.model) && isDailyLimitError(msg)) {
+      markNb3Exhausted();
+      job.sent = undefined;
+      s.model = NB21_LABEL;
+      job.note = [job.note, `Fell back from Nano Banana 3 to ${NB21_LABEL} (daily limit reached).`].filter(Boolean).join(" · ");
+      return runGeneration(job);
+    }
+    throw err;
+  }
 }
 
 // The name a finished tile gets in Flow.
@@ -1697,10 +1739,30 @@ async function leaveCharacterEditor(page: Page): Promise<void> {
 // moves over the picture - the same rule as grid tiles - so a plain click lands on the image and times out. That, plus
 // Playwright's download event, is why an edit that worked never reached disk (2026-10-02). Point at the picture, then
 // download through the same watched folders as every other file.
+// Characters created via `describe` render with alt="Generated character image", while characters created from an
+// uploaded/project image may not carry that exact alt text. Fall back to the largest visible portrait <img> in main.
+async function findPortraitImage(page: Page): Promise<Locator> {
+  const generated = page.getByRole("img", { name: "Generated character image" }).first();
+  if (await generated.isVisible().catch(() => false)) return generated;
+  const fallback = page.locator('main img[src]:not([alt=""]) , main img[src*="googleusercontent"], main img[src^="blob:"], main img[src^="data:"]');
+  const count = await fallback.count();
+  let bestIndex = -1;
+  let bestArea = 0;
+  for (let i = 0; i < Math.min(count, 20); i++) {
+    const box = await fallback.nth(i).boundingBox().catch(() => null);
+    if (box && box.width >= 100 && box.height >= 100 && box.width * box.height > bestArea) {
+      bestArea = box.width * box.height;
+      bestIndex = i;
+    }
+  }
+  if (bestIndex >= 0) return fallback.nth(bestIndex);
+  return generated;
+}
+
 async function savePortrait(page: Page, name: string): Promise<string> {
   await useOwnDownloadDir(page);
   mkdirSync(CAST_DIR, { recursive: true });
-  const picture = page.getByRole("img", { name: "Generated character image" }).first();
+  const picture = await findPortraitImage(page);
   const button = page.getByRole("button", { name: "Download image", exact: true });
   const before = downloadsNow();
   let pressed = false;
@@ -1730,7 +1792,7 @@ function asPortrait(made: string, name: string): string {
 // Opens an existing character and restyles its portrait in place (Nano Banana, free) instead of making a new one.
 // Without a change it only saves the character's current portrait: for a look changed by hand in Flow, or an edit whose
 // portrait never reached disk.
-export async function editCharacter(name: string, change?: string, job?: Job): Promise<{ name: string; portrait?: string; note?: string }> {
+export async function editCharacter(name: string, change?: string, job?: Job, model?: string): Promise<{ name: string; portrait?: string; note?: string }> {
   const page = await projectPage();
   await leaveCharacterEditor(page);
   await dismissOverlays(page);
@@ -1746,49 +1808,95 @@ export async function editCharacter(name: string, change?: string, job?: Job): P
   await page.waitForURL(/\/character\/[0-9a-f-]{36}/, { timeout: 20_000 });
   await pause(page, 2000);
 
-  if (change) {
-    const portraitImg = page.getByRole("img", { name: "Generated character image" }).first();
-    const before = await portraitImg.getAttribute("src").catch(() => null);
-
-    const box = page.locator(".ProseMirror").last();
-    await box.click();
-    await page.keyboard.press("ControlOrMeta+a");
-    // Delete leaves a full selection standing in this editor; Backspace clears it (mapped 2026-10-02).
-    await page.keyboard.press("Backspace");
-    // The character editor always draws a wide 16:9 picture (1376x768), whatever shape the portrait was. Told only "make
-    // his coat red", it filled the frame with three Pips side by side (2026-10-02), so every edit pins a single figure.
-    const told = `${change.replace(/\s*\n+\s*/g, " ").trim().replace(/[.\s]*$/, ".")} Exactly one ${name} in the picture: never add copies of ${name} or extra poses side by side.`;
-    await page.keyboard.type(told, { delay: 8 });
-    await pause(page, 600);
-    const start = page.getByRole("button", { name: "Start generation" });
-    if (!(await start.isEnabled())) throw new Error("Flow did not accept the change (Start generation stayed disabled).");
-    await start.click();
-
-    const deadline = Date.now() + 4 * 60_000;
-    for (;;) {
-      await pause(page, 3000);
-      const now = await portraitImg.getAttribute("src").catch(() => null);
-      const pct = (await page.locator("main").first().innerText()).replaceAll(told, "").match(/\d+%/)?.[0];
-      if (job) job.progress = pct;
-      if (now && now !== before && !pct) break;
-      if (Date.now() > deadline) throw new Error("Timed out waiting for Flow to redraw the character.");
-    }
-    if (job) job.progress = undefined;
-  }
-
-  // From here on the edit is done in Flow. A failed download must never throw that away, so it becomes a note instead.
-  let portrait: string | undefined;
-  let note: string | undefined;
+  let fallbackNote: string | undefined;
+  let activeModel = model;
   try {
-    portrait = await savePortrait(page, name);
-  } catch (err) {
-    note = `${change ? `${name} was changed in Flow, but the new` : "The"} portrait could not be saved (${err instanceof Error ? err.message : String(err)}). Call flow_character_edit with just the name to save it.`;
-  }
+    if (change) {
+      const attemptRedraw = async (chosenModel?: string): Promise<void> => {
+        if (chosenModel) {
+          const trigger = settingsTrigger(page);
+          if (await trigger.isVisible().catch(() => false)) {
+            await trigger.click().catch(() => {});
+            await pause(page, 500);
+            await pickModel(page, chosenModel).catch(() => {});
+            await page.keyboard.press("Escape").catch(() => {});
+            await clearBackdrops(page);
+          }
+        }
+        const portraitImg = await findPortraitImage(page);
+        const before = await portraitImg.getAttribute("src").catch(() => null);
 
-  await leaveCharacterEditor(page);
-  const clear = page.getByRole("button", { name: "Clear prompt" });
-  if (await clear.isVisible().catch(() => false)) await clear.click();
-  return { name, portrait, note };
+        const box = page.locator(".ProseMirror").last();
+        await box.click();
+        await page.keyboard.press("ControlOrMeta+a");
+        // Delete leaves a full selection standing in this editor; Backspace clears it (mapped 2026-10-02).
+        await page.keyboard.press("Backspace");
+        // The character editor always draws a wide 16:9 picture (1376x768), whatever shape the portrait was. Told only "make
+        // his coat red", it filled the frame with three Pips side by side (2026-10-02), so every edit pins a single figure.
+        const told = `${change.replace(/\s*\n+\s*/g, " ").trim().replace(/[.\s]*$/, ".")} Exactly one ${name} in the picture: never add copies of ${name} or extra poses side by side.`;
+        await page.keyboard.type(told, { delay: 8 });
+        await pause(page, 600);
+        const start = page.getByRole("button", { name: "Start generation" });
+        if (!(await start.isEnabled())) throw new Error("Flow did not accept the change (Start generation stayed disabled).");
+        await start.click();
+
+        const deadline = Date.now() + 4 * 60_000;
+        for (;;) {
+          await pause(page, 3000);
+          const now = await portraitImg.getAttribute("src").catch(() => null);
+          const mainText = (await page.locator("main").first().innerText().catch(() => "")).replaceAll(told, "");
+          const toastText = (await page.locator('[role="alert"], .mat-mdc-snack-bar-label, .cdk-overlay-container').allInnerTexts().catch(() => [])).join("\n");
+          const combined = `${mainText}\n${toastText}`;
+          const pct = mainText.match(/\d+%/)?.[0];
+          if (job) job.progress = pct ?? "redrawing character";
+          if (now && now !== before && !pct) break;
+          if (!pct) {
+            const limitLine = combined.split("\n").map((l) => l.trim()).find((l) => isDailyLimitError(l));
+            if (limitLine) throw new Error(limitLine.slice(0, 300));
+            const failLine = toastText.split("\n").map((l) => l.trim()).find((l) => FAILURE_TEXT.test(l));
+            if (failLine) throw new Error(`Flow reported an error redrawing ${name}: ${failLine.slice(0, 300)}`);
+          }
+          if (Date.now() > deadline) throw new Error("Timed out waiting for Flow to redraw the character.");
+        }
+        if (job) job.progress = undefined;
+      };
+
+      try {
+        await attemptRedraw(activeModel);
+        recordImageUsage(activeModel, 1);
+      } catch (err) {
+        const msg = cleanError(err);
+        if (!isNb21Model(activeModel) && isDailyLimitError(msg)) {
+          markNb3Exhausted();
+          activeModel = NB21_LABEL;
+          fallbackNote = `Fell back from Nano Banana 3 to ${NB21_LABEL} (daily limit reached).`;
+          await attemptRedraw(activeModel);
+          recordImageUsage(activeModel, 1);
+        } else {
+          throw err;
+        }
+      }
+    }
+
+    // From here on the edit is done in Flow. A failed download must never throw that away, so it becomes a note instead.
+    let portrait: string | undefined;
+    let saveNote: string | undefined;
+    try {
+      portrait = await savePortrait(page, name);
+    } catch (err) {
+      const reason = cleanError(err);
+      saveNote = change
+        ? `${name} was changed in Flow, but the new portrait could not be saved (${reason}). Call flow_character_edit with just the name to save it.`
+        : `The portrait could not be saved (${reason}).`;
+    }
+    const note = [fallbackNote, saveNote].filter(Boolean).join(" · ") || undefined;
+    return { name, portrait, note };
+  } finally {
+    if (job) job.progress = undefined;
+    await leaveCharacterEditor(page).catch(() => {});
+    const clear = page.getByRole("button", { name: "Clear prompt" });
+    if (await clear.isVisible().catch(() => false)) await clear.click().catch(() => {});
+  }
 }
 
 export async function listAssets(): Promise<FlowAsset[]> {
@@ -1904,6 +2012,7 @@ export interface CharacterParams {
   image?: string;
   describe?: string;
   aspect_ratio?: string;
+  model?: string;
   personality?: string;
   voice?: string;
 }
@@ -1933,25 +2042,30 @@ export function rememberCharacter(name: string, look: string): void {
   writeFileSync(LOOKS_FILE, JSON.stringify(all, null, 2));
 }
 
-export async function createCharacter(c: CharacterParams, job?: Job): Promise<{ name: string; url: string; portrait?: string }> {
+export async function createCharacter(c: CharacterParams, job?: Job): Promise<{ name: string; url: string; portrait?: string; note?: string }> {
   const page = await projectPage();
   // A description generates the portrait first (free image), then the character is built from that picture.
   let portrait: string | undefined;
+  let portraitNote: string | undefined;
   if (!c.image) {
     if (!c.describe) throw new Error("Pass either an image or a description for the character.");
     if (job) job.progress = "drawing the character";
-    const made = await runGeneration({
+    const tempJob = {
       ...(job ?? ({ id: "char", status: "running", files: [], attempts: 1, createdAt: "" } as unknown as Job)),
       files: [],
+      note: undefined as string | undefined,
       params: {
         prompt: c.describe,
-        type: "image",
+        type: "image" as const,
+        model: c.model,
         max_credits: 0,
         aspect_ratio: (c.aspect_ratio as "3:4") ?? "3:4",
         output_dir: CAST_DIR,
         file_stem: safeName(c.name),
       },
-    } as Job);
+    } as Job;
+    const made = await runGeneration(tempJob);
+    portraitNote = tempJob.note;
     portrait = asPortrait(made[0], c.name);
     c = { ...c, image: portrait };
   }
@@ -2024,7 +2138,7 @@ export async function createCharacter(c: CharacterParams, job?: Job): Promise<{ 
   if (await clear.isVisible().catch(() => false)) await clear.click();
   await showAllMedia(page);
   if (c.describe) rememberCharacter(c.name, c.describe);
-  return { name: c.name, url, portrait };
+  return { name: c.name, url, portrait, ...(portraitNote ? { note: portraitNote } : {}) };
 }
 
 const EDIT_TIMEOUT_MS = 10 * 60_000;
@@ -2043,12 +2157,14 @@ async function runEdit(job: Job): Promise<string[]> {
   const before = await marksNow(page);
   const found = await findAsset(page, title, "video");
 
+  step(job, "opening edit view");
   const tile = await tileOf(page, found);
   await tile.scrollIntoViewIfNeeded();
   await tile.click();
   await page.waitForURL(/\/edit\//, { timeout: 20_000 });
   await pause(page, 2500);
 
+  step(job, "submitting edit");
   const box = page.locator(".ProseMirror").last();
   await box.click();
   await page.keyboard.press("ControlOrMeta+a");
@@ -2060,6 +2176,7 @@ async function runEdit(job: Job): Promise<string[]> {
   if (!(await start.isEnabled())) throw new Error("Flow did not accept the edit prompt (Start generation stayed disabled).");
   markSent(job, { before, count: 1, look: true });
   await start.click();
+  step(job, "waiting for render");
 
   // Progress shows as "NN% <prompt>" inside the edit view and disappears when the edit is ready.
   const deadline = Date.now() + EDIT_TIMEOUT_MS;
@@ -2069,7 +2186,7 @@ async function runEdit(job: Job): Promise<string[]> {
     checkTab();
     const text = (await page.locator("main").first().innerText()).replaceAll(prompt, "").replaceAll(found.name, "");
     const pct = text.match(/(\d+)%/)?.[0];
-    job.progress = pct;
+    job.progress = pct ?? (seenProgress ? "finishing render" : "waiting for render");
     if (pct) seenProgress = true;
     else if (seenProgress) break;
     const failure = text.split("\n").find((l) => FAILURE_TEXT.test(l));
@@ -2484,18 +2601,52 @@ async function agentCollect(page: Page, job: Job, scenes: string[], files: strin
     }
   }
 
-  const fresh = (await scanGrid(page)).filter((t) => t.id && !before.has(t.id) && !t.name.startsWith("fm-") && t.kind === "image");
+  let fresh = (await scanGrid(page)).filter((t) => t.id && !before.has(t.id) && !t.name.startsWith("fm-") && t.kind === "image");
   if (!fresh.length) {
     // Nothing drawn: keep what the agent wrote instead, so the reason reaches the user rather than a silent retry.
     const reply = (await page.locator("body").innerText().catch(() => ""))
       .split("\n")
       .map((l) => l.trim())
-      .filter((l) => l.length > 25 && !textBefore?.has(l) && !/^\d+%/.test(l) && !l.startsWith("Generate exactly") && !l.includes("Scene 1"))
+      .filter((l) => l.length > 12 && !textBefore?.has(l) && !/^\d+%/.test(l) && !l.startsWith("Generate exactly") && !l.includes("Scene 1"))
       .join(" ")
       .slice(0, 600);
-    await closeAgentSession(page);
-    job.sent = undefined;
-    return { produced: 0, timedOut, problem: `it drew nothing${reply ? `; it said: "${reply}"` : ""}.` };
+    // When Nano Banana 3 hits its daily allowance, Flow's Agent UI renders an inline "Switch to 🍌 Nano Banana 2.1" button.
+    // Click it automatically so the batch continues in-place instead of failing.
+    if (!isNb21Model(s.model) && isDailyLimitError(reply)) {
+      markNb3Exhausted();
+      const switchBtn = page.getByRole("button", { name: /Switch to.*Nano Banana 2\.1/i }).first();
+      if (await switchBtn.isVisible().catch(() => false)) {
+        step(job, `switching to ${NB21_LABEL} (Nano Banana 3 daily limit reached)`);
+        s.model = NB21_LABEL;
+        job.note = [job.note, `Fell back from Nano Banana 3 to ${NB21_LABEL} (daily limit reached).`].filter(Boolean).join(" · ");
+        await switchBtn.click({ timeout: 5000 }).catch(() => {});
+        await pause(page, 3000);
+        const switchDeadline = Date.now() + (3 * 60_000 + indexes.length * 30_000);
+        let switchIdle = 0;
+        for (;;) {
+          await pause(page, 3000);
+          checkTab();
+          const pending = (await topTiles(page)).filter((t) => t.percent);
+          const working = pending.length > 0 || (await stop.isVisible().catch(() => false));
+          step(job, working ? (pending.length ? `${pending.length} rendering (${NB21_LABEL})` : `the agent is working (${NB21_LABEL})`) : "the agent has finished");
+          if (working) switchIdle = 0;
+          else if (!switchIdle) switchIdle = Date.now();
+          else if (Date.now() - switchIdle > 8000) break;
+          if (Date.now() > switchDeadline) {
+            timedOut = true;
+            if (await stop.isVisible().catch(() => false)) await stop.click().catch(() => {});
+            await pause(page, 2000);
+            break;
+          }
+        }
+        fresh = (await scanGrid(page)).filter((t) => t.id && !before.has(t.id) && !t.name.startsWith("fm-") && t.kind === "image");
+      }
+    }
+    if (!fresh.length) {
+      await closeAgentSession(page);
+      job.sent = undefined;
+      return { produced: 0, timedOut, problem: `it drew nothing${reply ? `; it said: "${reply}"` : ""}.` };
+    }
   }
 
   // Tiles finish in any order and the agent rewords prompts, so each image is matched back to its scene by the
@@ -2582,32 +2733,38 @@ async function runContinue(job: Job): Promise<string[]> {
 
   try {
     // 1. Open the clip and park the playhead on its final frame, then let Flow save that frame as an image.
-    job.progress = "saving the last frame";
+    step(job, "saving last frame");
     const tile = await tileOf(page, source);
     await hoverTile(page, tile);
     await tile.click();
-    await page.waitForURL(/\/edit\//, { timeout: 30_000 });
+    await page.waitForURL(/\/edit\//, { timeout: 20_000 });
+    await pause(page, 3000);
+    await page.getByRole("button", { name: "Skip to next clip" }).click({ timeout: 15_000 });
+    await pause(page, 2000);
+    await page.getByRole("button", { name: "Save frame" }).click({ timeout: 15_000 });
     await pause(page, 4000);
-    await page.getByRole("button", { name: "Skip to next clip" }).click();
-    await pause(page, 2500);
-    await page.getByRole("button", { name: "Save frame" }).click();
-    await pause(page, 4500);
-    await page.getByRole("button", { name: "Back button to go to previous page" }).click();
-    await pause(page, 3500);
+
+    step(job, "returning to project");
+    const backBtn = page.getByRole("button", { name: "Back button to go to previous page" });
+    if (await backBtn.isVisible().catch(() => false)) {
+      await backBtn.click({ timeout: 10_000 }).catch(() => {});
+      await page.waitForURL((u) => !/\/edit\//.test(u.pathname), { timeout: 15_000 }).catch(() => {});
+    }
+    await pause(page, 2000);
     await ensureProjectGrid(page);
     await scrollToTop(page);
 
     // 2. Animate the frame we just saved. Flow names it after the source and puts the newest copy at the top, and
     //    the click also flips Agent on, which is what lets a character ride along.
-    job.progress = "loading the frame into the composer";
+    step(job, "attaching frame");
     const frames = page.locator(`flow-grid-tile-container[aria-label="${cssEscape(`Saved frame from ${source.name}`)}"]`);
-    await frames.first().waitFor({ state: "visible", timeout: 30_000 });
+    await frames.first().waitFor({ state: "visible", timeout: 25_000 });
     const frame = await topmost(frames);
     await hoverTile(page, frame);
-    await frame.getByRole("button", { name: "More options" }).click();
-    await pause(page, 1500);
-    await page.getByRole("menuitem", { name: "Animate", exact: true }).click();
-    await pause(page, 3500);
+    await frame.getByRole("button", { name: "More options" }).click({ timeout: 10_000 });
+    await pause(page, 1200);
+    await page.getByRole("menuitem", { name: "Animate", exact: true }).click({ timeout: 10_000 });
+    await pause(page, 3000);
     await setAgentMode(page, true);
 
     // 3. The second chip: an avatar ("Me") or any character. Only useful in likeness mode - Flow's first-frame tool
@@ -2618,6 +2775,7 @@ async function runContinue(job: Job): Promise<string[]> {
     }
 
     // 4. Agent mode asks for confirmation unless told not to, which would stall an unattended run.
+    step(job, "configuring agent");
     await setAgentSettings(page, "Never", s.aspect_ratio ?? "16:9");
     // Agent mode treats both chips as ingredients and decides what to do with them. Attaching the saved frame is not
     // enough - without being told, the agent reads it as a style reference and stages a fresh shot. It has to be told
@@ -2635,13 +2793,14 @@ async function runContinue(job: Job): Promise<string[]> {
         : `Use R2V, reference-to-video, with the attached frame and ${cast || "the attached reference"} both as references, ` +
           `so the look and the person stay consistent through the clip. Open as close to the attached frame as you can.`) +
         ` ${s.prompt}`;
+    step(job, "submitting prompt");
     await typePrompt(page, ask);
     const before = await marksNow(page);
     const lines = async () => (await page.locator("body").innerText()).split("\n").map((l) => l.trim());
     const old = new Set(await lines());
-    job.progress = "generating";
+    step(job, "generating");
     markSent(job, { before, count: 1, look: true });
-    await page.getByRole("button", { name: "Start generation" }).click();
+    await page.getByRole("button", { name: "Start generation" }).click({ timeout: 15_000 });
 
     // The agent sometimes still stops to ask which tool to use. Nobody is watching an unattended run, so answer it. Only
     // its own new words count: the request itself stays on the page and names both tools, and answering that was a
@@ -2752,6 +2911,20 @@ async function runAgentBatch(job: Job): Promise<string[]> {
         const out = await agentRound(page, job, scenes, chunk, round > 0, files, done);
         agentTimedOut ||= out.timedOut;
         if (!out.produced) {
+          // If the agent failed because Nano Banana 3 ran out of daily images and no inline switch button handled it,
+          // switch the agent settings to Nano Banana 2.1 and retry this chunk once.
+          if (!done.size && out.problem && !isNb21Model(s.model) && isDailyLimitError(out.problem)) {
+            markNb3Exhausted();
+            s.model = NB21_LABEL;
+            job.note = [job.note, `Fell back from Nano Banana 3 to ${NB21_LABEL} (daily limit reached).`].filter(Boolean).join(" · ");
+            step(job, `switching agent to ${NB21_LABEL} and retrying`);
+            await setAgentSettings(page, "Never", s.aspect_ratio ?? "16:9", NB21_LABEL);
+            const retryOut = await agentRound(page, job, scenes, chunk, false, files, done);
+            agentTimedOut ||= retryOut.timedOut;
+            if (retryOut.produced) continue;
+            if (!done.size) agentProblem = retryOut.problem!;
+            break rounds;
+          }
           // Nothing came of a whole request: stop asking the agent, and never quietly switch to one by one.
           if (!done.size) agentProblem = out.problem!;
           break rounds;
@@ -2865,6 +3038,7 @@ async function runAgentBatch(job: Job): Promise<string[]> {
     .join(" · ");
   if (!files.length) throw new Error("No image could be generated for any scene. Open the Flow tab to see what Flow reported.");
 
+  if (files.length) recordImageUsage(s.model, files.length);
   if (balance !== undefined && left !== undefined) job.credits = balance - left;
   return files;
 }
