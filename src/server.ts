@@ -1,12 +1,13 @@
 import { randomBytes } from "node:crypto";
-import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createReadStream, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { basename, extname, join, resolve, sep } from "node:path";
+import { basename, extname, isAbsolute, join, relative, resolve } from "node:path";
+import { pipeline } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { CACHE_DIR as CAPTIONS_DIR } from "./captions.js";
 import { HOME_DIR } from "./chrome.js";
-import { OUTPUT_ROOT, shapes, type Core } from "./core.js";
+import { OUTPUT_ROOT, schemas, type Core } from "./core.js";
 import { safeName } from "./files.js";
 
 export const PORT = Number(process.env.FLOW_MCP_PORT ?? 8787);
@@ -42,21 +43,48 @@ function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
   });
 }
 
-const inside = (file: string, dir: string) => resolve(file).startsWith(resolve(dir) + sep);
+const inside = (file: string, dir: string) => {
+  const rel = relative(resolve(dir), resolve(file));
+  return Boolean(rel) && !rel.startsWith("..") && !isAbsolute(rel);
+};
 
 function sendMedia(req: IncomingMessage, res: ServerResponse, file: string) {
-  if (!(inside(file, OUTPUT_ROOT) || inside(file, UPLOAD_DIR) || inside(file, CAPTIONS_DIR)) || !existsSync(file)) return json(res, 404, { error: "Not found." });
-  const { size } = statSync(file);
+  if (!(inside(file, OUTPUT_ROOT) || inside(file, UPLOAD_DIR) || inside(file, CAPTIONS_DIR))) return json(res, 404, { error: "Not found." });
+  let size: number;
+  try {
+    const st = statSync(file);
+    if (!st.isFile()) return json(res, 404, { error: "Not found." });
+    size = st.size;
+  } catch {
+    return json(res, 404, { error: "Not found." });
+  }
   const type = MIME[extname(file).toLowerCase()] ?? "application/octet-stream";
-  const range = req.headers.range?.match(/bytes=(\d*)-(\d*)/);
-  if (range) {
-    const start = range[1] ? Number(range[1]) : 0;
-    const end = range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+  const header = req.headers.range;
+  if (header) {
+    const range = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+    const unsatisfiable = () => {
+      res.writeHead(416, { "content-range": `bytes */${size}` });
+      res.end();
+    };
+    if (!range || size === 0 || (!range[1] && !range[2])) return unsatisfiable();
+    let start: number;
+    let end: number;
+    if (!range[1]) {
+      const suffix = Number(range[2]);
+      if (!suffix) return unsatisfiable();
+      start = Math.max(0, size - suffix);
+      end = size - 1;
+    } else {
+      start = Number(range[1]);
+      end = range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+    }
+    if (Number.isNaN(start) || Number.isNaN(end) || start < 0 || start >= size || start > end) return unsatisfiable();
     res.writeHead(206, { "content-type": type, "accept-ranges": "bytes", "content-range": `bytes ${start}-${end}/${size}`, "content-length": end - start + 1 });
-    return createReadStream(file, { start, end }).pipe(res);
+    return pipeline(createReadStream(file, { start, end }), res, () => {});
   }
   res.writeHead(200, { "content-type": type, "accept-ranges": "bytes", "content-length": size });
-  createReadStream(file).pipe(res);
+  if (size === 0) return void res.end();
+  pipeline(createReadStream(file), res, () => {});
 }
 
 export type ServerRole = "owner" | "client" | "none";
@@ -96,12 +124,16 @@ export async function startServer(core: Core, token = randomBytes(24).toString("
       const method = url.pathname.match(/^\/api\/(\w+)$/)?.[1] as keyof Core | undefined;
       if (req.method === "POST" && method && typeof core[method] === "function") {
         const raw = (await readBody(req, 1024 * 1024)).toString() || "{}";
-        const shape = (shapes as Record<string, z.ZodRawShape>)[method];
-        const args = shape ? z.object(shape).parse(JSON.parse(raw)) : undefined;
+        const schema = (schemas as Record<string, z.ZodTypeAny>)[method];
+        const args = schema ? schema.parse(JSON.parse(raw)) : undefined;
         return json(res, 200, await (core[method] as (a: unknown) => Promise<unknown>)(args));
       }
       json(res, 404, { error: "Not found." });
     } catch (err) {
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
       const message = err instanceof z.ZodError ? err.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") : err instanceof Error ? err.message : String(err);
       json(res, 400, { error: message });
     }
@@ -121,15 +153,16 @@ export async function startServer(core: Core, token = randomBytes(24).toString("
   // empty queue (2026-09-20). Claude Desktop starts several of these at once and the owner is often still booting, or
   // busy inside a Playwright call, so one 2 s health check timing out proves nothing.
   for (let attempt = 0; attempt < 8; attempt++) {
-    const other = (await fetch(`http://127.0.0.1:${PORT}/api/health`, { signal: AbortSignal.timeout(3000) }).then(
-      (r) => r.json(),
-      () => null,
-    )) as { name?: string } | null;
-    if (other?.name === "flow-mcp") return "client";
-    // A valid answer from something that is NOT us means the port belongs to an unrelated program, and driving Flow
-    // locally is safe.
-    if (other) return "none";
-    await new Promise((r) => setTimeout(r, 1500));
+    try {
+      const res = await fetch(`http://127.0.0.1:${PORT}/api/health`, { signal: AbortSignal.timeout(3000) });
+      const other = (await res.json().catch(() => null)) as { name?: string } | null;
+      if (other?.name === "flow-mcp") return "client";
+      // Any valid HTTP response from something that is NOT flow-mcp (HTML, 404, another JSON API) means the port
+      // belongs to another program.
+      return "none";
+    } catch {
+      await new Promise((r) => setTimeout(r, 1500));
+    }
   }
   // Never confirmed, but something holds the port and it is most likely a busy sibling. Defer to it: a client whose
   // calls fail loudly is far better than a second process silently spending the user's credits.

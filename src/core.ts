@@ -21,7 +21,8 @@ const words = (s: string) => s.split(/[^a-z0-9]+/i).filter((w) => w.length > 3).
 
 export const projectDir = (project: string) => resolve(OUTPUT_ROOT, safeName(project));
 
-const sceneSchema = z.object({
+const sceneSchema = z
+  .object({
   prompt: z.string().min(1).describe("Full English prompt for one clip: action, shot and camera move, location, style, light, sound."),
   type: z.enum(["video", "image"]).default("video"),
   model: z
@@ -73,7 +74,8 @@ const sceneSchema = z.object({
     .boolean()
     .optional()
     .describe("Continue the previous scene in this call: its last frame becomes this scene's first frame. Not valid on the first scene or together with first_frame."),
-});
+})
+  .strict();
 
 // Raw shapes double as MCP input schemas and, wrapped in z.object, as HTTP body validators.
 const captionFields = {
@@ -110,7 +112,7 @@ const captionFields = {
     .describe("Lowercase only: names to keep capitalised even where they start a sentence (e.g. [\"Juno\"]). Names in the middle of a sentence are found by themselves."),
   text: z.string().max(50_000).optional().describe("Corrected words, to fix anything misheard. Timings are kept for every word that still matches; a line break starts a new caption."),
   words: z
-    .array(z.object({ text: z.string().min(1), start: z.number().min(0), end: z.number().min(0) }))
+    .array(z.object({ text: z.string().min(1), start: z.number().min(0), end: z.number().min(0) }).strict())
     .max(5000)
     .optional()
     .describe("Word timings to use instead of hearing the whole video, e.g. from flow_transcribe on each clip of a joined film, shifted by where each clip starts in it. Use it when the film's own sound (music, a train, crowd) throws the timing off. text still corrects the words on top."),
@@ -150,8 +152,8 @@ export const shapes = {
     clips: z.array(z.string()).optional().describe("Absolute clip paths in play order. Default: every scene-NN.mp4 in the project folder (first variant of each)."),
     music: z.string().optional().describe("Absolute path to a music file; looped and trimmed to the film length."),
     music_volume: z.number().min(0).max(1).default(0.25),
-    end_hold: z.object({ seconds: z.number().min(0).max(10), fade: z.number().min(0).max(10).optional() }).optional().describe("Hold the last frame this many seconds at the end, fading to black over its last `fade` seconds."),
-    music_curve: z.array(z.object({ at: z.number().min(0), volume: z.number().min(0).max(2) })).optional().describe("Music level over the film on top of music_volume: {at: seconds, volume}, straight lines between points. Fade in, drop for a quiet moment, rise for the ending."),
+    end_hold: z.object({ seconds: z.number().min(0).max(10), fade: z.number().min(0).max(10).optional() }).strict().optional().describe("Hold the last frame this many seconds at the end, fading to black over its last `fade` seconds."),
+    music_curve: z.array(z.object({ at: z.number().min(0), volume: z.number().min(0).max(2) }).strict()).optional().describe("Music level over the film on top of music_volume: {at: seconds, volume}, straight lines between points. Fade in, drop for a quiet moment, rise for the ending."),
     duck_music: z.boolean().optional().describe("Pull the music down automatically while the voiceover speaks, and let it back up in the gaps."),
     clip_volume: z
       .number()
@@ -162,13 +164,15 @@ export const shapes = {
     voiceover: z.string().optional().describe("Absolute path to a voiceover audio file, starts at 0:00."),
     voice_lines: z
       .array(
-        z.object({
-          file: z.string().min(1).describe("Take to cut the line from: audio or video (its sound is used)."),
-          from: z.number().min(0).optional().describe("Start of the line within the take, seconds (from flow_transcribe word times)."),
-          to: z.number().min(0).optional().describe("End of the line within the take, seconds."),
-          at: z.number().min(0).describe("Where the line starts in the film, seconds."),
-          max_seconds: z.number().min(0.2).optional().describe("Longest it may last; a longer line is sped up slightly (at most 1.25x)."),
-        }),
+        z
+          .object({
+            file: z.string().min(1).describe("Take to cut the line from: audio or video (its sound is used)."),
+            from: z.number().min(0).optional().describe("Start of the line within the take, seconds (from flow_transcribe word times)."),
+            to: z.number().min(0).optional().describe("End of the line within the take, seconds."),
+            at: z.number().min(0).describe("Where the line starts in the film, seconds."),
+            max_seconds: z.number().min(0.2).optional().describe("Longest it may last; a longer line is sped up slightly (at most 1.25x)."),
+          })
+          .strict(),
       )
       .max(60)
       .optional()
@@ -195,9 +199,11 @@ export const shapes = {
                 w: z.number().min(0.1).max(1).describe("Width kept, as a fraction (0.8 = a 1.25x punch-in)."),
                 h: z.number().min(0.1).max(1).optional().describe("Height kept; defaults to w, which keeps the frame's shape."),
               })
+              .strict()
               .optional()
               .describe("Punch in on part of this clip, e.g. {x: 0, y: 0, w: 0.78} drops the bottom and right edges to hide something the model put in a corner."),
           })
+          .strict()
           .nullable(),
       )
       .optional()
@@ -207,22 +213,26 @@ export const shapes = {
         text: z.string().min(1).max(120).describe("The words, e.g. 'Link in bio' or 'Desk lamp · link below'. A line break starts a new line."),
         seconds: z.number().min(1).max(10).optional().describe("How long it shows. Default 2.5."),
       })
+      .strict()
       .optional()
       .describe("A closing card: big centred words over the film's own last frame, blurred and darkened. Free, made on this computer."),
     inserts: z
       .array(
-        z.object({
-          clip: z.string().min(1).describe("Absolute path of the cutaway clip, e.g. a product close-up."),
-          over: z.number().int().min(1).describe("Which clip it covers, counting from 1 in play order."),
-          at: z.number().min(0).describe("Where it starts, in seconds into that clip's kept part (after its trim)."),
-          seconds: z.number().min(0.2).optional().describe("How long it shows. Default: as long as the cutaway lasts, or to the end of the covered clip."),
-          from: z.number().min(0).optional().describe("Start inside the cutaway clip. Default 0."),
-          volume: z.number().min(0).max(1).optional().describe("The cutaway's own sound under the covered clip's sound. Default 0.3."),
-          crop: z
-            .object({ x: z.number().min(0).max(1).optional(), y: z.number().min(0).max(1).optional(), w: z.number().min(0.1).max(1), h: z.number().min(0.1).max(1).optional() })
-            .optional()
-            .describe("Crop the cutaway like a clip's `trims` crop (fractions), e.g. to take a vertical picture out of a 16:9 export."),
-        }),
+        z
+          .object({
+            clip: z.string().min(1).describe("Absolute path of the cutaway clip, e.g. a product close-up."),
+            over: z.number().int().min(1).describe("Which clip it covers, counting from 1 in play order."),
+            at: z.number().min(0).describe("Where it starts, in seconds into that clip's kept part (after its trim)."),
+            seconds: z.number().min(0.2).optional().describe("How long it shows. Default: as long as the cutaway lasts, or to the end of the covered clip."),
+            from: z.number().min(0).optional().describe("Start inside the cutaway clip. Default 0."),
+            volume: z.number().min(0).max(1).optional().describe("The cutaway's own sound under the covered clip's sound. Default 0.3."),
+            crop: z
+              .object({ x: z.number().min(0).max(1).optional(), y: z.number().min(0).max(1).optional(), w: z.number().min(0.1).max(1), h: z.number().min(0.1).max(1).optional() })
+              .strict()
+              .optional()
+              .describe("Crop the cutaway like a clip's `trims` crop (fractions), e.g. to take a vertical picture out of a 16:9 export."),
+          })
+          .strict(),
       )
       .optional()
       .describe("B-roll cutaways: show another clip's picture over part of a clip while that clip's own sound keeps playing - the person keeps talking over the product shot and the picture cuts back to them mid-take, in sync and at the same loudness. Better than voice_lines when the line comes from one of the film's own clips."),
@@ -254,24 +264,28 @@ export const shapes = {
     presenter: z.string().min(1).describe("Absolute path of the talking recording (an avatar video, say). Its sound plays throughout."),
     segments: z
       .array(
-        z.object({
-          from: z.number().min(0).describe("Start in the recording, in seconds."),
-          to: z.number().min(0).describe("End in the recording, in seconds."),
-          layout: z.enum(["full", "corner"]).describe("full: the presenter fills the frame. corner: a circle in the corner over `background`."),
-          zoom: z
-            .object({ from: z.number().min(1).max(3).optional(), to: z.number().min(1).max(3).optional(), x: z.number().min(0).max(1).optional(), y: z.number().min(0).max(1).optional() })
-            .optional()
-            .describe("Full layout only. A slow move from `from` to `to`, where 1 is the whole frame; x and y are the point to zoom toward, as fractions of the frame (default 0.5, 0.45)."),
-          background: z
-            .object({
-              clip: z.string().min(1),
-              from: z.number().min(0).optional(),
-              retime: z.array(z.object({ from: z.number().min(0), to: z.number().min(0), speed: z.number().min(0.1).max(8) })).optional().describe("Parts of the clip to play faster or slower, so its action lands on the presenter's words. Times are in the original clip; `from` above is measured after this."),
-            })
-            .optional()
-            .describe("Corner layout only: the clip behind the presenter, and where in it to start."),
-          shrink: z.number().min(0.1).max(3).optional().describe("Corner layout only: animate from full frame into the circle over this many seconds at the start of the stretch."),
-        }),
+        z
+          .object({
+            from: z.number().min(0).describe("Start in the recording, in seconds."),
+            to: z.number().min(0).describe("End in the recording, in seconds."),
+            layout: z.enum(["full", "corner"]).describe("full: the presenter fills the frame. corner: a circle in the corner over `background`."),
+            zoom: z
+              .object({ from: z.number().min(1).max(3).optional(), to: z.number().min(1).max(3).optional(), x: z.number().min(0).max(1).optional(), y: z.number().min(0).max(1).optional() })
+              .strict()
+              .optional()
+              .describe("Full layout only. A slow move from `from` to `to`, where 1 is the whole frame; x and y are the point to zoom toward, as fractions of the frame (default 0.5, 0.45)."),
+            background: z
+              .object({
+                clip: z.string().min(1),
+                from: z.number().min(0).optional(),
+                retime: z.array(z.object({ from: z.number().min(0), to: z.number().min(0), speed: z.number().min(0.1).max(8) }).strict()).optional().describe("Parts of the clip to play faster or slower, so its action lands on the presenter's words. Times are in the original clip; `from` above is measured after this."),
+              })
+              .strict()
+              .optional()
+              .describe("Corner layout only: the clip behind the presenter, and where in it to start."),
+            shrink: z.number().min(0.1).max(3).optional().describe("Corner layout only: animate from full frame into the circle over this many seconds at the start of the stretch."),
+          })
+          .strict(),
       )
       .min(1)
       .describe("The film in order. Each stretch is cut in as listed."),
@@ -279,10 +293,11 @@ export const shapes = {
       .object({
         position: z.enum(["bottom-right", "bottom-left", "top-right", "top-left"]).optional(),
         size: z.number().min(0.15).max(0.7).optional().describe("Circle diameter as a fraction of the frame's height. Default 0.36: readable on a phone."),
-        face: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1), w: z.number().min(0.1).max(1) }).optional().describe("The square of the recording to show in the circle: centre x, centre y, width, as fractions of the recording."),
+        face: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1), w: z.number().min(0.1).max(1) }).strict().optional().describe("The square of the recording to show in the circle: centre x, centre y, width, as fractions of the recording."),
         margin: z.number().min(0).max(0.2).optional(),
         ring_color: z.string().optional(),
       })
+      .strict()
       .optional(),
     size: z.string().regex(/^\d{2,4}x\d{2,4}$/).optional().describe("Film size. Default 1920x1080, or 1080x1920 when the recording is upright."),
     output_name: z.string().optional(),
@@ -292,11 +307,11 @@ export const shapes = {
     name: z.string().min(1).optional().describe("Name of the Remotion composition. Default: the project name."),
     remotion_dir: z.string().min(1).optional().describe("Absolute path of the Remotion project (the folder with its package.json). Remembered after the first call."),
     clips: z
-      .array(z.object({ file: z.string().min(1).describe("Absolute path."), from: z.number().min(0).optional(), to: z.number().min(0).optional() }))
+      .array(z.object({ file: z.string().min(1).describe("Absolute path."), from: z.number().min(0).optional(), to: z.number().min(0).optional() }).strict())
       .optional()
       .describe("Clips in play order, each with the seconds to keep. Default: the project's scene-NN, clip-NN and edit-NN files, whole."),
     lines: z
-      .array(z.object({ file: z.string().min(1).describe("Absolute path of this line's recording, e.g. from flow_narrate."), text: z.string().min(1).describe("The exact words, for the subtitle."), at: z.number().min(0).optional().describe("Second it starts in the film. Default: 0.3 s after the line before.") }))
+      .array(z.object({ file: z.string().min(1).describe("Absolute path of this line's recording, e.g. from flow_narrate."), text: z.string().min(1).describe("The exact words, for the subtitle."), at: z.number().min(0).optional().describe("Second it starts in the film. Default: 0.3 s after the line before.") }).strict())
       .optional()
       .describe("Voice-over, one recording per line, so each line is timed to its shot."),
     music: z.string().min(1).optional().describe("Absolute path of a music track, looped under the whole film."),
@@ -319,10 +334,12 @@ export const shapes = {
     download_quality: z.enum(["original", "upscaled"]).optional(),
     references: z
       .array(
-        z.object({
-          image: z.string().min(1).describe("Absolute image path, or 'asset:<title>' for an image or character already in the Flow project."),
-          name: z.string().min(1).max(40).describe("Short name the scenes use for it, e.g. 'Ines' or 'the station'."),
-        }),
+        z
+          .object({
+            image: z.string().min(1).describe("Absolute image path, or 'asset:<title>' for an image or character already in the Flow project."),
+            name: z.string().min(1).max(40).describe("Short name the scenes use for it, e.g. 'Ines' or 'the station'."),
+          })
+          .strict(),
       )
       .max(10)
       .optional()
@@ -446,6 +463,10 @@ export const shapes = {
     voice: z.string().optional().describe("Flow voice name, e.g. 'Charon' (male, informative) or 'Aoede' (female, breezy)."),
   },
   techniques: { category: z.enum(["camera", "product", "transition", "image", "recipe", "angle", "light"]).optional() },
+};
+
+export const schemas = Object.fromEntries(Object.entries(shapes).map(([k, v]) => [k, z.object(v).strict()])) as {
+  [K in keyof typeof shapes]: z.ZodObject<(typeof shapes)[K]>;
 };
 
 type Args<K extends keyof typeof shapes> = z.infer<z.ZodObject<(typeof shapes)[K]>>;
