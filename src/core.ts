@@ -574,9 +574,7 @@ export class LocalCore implements Core {
 
     const output_dir = projectDir(project);
     // Continue numbering after whatever is already on disk or queued, so reruns never overwrite earlier scenes.
-    const onDisk = existsSync(output_dir) ? readdirSync(output_dir).map((f) => Number(f.match(/^scene-(\d+)/)?.[1] ?? 0)) : [];
-    const queued = this.queue.list().filter((j) => j.params.output_dir === output_dir).map((j) => Number(j.params.file_stem.match(/\d+/)?.[0] ?? 0));
-    const offset = Math.max(0, ...onDisk, ...queued);
+    const offset = this.highestNumber(output_dir, "scene");
     const jobs: Job[] = [];
     for (const [i, { chain_previous, reference_previous, technique, outfit, on_screen_text, ...scene }] of scenes.entries()) {
       const phrase = technique ? techniqueById(technique)!.phrase : "";
@@ -724,10 +722,25 @@ export class LocalCore implements Core {
     return { root: OUTPUT_ROOT, projects };
   }
 
+  private highestNumber(output_dir: string, prefix: string): number {
+    const re = new RegExp(`^${prefix}-(\\d+)`);
+    const onDisk = existsSync(output_dir) ? readdirSync(output_dir).map((f) => Number(f.match(re)?.[1] ?? 0)) : [];
+    const queued = this.queue
+      .list()
+      .filter((j) => j.params.output_dir === output_dir)
+      .flatMap((j) => {
+        const match = j.params.file_stem.match(re);
+        if (!match) return [];
+        const first = Number(match[1]);
+        if (j.params.agent_numbers?.length) return j.params.agent_numbers;
+        if (j.params.agent_scenes?.length) return j.params.agent_scenes.map((_, i) => first + i);
+        return [first];
+      });
+    return Math.max(0, ...onDisk, ...queued);
+  }
+
   private nextStem(output_dir: string, prefix: string): string {
-    const onDisk = existsSync(output_dir) ? readdirSync(output_dir).map((f) => Number(f.match(new RegExp(`^${prefix}-(\\d+)`))?.[1] ?? 0)) : [];
-    const queued = this.queue.list().filter((j) => j.params.output_dir === output_dir && j.params.file_stem.startsWith(prefix)).map((j) => Number(j.params.file_stem.match(/\d+/)?.[0] ?? 0));
-    return `${prefix}-${String(Math.max(0, ...onDisk, ...queued) + 1).padStart(2, "0")}`;
+    return `${prefix}-${String(this.highestNumber(output_dir, prefix) + 1).padStart(2, "0")}`;
   }
 
   async agent({ project, scenes, aspect_ratio, model, download_quality, references, scene_references }: Args<"agent">) {
