@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { request as httpRequest } from "node:http";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { HOME_DIR } from "./chrome.js";
@@ -48,20 +49,109 @@ export function stageFiles(value: unknown, key = "", seen = new Map<string, stri
 // Used when another flow-mcp process (Studio or a second Claude client) already owns the Flow tab and queue.
 const readToken = () => readFileSync(TOKEN_FILE, "utf8").trim();
 
+// Network-level failure talking to the owner (distinct from an HTTP error answer the owner returned).
+class TransportError extends Error {
+  constructor(
+    message: string,
+    readonly code?: string,
+  ) {
+    super(message);
+  }
+}
+
+// Uses node:http rather than fetch: undici's fetch cuts requests after 300 s (headersTimeout) and looks like a crashed
+// owner during long downloads or queued direct tools.
+function requestJson(
+  path: string,
+  { method = "GET", headers = {}, body, timeoutMs }: { method?: string; headers?: Record<string, string>; body?: string; timeoutMs?: number } = {},
+): Promise<{ status: number; raw: string }> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const done = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      fn();
+    };
+    const payload = body === undefined ? undefined : Buffer.from(body, "utf8");
+    const req = httpRequest(
+      {
+        host: "127.0.0.1",
+        port: PORT,
+        path,
+        method,
+        headers: payload ? { ...headers, "content-length": String(payload.length) } : headers,
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (c: Buffer) => chunks.push(c));
+        res.on("end", () => {
+          if (!res.complete) return done(() => reject(new TransportError("Connection closed before the response finished.", "ECONNRESET")));
+          done(() => resolve({ status: res.statusCode ?? 0, raw: Buffer.concat(chunks).toString("utf8") }));
+        });
+        res.on("error", (err: NodeJS.ErrnoException) => done(() => reject(new TransportError(err.message, err.code))));
+        res.on("close", () => {
+          if (!res.complete) done(() => reject(new TransportError("Connection closed before the response finished.", "ECONNRESET")));
+        });
+      },
+    );
+    if (timeoutMs) {
+      req.setTimeout(timeoutMs, () => {
+        req.destroy();
+        done(() => reject(new TransportError(`Timed out after ${Math.round(timeoutMs / 1000)} s.`, "ETIMEDOUT")));
+      });
+    }
+    req.on("error", (err: NodeJS.ErrnoException) => done(() => reject(new TransportError(err.message, err.code))));
+    if (payload) req.write(payload);
+    req.end();
+  });
+}
+
+const HEALTH_TIMEOUT_MS = Number(process.env.FLOW_MCP_HEALTH_TIMEOUT_MS ?? 5000);
+
+// Checks that a live flow-mcp owner answers before sending a call: a port that accepts TCP connections but never
+// answers gets a clear error instead of hanging forever or pretending the owner crashed mid-call.
+async function checkHealth(): Promise<void> {
+  let res: { status: number; raw: string };
+  try {
+    res = await requestJson("/api/health", { timeoutMs: HEALTH_TIMEOUT_MS });
+  } catch (err) {
+    if (err instanceof TransportError && err.code === "ETIMEDOUT") {
+      throw new Error(
+        `Port ${PORT} accepted the connection but did not answer /api/health within ${Math.round(HEALTH_TIMEOUT_MS / 1000)} s. ` +
+          `Another program may be stuck on that port, or the flow-mcp owner is unresponsive. Restart it or set FLOW_MCP_PORT to a free port.`,
+      );
+    }
+    throw err;
+  }
+  let data: { name?: string } | null = null;
+  try {
+    data = JSON.parse(res.raw) as { name?: string };
+  } catch {}
+  if (res.status !== 200 || data?.name !== "flow-mcp") {
+    throw new Error(`Port ${PORT} is answered by another program, not flow-mcp. Set FLOW_MCP_PORT to a free port and restart.`);
+  }
+}
+
 async function post(method: string, args: unknown): Promise<unknown> {
-  const res = await fetch(`http://127.0.0.1:${PORT}/api/${method}`, {
+  await checkHealth();
+  const { status, raw } = await requestJson(`/api/${method}`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-flow-token": readToken() },
     body: JSON.stringify(args ?? {}),
   });
-  const data = (await res.json()) as { error?: string };
-  if (!res.ok) throw new Error(data.error ?? `flow-mcp owner process answered ${res.status}`);
+  let data: { error?: string };
+  try {
+    data = JSON.parse(raw) as { error?: string };
+  } catch {
+    throw new Error(`flow-mcp owner process answered ${status} with an unreadable body.`);
+  }
+  if (status < 200 || status >= 300) throw new Error(data.error ?? `flow-mcp owner process answered ${status}`);
   return data;
 }
 
 // Nothing listens on the port any more: the owner has exited, and this request never reached anyone. A timeout proves
 // neither (the owner may only be busy), so it is never a reason to take over.
-const refused = (err: unknown) => (err as { cause?: { code?: string } })?.cause?.code === "ECONNREFUSED";
+const refused = (err: unknown) => err instanceof TransportError && err.code === "ECONNREFUSED";
 
 // Asking these twice changes nothing.
 const HARMLESS = new Set(["status", "assets", "characters", "outputs", "wait"]);
@@ -78,7 +168,7 @@ export class RemoteCore implements Core {
     // Queued work must go on even when nobody asks for anything.
     setInterval(() => {
       if (this.owner) return;
-      fetch(`http://127.0.0.1:${PORT}/api/health`, { signal: AbortSignal.timeout(5000) }).catch((err) => {
+      requestJson("/api/health", { timeoutMs: HEALTH_TIMEOUT_MS }).catch((err) => {
         if (refused(err)) this.takeOver().catch(() => {});
       });
     }, WATCH_MS).unref();
@@ -101,7 +191,7 @@ export class RemoteCore implements Core {
       try {
         return await post(method, args);
       } catch (err) {
-        if (attempt >= 3 || !(err instanceof TypeError)) throw err; // an answer from the owner, not a lost connection
+        if (attempt >= 3 || !(err instanceof TransportError)) throw err; // an answer from the owner, not a lost connection
         if (refused(err)) await this.takeOver();
         else if (!HARMLESS.has(method))
           throw new Error(`The flow-mcp process that was driving Flow closed during this call, so the work may already have been queued or done. Look at flow_status and flow_assets before calling ${method} again.`);

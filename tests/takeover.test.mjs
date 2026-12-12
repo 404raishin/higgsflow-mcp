@@ -48,3 +48,26 @@ test("a call cut off on its way is sent once and reported, never repeated", asyn
   assert.equal(hits, 1);
   assert.equal(answer.error, true);
 });
+
+test("a port that accepts connections but never answers gives a clear health error and never takes over", async (t) => {
+  let healthy = true;
+  const silent = createServer((req, res) => {
+    if (healthy && req.url === "/api/health") {
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end('{"name":"flow-mcp"}');
+    }
+    // Accept the socket and never answer.
+  });
+  await new Promise((r) => silent.listen(0, "127.0.0.1", r));
+  t.after(() => silent.close());
+  const port = silent.address().port;
+
+  const home = scratch(t);
+  writeFileSync(join(home, "token"), "t");
+  const client = await startClient(t, { home, port, env: { FLOW_MCP_HEALTH_TIMEOUT_MS: "500" } });
+  healthy = false;
+  const answer = await client.call("flow_generate", { project: "T", scenes: [{ prompt: "a", type: "image" }] });
+  assert.equal(answer.error, true);
+  assert.match(answer.text, /did not answer \/api\/health/i);
+  assert.match(answer.text, /FLOW_MCP_PORT/);
+});
