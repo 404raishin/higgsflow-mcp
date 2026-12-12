@@ -17,7 +17,8 @@ import { BIN, COMPUTER, moveToBin } from "./platform.js";
 import { TECHNIQUES, techniqueById } from "./techniques.js";
 
 export const OUTPUT_ROOT = process.env.FLOW_MCP_OUTPUT ?? join(homedir(), "flow-mcp-out");
-const words = (s: string) => s.split(/[^a-z0-9]+/i).filter((w) => w.length > 3).map((w) => w.toLowerCase());
+// Clips this tool renamed in Flow (<project>-scene-01, <project>-edit-02...): not an untracked Flow continuation.
+const OUR_TITLE = /-(?:scene|clip|edit|shot|extend)-\d+(?:-v\d+)?$/i;
 
 export const projectDir = (project: string) => resolve(OUTPUT_ROOT, safeName(project));
 
@@ -874,15 +875,30 @@ export class LocalCore implements Core {
     // while Flow carries on and charges for it. Re-running then spends twice, which is exactly what happened on
     // 2026-09-20. Flow's own grid is the only honest record, so ask it before starting another paid generation.
     if (!force) {
-      const recent = await this.withWindow(async () => (await this.driver.listAssets()).slice(0, 6).filter((a) => a.kind === "video"));
-      const source = from_asset.toLowerCase();
-      const echo = recent.find((a) => {
-        const n = a.name.toLowerCase();
-        return n !== source && !n.startsWith(source) && words(n).some((w) => words(source).includes(w));
-      });
-      if (echo) {
+      const source = from_asset.trim().toLowerCase();
+      const sameSource = (other?: string) => {
+        const s = other?.trim().toLowerCase();
+        return Boolean(s && (s === source || s.startsWith(source) || source.startsWith(s)));
+      };
+      const prior = this.queue
+        .list()
+        .find((j) => sameSource(j.params.continue_from) && (j.status === "queued" || j.status === "running" || j.status === "done" || Boolean(j.sent)));
+      if (prior) {
         throw new Error(
-          `Flow already holds a recent clip called "${echo.name}", which looks like a continuation of "${from_asset}" that may have just been generated and charged for. ` +
+          `Job ${prior.id} (${prior.status}) already continued "${prior.params.continue_from}". ` +
+            `Check flow_status and flow_assets before spending again. Pass force: true if you really do want another take.`,
+        );
+      }
+      const videos = await this.withWindow(async () => (await this.driver.listAssets()).filter((a) => a.kind === "video"));
+      let sourceAt = videos.findIndex((a) => a.name.toLowerCase() === source);
+      if (sourceAt < 0) {
+        const starts = videos.map((a, i) => ({ a, i })).filter(({ a }) => a.name.toLowerCase().startsWith(source));
+        if (starts.length === 1) sourceAt = starts[0].i;
+      }
+      const newer = sourceAt > 0 ? videos.slice(0, sourceAt).find((a) => !OUR_TITLE.test(a.name)) : undefined;
+      if (newer) {
+        throw new Error(
+          `Flow already holds a newer clip called "${newer.name}" above "${from_asset}", which may be a continuation that was already generated and charged for. ` +
             `Check it with flow_assets / flow_download before spending again. Pass force: true if you really do want another take.`,
         );
       }
