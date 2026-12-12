@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { assemble } from "../dist/assemble.js";
+import { contactSheet } from "../dist/inspect.js";
+import { FFMPEG, run } from "../dist/media.js";
+import { presenter } from "../dist/presenter.js";
+import { toRemotion } from "../dist/remotion.js";
+
+test("flow_presenter shrink keeps presenter visible inside ring (no solid yellow blob) + flow_contact_sheet + remotion TS + assemble warning", async () => {
+  const work = mkdtempSync(join(tmpdir(), "flow-wave4-"));
+  try {
+    const presClip = join(work, "presenter.mp4");
+    const bgClip = join(work, "bg.mp4");
+    const voFile = join(work, "vo.wav");
+
+    // Bright blue presenter video with sine-wave audio, dark gray background video
+    await run(FFMPEG, [
+      "-v", "error", "-y",
+      "-f", "lavfi", "-i", "color=c=#1E64FF:s=640x360:d=3:r=24",
+      "-f", "lavfi", "-i", "sine=frequency=440:duration=3",
+      "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", presClip,
+    ]);
+    await run(FFMPEG, [
+      "-v", "error", "-y",
+      "-f", "lavfi", "-i", "color=c=#202020:s=640x360:d=3:r=24",
+      "-c:v", "libx264", "-pix_fmt", "yuv420p", bgClip,
+    ]);
+    await run(FFMPEG, [
+      "-v", "error", "-y",
+      "-f", "lavfi", "-i", "sine=frequency=660:duration=1.5",
+      "-c:a", "pcm_s16le", voFile,
+    ]);
+
+    // 1. Test flow_presenter with shrink=0.5 and bright yellow ring (#FFD166)
+    const outDir = join(work, "out");
+    const res = await presenter({
+      presenter: presClip,
+      dir: outDir,
+      output_name: "shrink-check",
+      size: "640x360",
+      corner: { position: "bottom-right", size: 0.36, ring_color: "#FFD166" },
+      segments: [
+        { from: 0, to: 1.0, layout: "full" },
+        { from: 1.0, to: 2.5, layout: "corner", background: { clip: bgClip, from: 0 }, shrink: 0.5 },
+      ],
+    });
+    assert.ok(existsSync(res.output));
+
+    // Extract mid-transition frame at t = 1.25s (from + shrink/2) as raw RGB24 to verify center of shrinking box is BLUE, not yellow!
+    const rawRgb = join(work, "mid.rgb");
+    await run(FFMPEG, [
+      "-v", "error", "-y", "-ss", "1.25", "-i", res.output,
+      "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", rawRgb,
+    ]);
+    const buf = readFileSync(rawRgb);
+    assert.equal(buf.length, 640 * 360 * 3);
+    // At t=0.5 of shrink (ease(0.5)=0.5), the shrinking box center is roughly around (x=425, y=225) in 640x360.
+    // Count clearly blue pixels (B > 180, R < 100) vs yellow pixels (R > 200, G > 170, B < 140) across the frame:
+    // A healthy shrinking presenter has thousands of blue pixels and only a thin ring of yellow pixels.
+    let bluePx = 0;
+    let yellowPx = 0;
+    for (let i = 0; i < buf.length; i += 3) {
+      const r = buf[i], g = buf[i + 1], b = buf[i + 2];
+      if (b > 170 && r < 100) bluePx++;
+      if (r > 200 && g > 170 && b < 140) yellowPx++;
+    }
+    assert.ok(bluePx > 5000, `expected presenter blue pixels inside shrinking box, got ${bluePx} (yellow=${yellowPx})`);
+    assert.ok(bluePx > yellowPx * 3, `expected presenter interior (${bluePx}) to dominate thin ring (${yellowPx})`);
+
+    // 2. Test flow_contact_sheet
+    const sheet = await contactSheet({ video: res.output, start_seconds: 1.0, seconds: 1.0, fps: 4, columns: 2, rows: 2, tile_width: 320 });
+    assert.ok(existsSync(sheet.sheet));
+    assert.equal(sheet.grid, "2x2");
+
+    // 3. Test flow_to_remotion TypeScript React import
+    const remotionDir = join(work, "remotion-proj");
+    writeFileSync(join(work, "remotion-proj-init"), ""); // ensure work exists
+    const { mkdirSync } = await import("node:fs");
+    mkdirSync(remotionDir, { recursive: true });
+    writeFileSync(join(remotionDir, "package.json"), JSON.stringify({ name: "test-remotion", dependencies: { remotion: "^4.0.0" } }));
+    const rem = await toRemotion({ dir: outDir, name: "ShrinkCheck", remotion_dir: remotionDir, clips: [{ file: res.output }] });
+    const tsx = readFileSync(rem.source, "utf8");
+    assert.match(tsx, /^import type React from "react";/);
+
+    // 4. Test flow_assemble double-voice warning
+    const film = await assemble({
+      dir: outDir,
+      clips: [presClip],
+      voiceover: voFile,
+      clip_volume: 1,
+      music_volume: 0.2,
+      duck_music: true,
+      output_name: "double-voice-test",
+      hold_last_frame: false,
+    });
+    assert.ok(film.warning && /Voiceover is layered/.test(film.warning), `expected double-voice warning, got: ${film.warning}`);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});

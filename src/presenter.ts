@@ -78,16 +78,22 @@ async function shrinkClip(o: {
     const shapeH = Math.min(o.info.height, shapeW * (outH / outW));
     const sx = Math.max(0, Math.round(lerp(o.whole.x, o.crop.x)));
     const sy = Math.max(0, Math.min(o.info.height - shapeH, Math.round(lerp(o.whole.y, o.crop.y))));
-    const radius = lerp(0, o.target.d / 2);
-    const inside = `if(gt(abs(X-${outW / 2})\\,${outW / 2 - radius})*gt(abs(Y-${outH / 2})\\,${outH / 2 - radius})\\,hypot(abs(X-${outW / 2})-${outW / 2 - radius}\\,abs(Y-${outH / 2})-${outH / 2 - radius})\\,${radius - 1})`;
+    const radius = Math.min(lerp(0, o.target.d / 2), outW / 2, outH / 2);
+    const rx = Math.max(0, outW / 2 - radius);
+    const ry = Math.max(0, outH / 2 - radius);
+    const inside = `if(gt(abs(X-${outW / 2})\\,${rx})*gt(abs(Y-${outH / 2})\\,${ry})\\,hypot(abs(X-${outW / 2})-${rx}\\,abs(Y-${outH / 2})-${ry})\\,${radius - 1})`;
     const alpha = radius < 1 ? "255" : `255*clip(${radius}-(${inside})+0.5\\,0\\,1)`;
     const ringOn = t > 0.02;
+    const outerRadius = radius + o.ring;
+    const ringInside = `if(gt(abs(X-${outW / 2 + o.ring})\\,${rx})*gt(abs(Y-${outH / 2 + o.ring})\\,${ry})\\,hypot(abs(X-${outW / 2 + o.ring})-${rx}\\,abs(Y-${outH / 2 + o.ring})-${ry})\\,${outerRadius - 1})`;
+    const ringAlpha = radius < 1 ? "255" : `255*clip(${outerRadius}-(${ringInside})+0.5\\,0\\,1)`;
+    // Reset PTS to 0 on BOTH inputs so color=... (PTS=0) never emits a bare ring frame before [fg] arrives.
     const graph = [
-      `[0:v]scale=${o.W}:${o.H}:flags=lanczos,format=rgba[bg]`,
-      `[1:v]crop=${even(shapeW)}:${even(shapeH)}:${sx}:${Math.round(sy)},scale=${outW}:${outH}:flags=lanczos,format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='${alpha}'[fg]`,
+      `[0:v]setpts=PTS-STARTPTS,scale=${o.W}:${o.H}:flags=lanczos,format=rgba[bg]`,
+      `[1:v]setpts=PTS-STARTPTS,crop=${even(shapeW)}:${even(shapeH)}:${sx}:${Math.round(sy)},scale=${outW}:${outH}:flags=lanczos,format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='${alpha}'[fg]`,
       ringOn
-        ? `color=${o.ringColor}:s=${outW + o.ring * 2}x${outH + o.ring * 2},format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='${radius < 1 ? "255" : `255*clip(${radius + o.ring}-(if(gt(abs(X-${outW / 2 + o.ring})\\,${outW / 2 - radius})*gt(abs(Y-${outH / 2 + o.ring})\\,${outH / 2 - radius})\\,hypot(abs(X-${outW / 2 + o.ring})-${outW / 2 - radius}\\,abs(Y-${outH / 2 + o.ring})-${outH / 2 - radius})\\,${radius + o.ring - 1}))+0.5\\,0\\,1)`}'[r];[bg][r]overlay=${x - o.ring}:${y - o.ring}[b2];[b2][fg]overlay=${x}:${y},format=rgb24[out]`
-        : `[bg][fg]overlay=${x}:${y},format=rgb24[out]`,
+        ? `color=${o.ringColor}:s=${outW + o.ring * 2}x${outH + o.ring * 2}:d=1,format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='${ringAlpha}'[r];[bg][r]overlay=${x - o.ring}:${y - o.ring}:shortest=1[b2];[b2][fg]overlay=${x}:${y}:shortest=1,format=rgb24[out]`
+        : `[bg][fg]overlay=${x}:${y}:shortest=1,format=rgb24[out]`,
     ].join(";");
     await run(FFMPEG, ["-v", "error", "-y", "-ss", (o.backgroundFrom + i / o.fps).toFixed(3), "-i", o.background, "-ss", at.toFixed(3), "-i", o.presenter, "-filter_complex", graph, "-map", "[out]", "-frames:v", "1", join(o.dir, `f${String(i).padStart(4, "0")}.png`)]);
   };

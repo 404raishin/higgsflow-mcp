@@ -319,6 +319,7 @@ export interface Film {
   held_last_frame: number;
   loudness?: number;
   watermark?: string;
+  warning?: string;
   voice?: Awaited<ReturnType<typeof voiceTrack>>;
 }
 
@@ -351,7 +352,7 @@ export async function assemble(o: AssembleOptions): Promise<Film> {
   }
 }
 
-async function cut(o: AssembleOptions, footage: string[], output: string, work: string): Promise<Pick<Film, "duration" | "held_last_frame" | "loudness" | "watermark">> {
+async function cut(o: AssembleOptions, footage: string[], output: string, work: string): Promise<Pick<Film, "duration" | "held_last_frame" | "loudness" | "watermark" | "warning">> {
   const clips = [...footage];
   // A clip lasts as long as its PICTURE; its sound is trimmed to that below.
   const measure = async (file: string) => {
@@ -600,10 +601,15 @@ async function cut(o: AssembleOptions, footage: string[], output: string, work: 
       lufs = await integratedLoudness(output);
     }
   }
+  const doubleVoiceWarning =
+    o.voiceover && (o.clip_volume ?? 1) > 0 && infos.some((info, i) => info.hasAudio && windows[i].volume > 0)
+      ? "Voiceover is layered on top of clips that already contain audio (clip_volume > 0). For talking Flow clips or flow_presenter outputs, set clip_volume: 0 (or trims[i].volume = 0) to avoid two voices talking over each other."
+      : undefined;
   return {
     duration: infos.reduce((sum, i) => sum + i.duration, 0) + hold, held_last_frame: Number(hold.toFixed(2)),
     ...(lufs !== undefined ? { loudness: Number(lufs.toFixed(1)) } : {}),
     ...(watermarkNote ? { watermark: watermarkNote } : {}),
+    ...(doubleVoiceWarning ? { warning: doubleVoiceWarning } : {}),
   };
 }
 

@@ -9,6 +9,7 @@ import { extractFirstFrame, extractFrameAt, extractLastFrame } from "./chain.js"
 import { burnCaptions, captionedName, captionSetup, previewCaptions, transcribe } from "./captions.js";
 import { presenter } from "./presenter.js";
 import { toRemotion } from "./remotion.js";
+import { contactSheet } from "./inspect.js";
 import { CLASSIC_ASPECTS, IMAGE_ASPECTS, characterLook, createCharacter, createProject, downloadAsset, downloadCollection, trashAsset, editCharacter, getFlowState, listAssets, forgetCharacter, listCharacters, rememberCharacter, runJob } from "./flow.js";
 import { HOME_DIR, openProject, projectRoot } from "./chrome.js";
 import { safeName } from "./files.js";
@@ -483,6 +484,16 @@ export const shapes = {
     voice: z.string().optional().describe("Flow voice name, e.g. 'Charon' (male, informative) or 'Aoede' (female, breezy)."),
   },
   techniques: { category: z.enum(["camera", "product", "transition", "image", "recipe", "angle", "light"]).optional() },
+  contact_sheet: {
+    video: z.string().min(1).describe("Absolute path of a local video clip (.mp4, .mov, .webm) to inspect."),
+    start_seconds: z.number().min(0).optional().describe("Where to start sampling, seconds. Default 0."),
+    seconds: z.number().min(0.2).max(30).optional().describe("How many seconds to sample. Default: fills the grid (3 s at 8 fps on 6x4)."),
+    fps: z.number().min(1).max(24).optional().describe("Frames per second to sample. Default 8."),
+    columns: z.number().int().min(1).max(10).optional().describe("Grid columns. Default 6."),
+    rows: z.number().int().min(1).max(10).optional().describe("Grid rows. Default 4."),
+    tile_width: z.number().int().min(120).max(640).optional().describe("Width of each thumbnail in pixels. Default 320."),
+    output: z.string().min(1).optional().describe("Optional output JPEG path. Default: <video>-sheet.jpg next to the clip."),
+  },
 };
 
 export const schemas = Object.fromEntries(Object.entries(shapes).map(([k, v]) => [k, z.object(v).strict()])) as {
@@ -538,6 +549,7 @@ export interface Core {
   presenter(a: Args<"presenter">): Promise<unknown>;
   remotion(a: Args<"remotion">): Promise<unknown>;
   caption_setup(): Promise<unknown>;
+  contact_sheet(a: Args<"contact_sheet">): Promise<unknown>;
 }
 
 // Flow's own voices: still offered when giving a character a voice, but narration no longer goes through Flow.
@@ -827,6 +839,7 @@ export class LocalCore implements Core {
   presenter = presenterHere;
   remotion = remotionHere;
   caption_setup = captionSetupHere;
+  contact_sheet = contactSheetHere;
 
   // Everything already downloaded, newest project first, so the panel can show past work after a restart.
   async outputs() {
@@ -1149,4 +1162,8 @@ export async function captionsHere({ project, ...a }: Args<"captions">) {
 
 export async function captionSetupHere() {
   return captionSetup();
+}
+
+export async function contactSheetHere(a: Args<"contact_sheet">) {
+  return contactSheet(a);
 }

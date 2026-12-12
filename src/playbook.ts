@@ -53,4 +53,13 @@ export const PLAYBOOK = {
     "reference_images (max 3) keep a product or person consistent without fixing the first frame.",
     "flow_extend lengthens a clip in place with Flow's own Extend: 3 to 10 s at a time, seamless, into the same clip, so call it again on the same title for a longer single shot (generate a 10 s first segment, then extend it 10 s at a time). Write each extension as what happens next: 'Continue the scene seamlessly for 10 seconds. <who does what, spoken lines in quotes at their moment>. Keep the same style, character design and lighting.' The tool adds the opening and the keep-the-same line if missing. One clear beat per extension, and say what the camera does.",
   ],
+  voice_strategy: [
+    "Google Flow films with speaking characters: prefer Flow's native in-video character voice (flow_character with a bound stock voice on Omni 1.2 Flash, clip_volume: 1, no external flow_narrate voiceover) plus flow_captions for subtitles.",
+    "Local TTS (flow_narrate with Kokoro or Gemini): use primarily for silent B-roll, product montages, or Remotion cartoon/motion-graphics projects (paired with flow_to_remotion).",
+    "Never layer external voiceover on top of clips that already contain spoken dialogue with clip_volume > 0; mute talking clips (clip_volume: 0 or trims[i].volume: 0) first.",
+  ],
+  image_tiering: [
+    "Nano Banana 3 (~150/day 1K or ~75/day 2K) is reserved for hero/product start frames, character portraits, and quality: 'hero' shots.",
+    "Nano Banana 2.1 (~400-1,000/day shared pool) is used automatically for drafts (quality: 'draft'), angle/lighting exploration, and agent batches unless quality: 'hero' is set, and as an automatic fallback when Nano Banana 3 hits its daily limit.",
+  ],
 };

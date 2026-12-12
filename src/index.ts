@@ -56,6 +56,7 @@ function refuseFlow(base: Core, reason: string): Core {
     presenter: base.presenter,
     remotion: base.remotion,
     caption_setup: base.caption_setup,
+    contact_sheet: base.contact_sheet,
   };
 }
 
@@ -443,6 +444,18 @@ server.registerTool(
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   (args) => reply(patient("flow_to_remotion", core.remotion(args))),
+);
+
+server.registerTool(
+  "flow_contact_sheet",
+  {
+    title: "Inspect a clip as a contact sheet",
+    description:
+      "Turn a local video clip (.mp4) into a JPEG contact sheet (default: 3 seconds at 8 fps on a 6x4 grid) so you can inspect every frame for product morphing, extra limbs, or stray text before showing the clip. Purely local FFmpeg, 0 credits.",
+    inputSchema: schemas.contact_sheet,
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  (args) => reply(core.contact_sheet(args)),
 );
 
 await server.connect(new StdioServerTransport());

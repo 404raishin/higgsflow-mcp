@@ -123,7 +123,8 @@ export async function toRemotion(o: RemotionOptions) {
   const src = (name: string) => `staticFile(${lit(`flow/${folder}/${name}`)})`;
   const subtitles = voice.length > 0 && (o.subtitles ?? true);
   const clipVolume = o.clip_volume ?? (voice.length ? 0.25 : 1);
-  const code = `import { ${voice.length || music ? "Audio, " : ""}Video } from "@remotion/media";
+  const code = `import type React from "react";
+import { ${voice.length || music ? "Audio, " : ""}Video } from "@remotion/media";
 import { AbsoluteFill, ${voice.length ? "Sequence, " : ""}Series, staticFile${subtitles ? ", useCurrentFrame, useVideoConfig" : ""} } from "remotion";
 
 // Started by flow-mcp's flow_to_remotion, yours to edit from here: running the tool again refreshes the media files and
