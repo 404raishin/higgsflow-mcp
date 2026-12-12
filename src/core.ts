@@ -9,7 +9,8 @@ import { extractFirstFrame, extractFrameAt, extractLastFrame } from "./chain.js"
 import { burnCaptions, captionedName, captionSetup, previewCaptions, transcribe } from "./captions.js";
 import { presenter } from "./presenter.js";
 import { toRemotion } from "./remotion.js";
-import { CLASSIC_ASPECTS, IMAGE_ASPECTS, characterLook, createCharacter, createProject, downloadAsset, downloadCollection, trashAsset, editCharacter, getFlowState, listAssets, forgetCharacter, listCharacters, rememberCharacter, runAgentBatch, runContinue, runEdit, runExtend, runGeneration } from "./flow.js";
+import { CLASSIC_ASPECTS, IMAGE_ASPECTS, characterLook, createCharacter, createProject, downloadAsset, downloadCollection, trashAsset, editCharacter, getFlowState, listAssets, forgetCharacter, listCharacters, rememberCharacter, runJob } from "./flow.js";
+import { HOME_DIR } from "./chrome.js";
 import { JobQueue, type Job } from "./queue.js";
 import { BIN, COMPUTER, moveToBin } from "./platform.js";
 import { TECHNIQUES, techniqueById } from "./techniques.js";
@@ -523,7 +524,7 @@ export class LocalCore implements Core {
     if (reference_from) {
       const still = this.queue.get(reference_from)?.files.find((f) => /\.(jpe?g|png|webp)$/i.test(f));
       if (!still) throw new Error(`reference_previous: the previous scene (${reference_from}) produced no image.`);
-      job.params.reference_images = [still, ...(job.params.reference_images ?? [])].slice(0, 3);
+      job.params.reference_images = [still, ...(job.params.reference_images ?? []).filter((f) => f !== still)].slice(0, 3);
     }
     // A clip given as the first frame means "carry on from where it ends", so a clip made in an earlier call can be
     // continued after the user has looked at it.
@@ -539,12 +540,13 @@ export class LocalCore implements Core {
       if (!clip) throw new Error(`chain_previous: the previous scene (${chain_from}) produced no video, so this scene was skipped.`);
       job.params.first_frame = await extractLastFrame(clip);
     }
-    if (job.params.continue_from) return runContinue(job);
-    if (job.params.agent_scenes) return runAgentBatch(job);
-    if (job.params.edit_asset) return runEdit(job);
-    if (job.params.extend_asset) return runExtend(job);
-    return runGeneration(job);
+    return runJob(job);
   });
+
+  // Called once this process owns Flow: from here on the job list is on disk.
+  keepJobs(): void {
+    this.queue.keepIn(join(HOME_DIR, "jobs.json"));
+  }
 
   async status({ detailed }: Args<"status">) {
     const flow = await getFlowState(detailed && !this.queue.busy);
@@ -616,7 +618,7 @@ export class LocalCore implements Core {
   }
 
   async wait({ job_ids, timeout_seconds }: Args<"wait">) {
-    const pick = () => (job_ids ? job_ids.map((id) => this.queue.get(id)).filter((j): j is Job => Boolean(j)) : this.queue.list());
+    const pick = () => (job_ids ? job_ids.map((id) => this.queue.get(id)).filter((j): j is Job => Boolean(j)) : this.queue.list().filter((j) => !j.restored || j.status === "queued" || j.status === "running"));
     const deadline = Date.now() + timeout_seconds * 1000;
     while (Date.now() < deadline && pick().some((j) => j.status === "queued" || j.status === "running")) {
       await new Promise((r) => setTimeout(r, 3000));
@@ -636,7 +638,7 @@ export class LocalCore implements Core {
   }
 
   async retry({ job_ids }: Args<"retry">) {
-    const ids = job_ids ?? this.queue.list().filter((j) => j.status === "failed" || j.failed_scenes?.length).map((j) => j.id);
+    const ids = job_ids ?? this.queue.list().filter((j) => !j.restored && (j.status === "failed" || j.failed_scenes?.length)).map((j) => j.id);
     const jobs: Job[] = [];
     for (const id of ids) {
       const job = this.queue.get(id);
@@ -663,7 +665,7 @@ export class LocalCore implements Core {
       const again = this.queue.retry(id);
       if (again) jobs.push(again);
     }
-    if (!jobs.length) throw new Error("Nothing to retry: no failed jobs, and no batch with failed images.");
+    if (!jobs.length) throw new Error("Nothing to retry: no failed jobs, and no batch with failed images. A job from before a restart is retried only by its own id (see flow_status).");
     return { jobs: jobs.map(jobView) };
   }
 

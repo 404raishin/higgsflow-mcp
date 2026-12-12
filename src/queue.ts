@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 
 export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 
@@ -39,6 +40,19 @@ export interface SceneParams {
   file_stem: string;
 }
 
+// Written down just before Start generation is pressed. From then on Flow may be charging, so this job is never simply run
+// again: its result is looked for in Flow instead (runJob in flow.ts). Cleared once the result is saved, or once Flow
+// says nothing was charged.
+export interface Sent {
+  // What the top of the grid held before: only tiles above those can be the result.
+  before: string[];
+  count: number;
+  // An image batch: the scenes asked for, the id-less tiles seen before, and, once matched, which image is which file.
+  agent?: { indexes: number[]; names: string[]; wanted?: { scene: number; id: string; stem: string }[] };
+  // An edit, extension or continuation. Its result cannot be told apart safely afterwards, so the user has to look.
+  look?: boolean;
+}
+
 export interface Job {
   id: string;
   status: JobStatus;
@@ -53,7 +67,17 @@ export interface Job {
   failed_scenes?: number[];
   createdAt: string;
   finishedAt?: string;
+  // The Flow project it runs in, so it goes back there and not to whatever is open by then.
+  project?: string;
+  sent?: Sent;
+  // Picked up again after the tab or the program went away: scenes already on disk are not made twice.
+  resumed?: boolean;
+  // Read back from disk, from before this program started.
+  restored?: boolean;
 }
+
+// Set by the queue that keeps its jobs on disk; a runner calls it when something must not be forgotten.
+export let saveJobs = (): void => {};
 
 export type JobRunner = (job: Job) => Promise<string[]>;
 
@@ -62,6 +86,9 @@ export type JobRunner = (job: Job) => Promise<string[]>;
 const PAUSE_MIN_MS = Number(process.env.FLOW_MCP_PAUSE_MIN_S ?? 25) * 1000;
 const PAUSE_MAX_MS = Number(process.env.FLOW_MCP_PAUSE_MAX_S ?? 70) * 1000;
 
+// How long after its last sign of life an earlier program's jobs still go on by themselves.
+const CARRY_ON_MS = 10 * 60_000;
+
 export class JobQueue {
   private jobs = new Map<string, Job>();
   private working = false;
@@ -69,6 +96,58 @@ export class JobQueue {
   pausedReason: string | null = null;
 
   constructor(private runner: JobRunner) {}
+
+  // Keeps the jobs in a file, and takes over the ones an earlier program left there. Only the process that owns Flow
+  // may do this. A queue that lived in memory alone looked empty after a restart while Flow went on charging for a
+  // shot, which was then paid for twice (2026-09-20).
+  keepIn(file: string): void {
+    const read = (): { saved: number; jobs: Job[] } => {
+      try {
+        return JSON.parse(readFileSync(file, "utf8"));
+      } catch {
+        return { saved: 0, jobs: [] };
+      }
+    };
+    const { saved, jobs } = existsSync(file) ? read() : { saved: 0, jobs: [] };
+    // Another app taking over within minutes carries on. Hours later nobody may be watching, so nothing starts by
+    // itself: the jobs wait as failed, and flow_retry goes on with them.
+    const fresh = Date.now() - saved < CARRY_ON_MS;
+    const age = (j: Job) => Date.now() - Date.parse(j.finishedAt ?? j.createdAt);
+    const mine = [...this.jobs.values()];
+    this.jobs.clear();
+    for (const job of jobs) {
+      const open = job.status === "queued" || job.status === "running";
+      if (!open && age(job) > (job.status === "failed" ? 7 : 1) * 86400_000) continue;
+      job.restored = true;
+      job.progress = undefined;
+      if (open) {
+        if (job.status === "running") job.resumed = true;
+        job.status = fresh ? "queued" : "failed";
+        if (!fresh) {
+          job.finishedAt = new Date().toISOString();
+          job.error = job.sent
+            ? "flow-mcp was closed while Flow was making this. flow_retry looks for the result in Flow first and does not pay again."
+            : "flow-mcp was closed before this was made, and nothing was sent to Flow. flow_retry makes it.";
+        }
+      }
+      this.jobs.set(job.id, job);
+      if (job.finishedAt) this.lastFinished = Math.max(this.lastFinished, Date.parse(job.finishedAt));
+    }
+    for (const job of mine) this.jobs.set(job.id, job);
+    saveJobs = () => {
+      const all = this.list();
+      // Written beside and swapped in, so a program killed halfway never leaves half a file.
+      // A virus scanner holding the file for a moment must not stop a job; the next change saves again.
+      try {
+        writeFileSync(`${file}.part`, JSON.stringify({ saved: Date.now(), jobs: all.slice(-200) }), { mode: 0o600 });
+        renameSync(`${file}.part`, file);
+      } catch (err) {
+        console.error(`[flow-mcp] could not save the job list: ${(err as Error).message}`);
+      }
+    };
+    saveJobs();
+    void this.work();
+  }
 
   add(params: SceneParams): Job {
     const job: Job = {
@@ -80,6 +159,7 @@ export class JobQueue {
       createdAt: new Date().toISOString(),
     };
     this.jobs.set(job.id, job);
+    saveJobs();
     void this.work();
     return job;
   }
@@ -103,6 +183,8 @@ export class JobQueue {
       job.status = "queued";
       job.error = undefined;
       job.finishedAt = undefined;
+      job.restored = undefined;
+      saveJobs();
       void this.work();
     }
     return job;
@@ -113,6 +195,7 @@ export class JobQueue {
     if (job && job.status === "queued") {
       job.status = "cancelled";
       job.finishedAt = new Date().toISOString();
+      saveJobs();
     }
     return job;
   }
@@ -120,6 +203,8 @@ export class JobQueue {
   private async work(): Promise<void> {
     if (this.working) return;
     this.working = true;
+    // Shows in the file that this program is alive, however long one clip takes.
+    const alive = setInterval(() => saveJobs(), 30_000);
     try {
       for (;;) {
         const job = this.list().find((j) => j.status === "queued");
@@ -136,6 +221,7 @@ export class JobQueue {
         if (job.status !== "queued") continue;
         job.status = "running";
         job.attempts++;
+        saveJobs();
         try {
           job.files = await this.runner(job);
           job.status = "done";
@@ -149,8 +235,10 @@ export class JobQueue {
         }
         job.finishedAt = new Date().toISOString();
         this.lastFinished = Date.now();
+        saveJobs();
       }
     } finally {
+      clearInterval(alive);
       this.working = false;
     }
   }

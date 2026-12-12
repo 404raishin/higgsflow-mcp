@@ -62,9 +62,9 @@ export type ServerRole = "owner" | "client" | "none";
 
 // Serves the Studio panel and a JSON API on localhost. Returns "client" when another flow-mcp process already
 // owns the port (that process owns the Flow tab and the queue), "none" when the port is taken by something else.
-export async function startServer(core: Core): Promise<ServerRole> {
+// `token` is passed on by a process that takes over, so a Studio page that is already open keeps working.
+export async function startServer(core: Core, token = randomBytes(24).toString("hex")): Promise<ServerRole> {
   mkdirSync(UPLOAD_DIR, { recursive: true });
-  const token = randomBytes(24).toString("hex");
   const allowedHosts = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
 
   const server = createServer(async (req, res) => {

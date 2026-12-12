@@ -2,9 +2,9 @@ import { createHash } from "node:crypto";
 import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
-import type { Locator, Page } from "playwright-core";
-import { HOME_DIR, getFlowPage, inEnglish } from "./chrome.js";
-import type { Job } from "./queue.js";
+import type { CDPSession, Locator, Page } from "playwright-core";
+import { HOME_DIR, getFlowPage, inEnglish, lastProject, projectRoot, rememberProject, signedOut } from "./chrome.js";
+import { saveJobs, type Job, type Sent } from "./queue.js";
 import { extractZip } from "./platform.js";
 
 export interface FlowState {
@@ -15,6 +15,7 @@ export interface FlowState {
   credits_remaining?: number;
   composer?: string;
   hint?: string;
+  note?: string;
 }
 
 const IMAGE_TIMEOUT_MS = 3 * 60_000;
@@ -28,11 +29,12 @@ export async function getFlowState(detailed = false): Promise<FlowState> {
   const page = await getFlowPage();
   const url = page.url();
   // Signed-out visitors are bounced to the marketing page or Google's sign-in.
-  const signedIn = !/\/about|accounts\.google\.com/.test(url);
+  const signedIn = !signedOut(url);
   const inProject = /\/project\//.test(url);
   const state: FlowState = { url, signedIn, inProject };
-  if (!signedIn) state.hint = "Not signed in. Run `npm run login` and sign in to Google in the Flow Chrome window.";
-  else if (!inProject) state.hint = "Signed in, but no project is open. Open or create a project in the Flow Chrome window.";
+  if (!signedIn) state.hint = "Not signed in. The Flow Chrome window has been brought up (or run `npm run login`): sign in to Google there.";
+  else if (!inProject && lastProject()) state.note = `No project is open in the Flow window; work goes on in the last one used (${lastProject()}).`;
+  else if (!inProject) state.hint = "Signed in, but no project is open. Make one with flow_new_project, or open one in the Flow Chrome window (it is on the taskbar).";
   else if (detailed) {
     const account = await readAccount(page).catch(() => undefined);
     state.plan = account?.plan;
@@ -40,6 +42,84 @@ export async function getFlowState(detailed = false): Promise<FlowState> {
     state.composer = await settingsTrigger(page).innerText().then((t) => t.replace(/\s+/g, " ").trim(), () => undefined);
   }
   return state;
+}
+
+// The Flow tab on a project: the one open in the window, the one a job belongs to (`want`), or the last one used.
+async function projectPage(want?: string): Promise<Page> {
+  const page = await getFlowPage();
+  if (signedOut(page.url())) throw new Error((await getFlowState()).hint);
+  const open = projectRoot(page.url());
+  const go = want ?? open ?? lastProject();
+  if (!go) throw new Error((await getFlowState()).hint);
+  if (go !== open) {
+    await page.goto(inEnglish(go), { waitUntil: "domcontentloaded" });
+    await pause(page, 3000);
+    if (projectRoot(page.url()) !== go) throw new Error(`Flow would not open the project ${go}. It may have been deleted: open or create another one (flow_new_project).`);
+  }
+  rememberProject(go);
+  return page;
+}
+
+// ---- When the Flow tab goes away in the middle of a job --------------------------------------------------------
+// The Flow window looks like any other Chrome window, so people use it: they close it, or type another address into the
+// tab. Every step after that failed on a timeout, with a clip perhaps already paid for.
+let working: { page: Page; root: string; grid: boolean } | undefined;
+
+async function jobPage(job: Job): Promise<Page> {
+  const page = await projectPage(job.project);
+  job.project = projectRoot(page.url());
+  const p = job.params;
+  // Edits, extensions and continuations open a clip themselves; everything else works in the grid from start to end.
+  working = { page, root: job.project!, grid: !p.edit_asset && !p.extend_asset && !p.continue_from };
+  return page;
+}
+
+// Also when someone opened a clip to look at it: same project, but the grid the job is watching is no longer there.
+const tabGone = (): boolean =>
+  !!working &&
+  (working.page.isClosed() ||
+    projectRoot(working.page.url()) !== working.root ||
+    (working.grid && /\/(edit|scene|character|tools?)(\/|$)/.test(new URL(working.page.url()).pathname)));
+
+// For the long waits: a page that is no longer Flow's shows no progress and no result, which looks like "not yet".
+function checkTab(): void {
+  if (tabGone()) throw new Error("The Flow tab was closed or taken to another address.");
+}
+
+// Writes down that Flow is about to be asked, before the button is pressed.
+function markSent(job: Job, sent: Sent): void {
+  job.sent = sent;
+  saveJobs();
+}
+
+const LOOK =
+  "Flow had already been asked for this when it was interrupted, so it may be finished and charged. Look at flow_assets: flow_download fetches it " +
+  "without paying again (an extension is in the original clip). This job does not run again by itself; call the tool again only if Flow has nothing.";
+
+// Runs a job, and carries on when the tab disappears: from the start when nothing had been sent to Flow yet, and by
+// looking for the result in Flow when it had.
+export async function runJob(job: Job): Promise<string[]> {
+  const p = job.params;
+  const run = p.continue_from ? runContinue : p.agent_scenes ? runAgentBatch : p.edit_asset ? runEdit : p.extend_asset ? runExtend : runGeneration;
+  for (let lost = 0; ; ) {
+    working = undefined;
+    if (job.sent?.look) throw new Error(LOOK);
+    try {
+      const files = await (job.sent && run === runGeneration ? collectSent(job) : run(job));
+      job.sent = undefined;
+      return files;
+    } catch (err) {
+      if (!tabGone()) throw err;
+      if (++lost > 3) throw new Error(`The Flow tab kept being closed or taken to another address, so this stopped. ${job.sent ? "flow_retry looks for the result in Flow and does not pay again." : "Nothing was sent to Flow; flow_retry starts it again."}`);
+      job.resumed = true;
+      const note = "the Flow tab was closed or moved during this job and opened again";
+      if (!job.note?.includes(note)) job.note = [job.note, note].filter(Boolean).join(" · ");
+      step(job, "the Flow tab was closed or moved, opening it again");
+      // Closing the last window ends Chrome, which needs a moment before it can be started again.
+      await new Promise((r) => setTimeout(r, 4000));
+      if (job.sent?.look) await jobPage(job).then(restoreAgent).catch(() => {});
+    }
+  }
 }
 
 // Menus close on Escape; the account panel does not and needs its own close button.
@@ -352,6 +432,7 @@ async function waitForNewMedia(page: Page, before: string[], count: number, time
   let seen = "";
   while (Date.now() < deadline) {
     await pause(page, 2000);
+    checkTab();
     const fresh = await freshMedia(page, before, kind);
     // New tiles are listed first, so anything beyond the requested count is not ours.
     if (fresh.length >= count) {
@@ -373,6 +454,7 @@ async function waitForNewMedia(page: Page, before: string[], count: number, time
     failures += errors;
     const reason = await errorReason(page);
     if (POLICY.test(reason)) {
+      if (job) job.sent = undefined;
       const hint = /prominent|public figure|celebrit/i.test(reason)
         ? " Flow thinks a face in this scene looks like a real, well-known person, usually one from an uploaded photo or a character made from one. Retrying will not change that: use a character drawn from a description (flow_character with `describe`) instead."
         : " Retrying the same prompt will not change that.";
@@ -385,6 +467,7 @@ async function waitForNewMedia(page: Page, before: string[], count: number, time
       if (retried) continue;
     }
     if (fresh.length) return fresh;
+    if (job) job.sent = undefined;
     throw new Error(`Flow failed this generation ${failures} time(s) ("${reason || "Sorry, this image/video failed to generate"}"). Nothing was charged. Try again later or reword the prompt.`);
   }
   throw new Error(`Timed out after ${Math.round(timeoutMs / 1000)}s waiting for Flow to finish.`);
@@ -725,7 +808,12 @@ function tileByIdOrTitle(page: Page, id: string, title?: string): TileResolver {
 }
 
 const DOWNLOAD_DIR = join(HOME_DIR, "downloads");
-let downloadsReady = false;
+
+// What Flow's own Chrome says it has downloaded, by download id: the file once it is complete. Only these files are ever
+// touched. Watching ~/Downloads for "something new" took whatever the user saved there from their own browser while a
+// job ran, and moved it into the project (replayed 2026-12-12 with a stand-in bank statement).
+const arrived = new Map<string, string | undefined>();
+const downloadSessions = new WeakMap<Page, CDPSession>();
 
 // Playwright keeps a download in a per-connection temp file it can delete from under us; pointing Chrome itself at a
 // directory we own makes the bytes ours the moment they land.
@@ -734,45 +822,30 @@ async function useOwnDownloadDir(page: Page): Promise<void> {
   // quietly goes back to ~/Downloads. Every file we "could not download" tonight was sitting there the whole time,
   // so this is re-asserted before every single download rather than cached behind a flag.
   mkdirSync(DOWNLOAD_DIR, { recursive: true });
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send("Browser.setDownloadBehavior", { behavior: "allowAndName", downloadPath: DOWNLOAD_DIR, eventsEnabled: true }).catch(() => {});
-  downloadsReady = true;
+  let cdp = downloadSessions.get(page);
+  if (!cdp) {
+    cdp = await page.context().newCDPSession(page);
+    downloadSessions.set(page, cdp);
+    cdp.on("Browser.downloadWillBegin", (e) => void arrived.set(e.guid, undefined));
+    // The path is where Chrome really put it, also when another client has reset the folder: its own Downloads then.
+    cdp.on("Browser.downloadProgress", (e) => {
+      if (e.state === "completed") arrived.set(e.guid, (e as { filePath?: string }).filePath ?? join(DOWNLOAD_DIR, e.guid));
+    });
+  }
+  await cdp.send("Browser.setDownloadBehavior", { behavior: "allowAndName", downloadPath: DOWNLOAD_DIR, eventsEnabled: true });
 }
 
-// Chrome's own Downloads folder, where files land whenever the override above has been reset out from under us.
-const SYSTEM_DOWNLOADS = join(homedir(), "Downloads");
+// The downloads known before a new one is asked for.
+const downloadsNow = (): Set<string> => new Set(arrived.keys());
 
-// Everything already sitting in either folder, so a new arrival can be told apart from what was there before.
-function downloadsNow(): Set<string> {
-  const seen = new Set<string>();
-  for (const dir of [DOWNLOAD_DIR, SYSTEM_DOWNLOADS]) if (existsSync(dir)) for (const f of readdirSync(dir)) seen.add(`${dir}/${f}`);
-  return seen;
-}
-
-// Waits for a file to finish arriving in our download directory and returns it.
+// Waits for the next file Flow's Chrome finishes downloading and returns it.
 async function waitForDownloadedFile(page: Page, before: Set<string>, timeoutMs: number): Promise<string> {
   const deadline = Date.now() + timeoutMs;
-  let stable: { path: string; size: number } | undefined;
   while (Date.now() < deadline) {
-    // Every quarter second: an image is there in well under a second, and a size that held still across two checks
-    // still proves Chrome has finished writing it.
     await pause(page, 250);
-    // Both places: ours, and Chrome's own folder for when the override has been reset behind our back.
-    const candidates: string[] = [];
-    for (const dir of [DOWNLOAD_DIR, SYSTEM_DOWNLOADS]) {
-      if (!existsSync(dir)) continue;
-      for (const f of readdirSync(dir)) {
-        if (before.has(`${dir}/${f}`) || f.endsWith(".crdownload") || f.startsWith(".")) continue;
-        candidates.push(join(dir, f));
-      }
-    }
-    for (const path of candidates) {
-      const size = statSync(path).size;
-      if (stable?.path === path && stable.size === size && size > 0) return path;
-      stable = { path, size };
-    }
+    for (const [id, file] of arrived) if (!before.has(id) && file && existsSync(file)) return file;
   }
-  throw new Error("Flow started the download but no file arrived in either the tool's folder or ~/Downloads.");
+  throw new Error("Flow was asked for the download but Chrome never reported a finished file.");
 }
 
 // Flow reveals a tile's controls on a genuine pointer move, so the mouse is driven to the tile itself.
@@ -1119,9 +1192,7 @@ function writeManifest(name: string, wanted: { id: string; stem: string }[]): vo
 // manifest says which image is which scene); any other collection keeps Flow's titles. Both land in `dir`: going by
 // the manifest's full paths put them back in the batch's first folder, whatever folder was asked for.
 export async function downloadCollection(name: string, dir: string): Promise<string[]> {
-  const state = await getFlowState();
-  if (!state.signedIn || !state.inProject) throw new Error(state.hint);
-  const page = await getFlowPage();
+  const page = await projectPage();
   await openCollection(page, name);
   await page.goto(inEnglish(page.url()), { waitUntil: "domcontentloaded" });
   await pause(page, 3000);
@@ -1285,9 +1356,7 @@ async function ensureProjectGrid(page: Page): Promise<void> {
 
 // Drives one generation in the Flow tab and returns the downloaded file paths.
 export async function runGeneration(job: Job): Promise<string[]> {
-  const state = await getFlowState();
-  if (!state.signedIn || !state.inProject) throw new Error(state.hint);
-  const page = await getFlowPage();
+  const page = await jobPage(job);
   const s = job.params;
 
   await ensureProjectGrid(page);
@@ -1333,12 +1402,20 @@ export async function runGeneration(job: Job): Promise<string[]> {
   if (!(await start.isEnabled())) throw new Error("Flow's Start generation button is disabled; the prompt or inputs were not accepted.");
   await scrollToTop(page);
   const before = await mediaIds(page);
+  const variants = s.variants ?? 1;
+  markSent(job, { before, count: variants });
   await start.click();
 
-  const variants = s.variants ?? 1;
   const fresh = await waitForNewMedia(page, before, variants, s.type === "image" ? IMAGE_TIMEOUT_MS : VIDEO_TIMEOUT_MS, job, s.type === "image" ? "image" : "video");
   job.progress = undefined;
+  return saveResults(page, job, fresh);
+}
 
+// The name a finished tile gets in Flow.
+const titleFor = (job: Job, label = job.params.file_stem) => `${basename(job.params.output_dir)}-${label}`;
+
+async function saveResults(page: Page, job: Job, fresh: string[]): Promise<string[]> {
+  const s = job.params;
   mkdirSync(s.output_dir, { recursive: true });
   const files: string[] = [];
   for (const [i, id] of fresh.entries()) {
@@ -1346,9 +1423,10 @@ export async function runGeneration(job: Job): Promise<string[]> {
     // Flow names clips itself and reuses those names, so two takes of one scene come back identically titled and
     // neither can be found by name afterwards. Renaming each finished tile to the scene's own file stem makes every
     // later lookup - download, continue, assemble - unambiguous. Best effort: a failed rename must not lose the clip.
-    const newTitle = `${basename(s.output_dir)}-${label}`;
-    const renamed = await renameTile(page, mediaTile(page, id), newTitle).catch(() => false);
-    if (renamed) job.note = [job.note, `renamed in Flow to ${newTitle}`].filter(Boolean).join(" · ");
+    const newTitle = titleFor(job, label);
+    // Found again after an interruption, it can carry its new name already.
+    const renamed = id === `title:${newTitle}` || (await renameTile(page, mediaTile(page, id), newTitle).catch(() => false));
+    if (renamed && !job.note?.includes(newTitle)) job.note = [job.note, `renamed in Flow to ${newTitle}`].filter(Boolean).join(" · ");
     await pause(page, 800);
     const stem = join(s.output_dir, label);
     // A video at rest has no media id, so it is tracked by its title - which the rename just changed. Looking for the
@@ -1359,6 +1437,93 @@ export async function runGeneration(job: Job): Promise<string[]> {
     await pause(page, 1500);
   }
   return files;
+}
+
+// The prompt Flow keeps with a tile: "Reuse prompt" puts it in the composer.
+async function promptOf(page: Page, id: string): Promise<string> {
+  const el = mediaTile(page, id);
+  await hoverTile(page, el);
+  await el.getByRole("button", { name: "Reuse prompt" }).click({ timeout: 6000 });
+  await pause(page, 900);
+  return composerBox(page).innerText();
+}
+
+const lettersOnly = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
+// A Flow page that was opened after a generation started neither shows it rendering nor adds it when it is finished: the
+// picture was there only after another load (2026-12-12, live). So whoever waits on a reopened page loads it again now
+// and then, and an unchanged grid means nothing until it has been loaded for a good while.
+const RELOAD_MS = 15_000;
+const quietMs = (kind: MediaKind) => (kind === "image" ? 2.5 : 8) * 60_000;
+
+async function reloadGrid(page: Page): Promise<void> {
+  await page.goto(inEnglish(projectRoot(page.url())!), { waitUntil: "domcontentloaded" });
+  await pause(page, 3000);
+  await ensureProjectGrid(page);
+}
+
+// Finds and saves the result of a generation that was already sent to Flow, without sending it again. Other scenes may
+// have been made since, so a tile counts only when it carries this scene's own name or exactly this scene's prompt.
+async function collectSent(job: Job): Promise<string[]> {
+  const page = await jobPage(job);
+  const s = job.params;
+  const { before, count } = job.sent!;
+  const kind: MediaKind = s.type === "image" ? "image" : "video";
+  step(job, "looking in Flow for the result of this scene");
+  await ensureProjectGrid(page);
+  await closeAgentPanel(page);
+  const mine = new RegExp(`^${escapeRe(titleFor(job))}(-v\\d+)?$`);
+  // Named by this tool after another scene of the same project.
+  const named = new RegExp(`^${escapeRe(basename(s.output_dir))}-[a-z]+-\\d+(-v\\d+)?$`);
+  const checked = new Map<string, boolean>();
+  const known = (a: FlowAsset) => before.includes(a.id ?? "") || before.includes(`title:${a.name}`);
+  let quietSince = Date.now();
+  for (;;) {
+    checkTab();
+    // Everything above the first tile that was there before; the grid lists the newest first.
+    const seen = await scanGrid(page, (assets) => assets.some(known));
+    const first = seen.findIndex(known);
+    const others: string[] = [];
+    for (const a of first < 0 ? seen : seen.slice(0, first)) {
+      const id = a.id ?? `title:${a.name}`;
+      if (a.kind !== kind || a.name.startsWith("fm-") || checked.get(id)) continue;
+      if (mine.test(a.name)) {
+        checked.set(id, true);
+        continue;
+      }
+      if (named.test(a.name)) continue;
+      others.push(a.name || id);
+      if (checked.has(id)) continue;
+      await scanGrid(page, (assets) => assets.some((x) => x.id === a.id && x.name === a.name));
+      if (!(await freshMedia(page, before, kind)).includes(id)) continue; // still rendering
+      const prompt = lettersOnly(await promptOf(page, id).catch(() => ""));
+      if (prompt) checked.set(id, prompt === lettersOnly(s.prompt));
+      const clear = page.getByRole("button", { name: "Clear prompt" });
+      if (await clear.isVisible().catch(() => false)) await clear.click().catch(() => {});
+    }
+    const found = [...checked].filter(([, yes]) => yes).map(([id]) => id);
+    await scrollToTop(page);
+    const rendering = await page.evaluate(() => [...document.querySelectorAll("flow-grid-tile-container")].some((t) => /\d+%/.test((t as HTMLElement).innerText)));
+    if (rendering) quietSince = Date.now();
+    if (found.length >= count || (found.length && !rendering && Date.now() - quietSince > 15_000)) return saveResults(page, job, found.slice(0, count));
+    if (Date.now() - quietSince > quietMs(kind)) {
+      // Not knowing is not the same as "never made": the job stays marked, so a retry looks again and pays nothing.
+      if (others.length)
+        throw new Error(
+          `This scene had been sent to Flow before the interruption. Flow shows new ${kind}(s) since then (${others.slice(0, 5).join(", ")}), but none could be matched to it for certain. ` +
+            "Look at them in flow_assets: flow_download fetches the right one without paying again. Only if none is this scene, ask for it again with flow_generate.",
+        );
+      // An image is free, so a retry may simply make it. A clip costs credits: it stays marked, and the user decides.
+      if (kind === "image") job.sent = undefined;
+      throw new Error(
+        "This scene had been sent to Flow before the interruption, but Flow still shows no result for it. It was not sent again. " +
+          (kind === "image" ? "flow_retry makes it." : "Check flow_assets later (flow_retry looks again too, without paying); only if it never appears, ask for it again with flow_generate."),
+      );
+    }
+    await pause(page, RELOAD_MS);
+    checkTab();
+    await reloadGrid(page);
+  }
 }
 
 export interface FlowAsset {
@@ -1421,9 +1586,7 @@ async function scanGrid(page: Page, stopAt?: (assets: FlowAsset[]) => boolean): 
 // Characters live in their own left-nav section. With none yet, Flow shows a template chooser instead, so only
 // entries that actually carry a character thumbnail count.
 export async function listCharacters(): Promise<string[]> {
-  const state = await getFlowState();
-  if (!state.signedIn || !state.inProject) throw new Error(state.hint);
-  const page = await getFlowPage();
+  const page = await projectPage();
   await dismissOverlays(page);
   await openProjectNav(page, "Characters");
   await pause(page, 2500);
@@ -1477,9 +1640,7 @@ async function savePortrait(page: Page, name: string): Promise<string> {
 // Without a change it only saves the character's current portrait: for a look changed by hand in Flow, or an edit whose
 // portrait never reached disk.
 export async function editCharacter(name: string, change?: string, job?: Job): Promise<{ name: string; portrait?: string; note?: string }> {
-  const state = await getFlowState();
-  if (!state.signedIn || !state.inProject) throw new Error(state.hint);
-  const page = await getFlowPage();
+  const page = await projectPage();
   await leaveCharacterEditor(page);
   await dismissOverlays(page);
   await openProjectNav(page, "Characters");
@@ -1538,9 +1699,7 @@ export async function editCharacter(name: string, change?: string, job?: Job): P
 }
 
 export async function listAssets(): Promise<FlowAsset[]> {
-  const state = await getFlowState();
-  if (!state.signedIn || !state.inProject) throw new Error(state.hint);
-  const page = await getFlowPage();
+  const page = await projectPage();
   // From a scene, clip or character view the grid is not on screen, and the scan found nothing at all (2026-10-12:
   // a scene open in Flow listed as "no scenes"). Go back to the project's All media first.
   await ensureProjectGrid(page);
@@ -1551,9 +1710,7 @@ export async function listAssets(): Promise<FlowAsset[]> {
 
 // Downloads media that already exists in the project, matched by (the start of) its title.
 export async function downloadAsset(name: string, targetStem: string, quality: DownloadQuality): Promise<string[]> {
-  const state = await getFlowState();
-  if (!state.signedIn || !state.inProject) throw new Error(state.hint);
-  const page = await getFlowPage();
+  const page = await projectPage();
   await ensureProjectGrid(page);
   const matches = (a: FlowAsset) => a.id === name || a.name.toLowerCase().startsWith(name.toLowerCase());
   const found = (await scanGrid(page, (assets) => assets.some(matches))).find(matches);
@@ -1599,9 +1756,7 @@ async function countTitled(page: Page, name: string): Promise<number> {
 }
 
 export async function trashAsset(name: string): Promise<{ trashed: string }> {
-  const state = await getFlowState();
-  if (!state.signedIn || !state.inProject) throw new Error(state.hint);
-  const page = await getFlowPage();
+  const page = await projectPage();
   await ensureProjectGrid(page);
   const same = (await scanGrid(page)).filter((a) => a.name === name);
   if (!same.length) throw new Error(`Nothing in the open project is called "${name}".`);
@@ -1678,9 +1833,7 @@ export function rememberCharacter(name: string, look: string): void {
 }
 
 export async function createCharacter(c: CharacterParams, job?: Job): Promise<{ name: string; url: string; portrait?: string }> {
-  const state = await getFlowState();
-  if (!state.signedIn || !state.inProject) throw new Error(state.hint);
-  const page = await getFlowPage();
+  const page = await projectPage();
   // A description generates the portrait first (free image), then the character is built from that picture.
   let portrait: string | undefined;
   if (!c.image) {
@@ -1779,9 +1932,7 @@ const EDIT_TIMEOUT_MS = 10 * 60_000;
 // Video-to-video edit in Flow's edit view ("make it sunset", "remove the cup"). Flow shows no quote here, so the
 // cost is measured from the balance instead (a 4 s Omni clip cost 20 credits). The result is a new tile.
 export async function runEdit(job: Job): Promise<string[]> {
-  const state = await getFlowState();
-  if (!state.signedIn || !state.inProject) throw new Error(state.hint);
-  const page = await getFlowPage();
+  const page = await jobPage(job);
   const s = job.params;
   const title = s.edit_asset!;
 
@@ -1809,6 +1960,7 @@ export async function runEdit(job: Job): Promise<string[]> {
   await pause(page, 600);
   const start = page.getByRole("button", { name: "Start generation" });
   if (!(await start.isEnabled())) throw new Error("Flow did not accept the edit prompt (Start generation stayed disabled).");
+  markSent(job, { before, count: 1, look: true });
   await start.click();
 
   // Progress shows as "NN% <prompt>" inside the edit view and disappears when the edit is ready.
@@ -1816,13 +1968,17 @@ export async function runEdit(job: Job): Promise<string[]> {
   let seenProgress = false;
   for (;;) {
     await pause(page, 3000);
+    checkTab();
     const text = await page.locator("main").first().innerText();
     const pct = text.match(/(\d+)%/)?.[0];
     job.progress = pct;
     if (pct) seenProgress = true;
     else if (seenProgress) break;
     const failure = text.split("\n").find((l) => FAILURE_TEXT.test(l) && !l.includes(prompt));
-    if (!pct && failure && Date.now() > deadline - EDIT_TIMEOUT_MS + 15_000) throw new Error(`Flow reported a failed edit: ${failure.slice(0, 300)}`);
+    if (!pct && failure && Date.now() > deadline - EDIT_TIMEOUT_MS + 15_000) {
+      job.sent = undefined;
+      throw new Error(`Flow reported a failed edit: ${failure.slice(0, 300)}`);
+    }
     if (Date.now() > deadline) throw new Error("Timed out waiting for Flow to finish the edit.");
   }
   job.progress = undefined;
@@ -1844,9 +2000,7 @@ export async function runEdit(job: Job): Promise<string[]> {
 // grid tile (no new tile), so the finished file is that tile downloaded again: 3 s + 3 s came back as one 6.0 s clip
 // with a seamless join. Escape with no menu open leaves the editor, so popovers are closed by clicking their trigger.
 export async function runExtend(job: Job): Promise<string[]> {
-  const state = await getFlowState();
-  if (!state.signedIn || !state.inProject) throw new Error(state.hint);
-  const page = await getFlowPage();
+  const page = await jobPage(job);
   const s = job.params;
   const title = s.extend_asset!;
   const seconds = s.duration ?? 8;
@@ -1923,6 +2077,7 @@ export async function runExtend(job: Job): Promise<string[]> {
     await leave();
     throw new Error("Flow did not accept the extension prompt (Start generation stayed disabled). Nothing was generated.");
   }
+  markSent(job, { before: [], count: 1, look: true });
   await start.click();
 
   // While it renders the timeline clip carries the class `is-extend-generating` and the view shows "NN%".
@@ -1931,6 +2086,7 @@ export async function runExtend(job: Job): Promise<string[]> {
   let seen = false;
   for (;;) {
     await pause(page, 3000);
+    checkTab();
     const busy = (await generating.count()) > 0;
     const text = await page.locator("main").first().innerText();
     const pct = text.match(/(\d+)%/)?.[0];
@@ -1939,6 +2095,7 @@ export async function runExtend(job: Job): Promise<string[]> {
     else if (seen) break;
     else if (Date.now() > deadline - EDIT_TIMEOUT_MS + 20_000) {
       const failure = text.split("\n").find((l) => FAILURE_TEXT.test(l));
+      if (failure) job.sent = undefined;
       throw new Error(`Flow did not start the extension${failure ? `: ${failure.slice(0, 300)}` : "."} Check the clip in Flow before trying again.`);
     }
     if (Date.now() > deadline) throw new Error("Timed out waiting for Flow to finish the extension. Check the clip in Flow before trying again: it may still finish and be charged.");
@@ -1949,6 +2106,7 @@ export async function runExtend(job: Job): Promise<string[]> {
   if (before && after && !(secs(after) > secs(before))) {
     const failure = (await page.locator("main").first().innerText()).split("\n").find((l) => FAILURE_TEXT.test(l));
     await page.getByRole("button", { name: "Back button to go to previous page" }).click().catch(() => {});
+    if (failure) job.sent = undefined;
     throw new Error(`Flow finished but the clip did not get longer (still ${secs(before)} s)${failure ? `: ${failure.slice(0, 300)}` : ""}.`);
   }
 
@@ -2161,7 +2319,36 @@ async function agentRound(
   const start = page.getByRole("button", { name: "Start generation" });
   if (!(await start.isEnabled())) throw new Error("Flow's agent did not accept the script (Start generation stayed disabled).");
   const textBefore = new Set((await page.locator("body").innerText().catch(() => "")).split("\n").map((l) => l.trim()));
+  markSent(job, { before: [...before], count: indexes.length, agent: { indexes, names: [...beforeNames] } });
   await start.click();
+  return agentCollect(page, job, scenes, files, done, textBefore);
+}
+
+// The second half of a round: waits for what the agent was asked (job.sent), matches it to the scenes and downloads it.
+// Also where a batch goes on after the tab or the program went away: Flow keeps drawing without them.
+async function agentCollect(page: Page, job: Job, scenes: string[], files: string[], done: Set<number>, textBefore?: Set<string>): Promise<RoundOutcome> {
+  const s = job.params;
+  const base = Number(s.file_stem.match(/\d+/)?.[0] ?? 1);
+  const numberOf = (i: number) => s.agent_numbers?.[i] ?? base + i;
+  const { indexes, names } = job.sent!.agent!;
+  const before = new Set(job.sent!.before);
+  const beforeNames = new Set(names);
+  // Already matched when it was interrupted: some may be in the collection by now and no longer in the grid.
+  if (job.sent!.agent!.wanted) return deliver(page, job, job.sent!.agent!.wanted, files, done, numberOf, { timedOut: false, failedTiles: 0 });
+  if (!textBefore) {
+    let seen = 0;
+    for (let since = Date.now(); Date.now() - since < quietMs("image"); ) {
+      checkTab();
+      const now = (await scanGrid(page)).filter((t) => t.id && !before.has(t.id) && t.kind === "image").length;
+      step(job, `looking in Flow for the images asked for before the interruption (${now} of ${indexes.length} there)`);
+      if (now >= indexes.length) break;
+      if (now !== seen) since = Date.now();
+      seen = now;
+      await pause(page, RELOAD_MS);
+      checkTab();
+      await reloadGrid(page);
+    }
+  }
 
   // The agent shows a Stop button while it works and "NN%" on every tile it is rendering.
   const deadline = Date.now() + (3 * 60_000 + indexes.length * 30_000);
@@ -2170,6 +2357,7 @@ async function agentRound(
   let timedOut = false;
   for (;;) {
     await pause(page, 3000);
+    checkTab();
     const main = await page.locator("main").first().innerText();
     const pending = main.match(/\d+%/g) ?? [];
     const working = pending.length > 0 || (await stop.isVisible().catch(() => false));
@@ -2196,10 +2384,11 @@ async function agentRound(
     const reply = (await page.locator("body").innerText().catch(() => ""))
       .split("\n")
       .map((l) => l.trim())
-      .filter((l) => l.length > 25 && !textBefore.has(l) && !/^\d+%/.test(l) && !l.startsWith("Generate exactly") && !l.includes("Scene 1"))
+      .filter((l) => l.length > 25 && !textBefore?.has(l) && !/^\d+%/.test(l) && !l.startsWith("Generate exactly") && !l.includes("Scene 1"))
       .join(" ")
       .slice(0, 600);
     await closeAgentSession(page);
+    job.sent = undefined;
     return { produced: 0, timedOut, failedTiles, reply: reply || undefined };
   }
 
@@ -2209,12 +2398,7 @@ async function agentRound(
   for (const [k, tile] of fresh.entries()) {
     step(job, `matching image ${k + 1} of ${fresh.length} to its scene`);
     await scanGrid(page, (seen) => seen.some((x) => x.id === tile.id));
-    const el = mediaTile(page, tile.id!);
-    await el.scrollIntoViewIfNeeded();
-    await el.hover();
-    await el.getByRole("button", { name: "Reuse prompt" }).click();
-    await pause(page, 900);
-    prompts.push(await composerBox(page).innerText());
+    prompts.push(await promptOf(page, tile.id!));
   }
   await closeAgentSession(page);
 
@@ -2231,6 +2415,21 @@ async function agentRound(
     for (const [v, tileIndex] of tileIndexes.entries())
       wanted.push({ scene: sceneIndex, id: fresh[tileIndex].id!, stem: join(s.output_dir, `scene-${String(numberOf(sceneIndex)).padStart(2, "0")}${v ? `-v${v + 1}` : ""}`) });
   }
+  job.sent!.agent!.wanted = wanted;
+  saveJobs();
+  return deliver(page, job, wanted, files, done, numberOf, { timedOut, failedTiles });
+}
+
+async function deliver(
+  page: Page,
+  job: Job,
+  wanted: { scene: number; id: string; stem: string }[],
+  files: string[],
+  done: Set<number>,
+  numberOf: (i: number) => number,
+  seen: { timedOut: boolean; failedTiles: number },
+): Promise<RoundOutcome> {
+  const s = job.params;
   let produced = 0;
   if ((s.download_quality ?? "original") === "original" && wanted.length) {
     // The user's way (2026-11-07): gather the whole batch into one collection and fetch it as ONE ZIP, instead of a
@@ -2251,7 +2450,9 @@ async function agentRound(
     done.add(scene);
     produced++;
   }
-  return { produced, timedOut, failedTiles };
+  job.sent = undefined;
+  saveJobs();
+  return { produced, ...seen };
 }
 
 // Hands a whole multi-scene script to Flow's own agent, which generates every image in parallel (seconds instead
@@ -2261,9 +2462,7 @@ async function agentRound(
 // demonstrated: save the clip's last frame, Animate that image (which switches Flow into agent mode by itself), then
 // add the avatar or character as a second chip. Verified step by step against the live UI on 2026-09-20.
 export async function runContinue(job: Job): Promise<string[]> {
-  const state = await getFlowState();
-  if (!state.signedIn || !state.inProject) throw new Error(state.hint);
-  const page = await getFlowPage();
+  const page = await jobPage(job);
   const s = job.params;
   const balance = await readCredits(page).catch(() => undefined);
 
@@ -2331,11 +2530,13 @@ export async function runContinue(job: Job): Promise<string[]> {
     );
     const before = await mediaIds(page);
     job.progress = "generating";
+    markSent(job, { before, count: 1, look: true });
     await page.getByRole("button", { name: "Start generation" }).click();
 
     // The agent sometimes still stops to ask which tool to use. Nobody is watching an unattended run, so answer it.
     for (let i = 0; i < 12; i++) {
       await pause(page, 5000);
+      checkTab();
       const asking = await page.evaluate(() => /Would you like to|which you prefer|I2V|R2V/i.test(document.body.innerText));
       const working = await page.evaluate(() => /\d{1,3}%/.test(document.body.innerText));
       if (working) break;
@@ -2360,22 +2561,26 @@ export async function runContinue(job: Job): Promise<string[]> {
     if (balance !== undefined && after !== undefined) job.credits = balance - after;
     return saved;
   } finally {
-    // Leave the composer the way the rest of the driver expects to find it. Order matters: the session panel has to go
-    // first and the grid has to be back, otherwise the toggles below are clicking at something that is not there.
-    await closeAgentSession(page).catch(() => {});
-    await pause(page, 1500);
-    await ensureProjectGrid(page).catch(() => {});
-    await setAgentSettings(page, "Always").catch(() => {});
-    await setAgentMode(page, false).catch(() => {});
-    const clear = page.getByRole("button", { name: "Clear prompt" });
-    if (await clear.isVisible().catch(() => false)) await clear.click().catch(() => {});
+    // On a tab that is gone, or showing something else by now, there is nothing to put back; runJob does it on the new one.
+    if (!tabGone()) await restoreAgent(page);
   }
 }
 
+// Leaves the composer the way the rest of the driver expects to find it. Order matters: the session panel has to go
+// first and the grid has to be back, otherwise the toggles below are clicking at something that is not there.
+async function restoreAgent(page: Page): Promise<void> {
+  await closeAgentSession(page).catch(() => {});
+  await pause(page, 1500);
+  await ensureProjectGrid(page).catch(() => {});
+  await setAgentMode(page, true).catch(() => {});
+  await setAgentSettings(page, "Always").catch(() => {});
+  await setAgentMode(page, false).catch(() => {});
+  const clear = page.getByRole("button", { name: "Clear prompt" });
+  if (await clear.isVisible().catch(() => false)) await clear.click().catch(() => {});
+}
+
 export async function runAgentBatch(job: Job): Promise<string[]> {
-  const state = await getFlowState();
-  if (!state.signedIn || !state.inProject) throw new Error(state.hint);
-  const page = await getFlowPage();
+  const page = await jobPage(job);
   const s = job.params;
   const scenes = s.agent_scenes!;
 
@@ -2391,7 +2596,23 @@ export async function runAgentBatch(job: Job): Promise<string[]> {
   let agentRetries = 0;
   let agentProblem = "";
   let collectionProblem = "";
+  // Scene numbers are handed out once, so a scene already on disk under its number is this batch's own.
+  if (job.resumed && existsSync(s.output_dir)) {
+    const saved = readdirSync(s.output_dir);
+    for (const i of scenes.keys()) {
+      const have = saved.filter((f) => new RegExp(`^scene-${String(numberOf(i)).padStart(2, "0")}(-v\\d+)?\\.`).test(f));
+      if (have.length && !job.sent?.agent?.indexes.includes(i)) {
+        files.push(...have.map((f) => join(s.output_dir, f)));
+        done.add(i);
+      }
+    }
+  }
   try {
+    if (job.sent?.agent) {
+      step(job, "looking in Flow for the images asked for before the interruption");
+      await ensureProjectGrid(page);
+      await agentCollect(page, job, scenes, files, done);
+    }
     // References are uploaded once with readable names (the agent sees them), before Agent mode hides the upload menu.
     if (s.agent_refs?.length && !s.agent_ref_assets?.length) {
       await setAgentMode(page, false);
@@ -2428,6 +2649,7 @@ export async function runAgentBatch(job: Job): Promise<string[]> {
       }
     }
   } catch (err) {
+    if (tabGone()) throw err; // runJob opens the tab again and goes on
     // A download that stopped is NOT a reason to make the images again or to fetch them another way: they exist in
     // Flow. Stop, and say where they are.
     if (err instanceof CollectionError) collectionProblem = err.message;
@@ -2436,12 +2658,10 @@ export async function runAgentBatch(job: Job): Promise<string[]> {
     // ends with every image.
     else agentProblem = (err as Error).message;
   } finally {
-    step(job, "putting the agent settings back");
-    await ensureProjectGrid(page).catch(() => {});
-    await closeAgentSession(page).catch(() => {});
-    await setAgentMode(page, true).catch(() => {});
-    await setAgentSettings(page, "Always").catch(() => {});
-    await setAgentMode(page, false).catch(() => {});
+    if (!tabGone()) {
+      step(job, "putting the agent settings back");
+      await restoreAgent(page);
+    }
   }
 
   // Agent mode failing outright is NOT a reason to make the whole batch one image at a time (the user, 2026-11-07:
@@ -2490,6 +2710,7 @@ export async function runAgentBatch(job: Job): Promise<string[]> {
     }
     const single: Job = {
       ...job,
+      sent: undefined,
       files: [],
       params: {
         prompt: scenes[i],

@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { chromium, type Browser, type Page } from "playwright-core";
+import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 
 export const FLOW_URL = "https://flow.google.com/";
 // Flow's buttons are found by their English names ("Start generation", "Download"...), so Flow has to show in English
@@ -31,6 +31,76 @@ const CHROME_PATHS = [
 ].filter((p): p is string => Boolean(p));
 
 let browser: Browser | null = null;
+// Set when this process started Chrome, until its window has been put away.
+let justLaunched = false;
+
+// The project last worked in. Chrome opens on it again after its window or the Flow tab was closed, and a job can go
+// back to it.
+const PROJECT_FILE = join(HOME_DIR, "last-project");
+export const projectRoot = (url: string): string | undefined => /^https:\/\/flow\.google\.com\/project\/[0-9a-f-]{36}/.exec(url)?.[0];
+export function lastProject(): string | undefined {
+  return existsSync(PROJECT_FILE) ? projectRoot(readFileSync(PROJECT_FILE, "utf8").trim()) : undefined;
+}
+export function rememberProject(url: string): void {
+  const root = projectRoot(url);
+  if (!root || root === lastProject()) return;
+  mkdirSync(HOME_DIR, { recursive: true });
+  writeFileSync(PROJECT_FILE, root);
+}
+
+// ---- The window stays out of the way ----
+// Flow works the same in a minimised window: Playwright tells the page it has the focus, and a whole image batch (hover
+// menus, dragging into a collection, the download) ran in one on 2026-12-12. So the window goes down to the taskbar once
+// Chrome is up and signed in, and comes up by itself only when the user has to sign in. Chrome ignores
+// --start-minimized here, so it shows for a moment first. Nothing else moves it: a user who opens it keeps it open.
+// FLOW_MCP_WINDOW=show leaves it alone altogether.
+const SIGNING_IN = join(HOME_DIR, "signing-in");
+export const signedOut = (url: string): boolean => /\/about|accounts\.google\.com/.test(url);
+
+async function setWindow(page: Page, windowState: "minimized" | "normal"): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const { windowId } = await cdp.send("Browser.getWindowForTarget");
+    await cdp.send("Browser.setWindowBounds", { windowId, bounds: { windowState } });
+  } finally {
+    await cdp.detach().catch(() => {});
+  }
+}
+
+export async function showForSignIn(page: Page): Promise<void> {
+  mkdirSync(HOME_DIR, { recursive: true });
+  writeFileSync(SIGNING_IN, "");
+  await setWindow(page, "normal").catch(() => {});
+  await page.bringToFront().catch(() => {});
+}
+
+// A minimised Chrome draws a resting page once a second, and every mouse action waits for a drawn frame: a click took
+// 2 s instead of 0.04 (2026-12-12). While a page is being cast, even at 16 pixels, Chrome keeps drawing it at full speed.
+const awake = new WeakSet<Page>();
+async function keepDrawing(page: Page): Promise<void> {
+  if (awake.has(page)) return;
+  awake.add(page);
+  try {
+    const cdp = await page.context().newCDPSession(page);
+    cdp.on("Page.screencastFrame", (e) => void cdp.send("Page.screencastFrameAck", { sessionId: e.sessionId }).catch(() => {}));
+    await cdp.send("Page.startScreencast", { format: "jpeg", quality: 1, maxWidth: 16, maxHeight: 16, everyNthFrame: 1000 });
+  } catch {
+    awake.delete(page); // only slower without it
+  }
+}
+
+async function tidyWindow(page: Page): Promise<void> {
+  if (process.env.FLOW_MCP_WINDOW === "show") return;
+  if (signedOut(page.url())) {
+    // Once per sign-in: a window that jumps up on every status check would be worse than none.
+    if (!existsSync(SIGNING_IN)) await showForSignIn(page);
+    justLaunched = false;
+  } else if (justLaunched || existsSync(SIGNING_IN)) {
+    justLaunched = false;
+    rmSync(SIGNING_IN, { force: true });
+    await setWindow(page, "minimized").catch(() => {});
+  }
+}
 
 async function cdpUp(): Promise<boolean> {
   try {
@@ -59,11 +129,12 @@ async function launchChrome(): Promise<void> {
       `--remote-debugging-port=${CDP_PORT}`,
       "--no-first-run",
       "--no-default-browser-check",
-      inEnglish(FLOW_URL),
+      inEnglish(lastProject() ?? FLOW_URL),
     ],
     { detached: true, stdio: "ignore" },
   );
   child.unref();
+  justLaunched = true;
   for (let i = 0; i < 40; i++) {
     if (await cdpUp()) return;
     await new Promise((r) => setTimeout(r, 500));
@@ -88,21 +159,57 @@ export async function getBrowser(): Promise<Browser> {
   return browser;
 }
 
-export async function getFlowPage(): Promise<Page> {
+// One caller at a time: a status check and a job that both find the tab gone would otherwise open two.
+let opening: Promise<Page> | undefined;
+export function getFlowPage(): Promise<Page> {
+  opening ??= findFlowPage().finally(() => (opening = undefined));
+  return opening;
+}
+
+// The tab used last time, so another Flow tab opened in the same window does not take its place.
+let ours: Page | undefined;
+
+// Behind whatever is open: an ordinary new tab brings a minimised window back up and takes over the tab being looked at.
+async function openTab(b: Browser, context: BrowserContext): Promise<Page> {
+  const cdp = await b.newBrowserCDPSession();
+  try {
+    const [page] = await Promise.all([
+      context.waitForEvent("page", { timeout: 15_000 }),
+      cdp.send("Target.createTarget", { url: "about:blank", background: true }),
+    ]);
+    return page;
+  } finally {
+    await cdp.detach().catch(() => {});
+  }
+}
+
+async function findFlowPage(): Promise<Page> {
   const b = await getBrowser();
   const context = b.contexts()[0];
   if (!context) throw new Error("Chrome has no browser context; restart the Flow Chrome window.");
   // FLOW_MCP_TAB (part of an address) makes a test copy drive its own tab and never the shared Flow window.
   const only = process.env.FLOW_MCP_TAB;
-  const existing = context.pages().find((p) => FLOW_HOSTS.test(p.url()) && (!only || p.url().includes(only)));
-  if (only && !existing) throw new Error(`No Flow tab whose address contains "${only}" (FLOW_MCP_TAB).`);
-  if (existing) {
-    await ensureEnglish(existing);
-    return existing;
+  const usable = (p: Page) => !p.isClosed() && FLOW_HOSTS.test(p.url()) && (!only || p.url().includes(only));
+  const existing = ours && usable(ours) ? ours : context.pages().find(usable);
+  if (only && !existing && !lastProject()?.includes(only)) throw new Error(`No Flow tab whose address contains "${only}" (FLOW_MCP_TAB).`);
+  // Someone in the middle of signing in: leave their page alone instead of opening another tab beside it.
+  const signingIn = existing ? undefined : context.pages().find((p) => /^https:\/\/accounts\.google\.com\//.test(p.url()));
+  if (signingIn) {
+    await tidyWindow(signingIn);
+    return signingIn;
   }
-  const page = await context.newPage();
-  await page.goto(inEnglish(FLOW_URL), { waitUntil: "domcontentloaded" });
+  const page = existing ?? (await openTab(b, context));
+  if (!existing) await page.goto(inEnglish(lastProject() ?? FLOW_URL), { waitUntil: "domcontentloaded" });
+  // A page that has just loaded may still be on its way to Flow's signed-out page.
+  if (!existing || justLaunched) {
+    await page.waitForLoadState("domcontentloaded").catch(() => {});
+    await page.waitForTimeout(2500);
+  }
   await ensureEnglish(page);
+  ours = page;
+  await keepDrawing(page);
+  rememberProject(page.url());
+  await tidyWindow(page);
   return page;
 }
 
