@@ -276,7 +276,7 @@ server.registerTool(
   {
     title: "Film technique presets",
     description:
-      "List ready-made prompt phrases for camera moves, product shots, first→last-frame transitions and image commands. Pass an id as a scene's `technique` in flow_generate.",
+      "List ready-made prompt phrases for camera moves, product shots, first→last-frame transitions, image commands, and presets distilled from Higgsfield: 18 product-video recipes (category recipe; start from a clean product frame, see img-product-start-frame), 16 camera angles and 16 lighting looks. Pass an id as a scene's `technique` in flow_generate.",
     inputSchema: shapes.techniques,
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   },

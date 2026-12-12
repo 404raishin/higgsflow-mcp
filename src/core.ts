@@ -422,7 +422,7 @@ export const shapes = {
     personality: z.string().max(500).optional().describe("How the character acts; Flow uses it when crafting scenes."),
     voice: z.string().optional().describe("Flow voice name, e.g. 'Charon' (male, informative) or 'Aoede' (female, breezy)."),
   },
-  techniques: { category: z.enum(["camera", "product", "transition", "image"]).optional() },
+  techniques: { category: z.enum(["camera", "product", "transition", "image", "recipe", "angle", "light"]).optional() },
 };
 
 type Args<K extends keyof typeof shapes> = z.infer<z.ZodObject<(typeof shapes)[K]>>;
