@@ -1165,8 +1165,8 @@ function unpackCollection(zip: string, dir: string, wanted?: { id: string; stem:
     const entries = extractZip(zip, work);
     const files: string[] = [];
     const saved = new Map<string, string>();
+    if (dir) mkdirSync(dir, { recursive: true });
     if (!wanted) {
-      mkdirSync(dir, { recursive: true });
       for (const p of entries) {
         files.push(keepTake(p, join(dir, safeName(basename(p, extname(p))) + extensionOf(p))));
       }
@@ -1522,10 +1522,8 @@ async function runGeneration(job: Job): Promise<string[]> {
   } catch (err) {
     const msg = cleanError(err);
     if (s.type === "image" && shouldFallBack(s.model, msg)) {
-      markNb3Exhausted();
       job.sent = undefined;
-      s.model = NB21_LABEL;
-      job.note = [job.note, `Fell back from Nano Banana 3 to ${NB21_LABEL} (daily limit reached).`].filter(Boolean).join(" · ");
+      stepDown(job);
       return runGeneration(job);
     }
     throw err;
@@ -2141,6 +2139,29 @@ export async function createCharacter(c: CharacterParams, job?: Job): Promise<{ 
 
 const EDIT_TIMEOUT_MS = 10 * 60_000;
 
+// Flow names no price before an edit or a continuation, so the cap is held against what they have cost: an edit of a
+// 4 s clip took 20 credits, and the longest usual continuation is 10 s at 720p, 3 credits a second.
+const EDIT_CREDITS_PER_SECOND = 5;
+const CONTINUE_CREDITS = 30;
+
+function checkEstimate(job: Job, what: string, estimate: number, balance?: number): void {
+  const { max_credits } = job.params;
+  const short = balance !== undefined && balance < estimate;
+  if (estimate <= max_credits && !short) return;
+  job.quoted_credits = estimate;
+  job.credits = 0;
+  throw new Error(
+    `${what} is likely to cost about ${estimate} credits (an estimate: Flow names no price beforehand), ` +
+      (short ? `and only ${balance} are left. Nothing was generated.` : `above max_credits=${max_credits}. Nothing was generated. Raise max_credits if that is fine.`),
+  );
+}
+
+// The length the edit view shows ("Total duration: 00:04:00", minutes:seconds:frames), in seconds.
+async function shownSeconds(page: Page): Promise<number | undefined> {
+  const t = /Total duration:?\s*(\d+):(\d+):(\d+)/.exec(await page.locator("main").first().innerText())?.slice(1).map(Number);
+  return t && t[0] * 60 + t[1] + (t[2] ? 1 : 0);
+}
+
 // Video-to-video edit in Flow's edit view ("make it sunset", "remove the cup"). Flow shows no quote here, so the
 // cost is measured from the balance instead (a 4 s Omni clip cost 20 credits). The result is a new tile.
 async function runEdit(job: Job): Promise<string[]> {
@@ -2161,6 +2182,14 @@ async function runEdit(job: Job): Promise<string[]> {
   await tile.click();
   await page.waitForURL(/\/edit\//, { timeout: 20_000 });
   await pause(page, 2500);
+
+  // A clip whose length cannot be read is taken for a short one, 4 s.
+  try {
+    checkEstimate(job, "This edit", ((await shownSeconds(page)) || 4) * EDIT_CREDITS_PER_SECOND, balance);
+  } catch (err) {
+    await page.getByRole("button", { name: "Back button to go to previous page" }).click().catch(() => {});
+    throw err;
+  }
 
   step(job, "submitting edit");
   const box = page.locator(".ProseMirror").last();
@@ -2228,8 +2257,7 @@ async function runExtend(job: Job): Promise<string[]> {
   await page.waitForURL(/\/edit\//, { timeout: 20_000 });
   await pause(page, 2500);
 
-  const total = async () => /Total duration:?\s*(\d+):(\d+):(\d+)/.exec(await page.locator("main").first().innerText())?.slice(1).map(Number);
-  const before = await total();
+  const before = await shownSeconds(page);
   const leave = async () => {
     const exit = page.getByRole("button", { name: "Exit extend mode" });
     if (await exit.isVisible().catch(() => false)) await exit.click().catch(() => {});
@@ -2315,13 +2343,12 @@ async function runExtend(job: Job): Promise<string[]> {
     if (Date.now() > deadline) throw new Error("Timed out waiting for Flow to finish the extension. Check the clip in Flow before trying again: it may still finish and be charged.");
   }
   job.progress = undefined;
-  const after = await total();
-  const secs = (t?: number[]) => (t ? t[0] * 60 + t[1] : NaN);
-  if (before && after && !(secs(after) > secs(before))) {
+  const after = await shownSeconds(page);
+  if (before && after && after <= before) {
     const failure = (await page.locator("main").first().innerText()).split("\n").find((l) => FAILURE_TEXT.test(l));
     await page.getByRole("button", { name: "Back button to go to previous page" }).click().catch(() => {});
     if (failure) job.sent = undefined;
-    throw new Error(`Flow finished but the clip did not get longer (still ${secs(before)} s)${failure ? `: ${failure.slice(0, 300)}` : ""}.`);
+    throw new Error(`Flow finished but the clip did not get longer (still ${before} s)${failure ? `: ${failure.slice(0, 300)}` : ""}.`);
   }
 
   await page.getByRole("button", { name: "Back button to go to previous page" }).click();
@@ -2466,7 +2493,7 @@ interface RoundOutcome {
   timedOut: boolean;
   // Why no scene could be saved.
   problem?: string;
-  // Some images came, and then the model's daily allowance ran out.
+  // The model's daily allowance ran out, before the first image or half-way through.
   limit?: boolean;
 }
 
@@ -2652,7 +2679,9 @@ async function agentCollect(page: Page, job: Job, scenes: string[], files: strin
     if (!fresh.length) {
       await closeAgentSession(page);
       job.sent = undefined;
-      return { produced: 0, timedOut, problem: `it drew nothing${reply ? `; it said: "${reply}"` : ""}.` };
+      // Judged on everything it said: the line about the limit can come after a long introduction.
+      const limit = Boolean(textBefore) && shouldFallBack(s.model, said);
+      return { produced: 0, timedOut, limit, problem: `it drew nothing${reply ? `; it said: "${reply}"` : ""}.` };
     }
   }
 
@@ -2736,6 +2765,7 @@ async function runContinue(job: Job): Promise<string[]> {
   const page = await jobPage(job);
   const s = job.params;
   const balance = await readCredits(page).catch(() => undefined);
+  checkEstimate(job, "This continuation", CONTINUE_CREDITS, balance);
 
   await ensureProjectGrid(page);
   const source = await findAsset(page, s.continue_from!, "video");
@@ -2917,15 +2947,18 @@ async function runAgentBatch(job: Job): Promise<string[]> {
       for (let c = 0; c < todo.length; c += AGENT_CHUNK) {
         const chunk = todo.slice(c, c + AGENT_CHUNK);
         if (todo.length > AGENT_CHUNK) step(job, `asking the agent for scenes ${numberOf(chunk[0])}-${numberOf(chunk[chunk.length - 1])}`);
+        const asked = s.model;
         const out = await agentRound(page, job, scenes, chunk, round > 0, files, done);
         agentTimedOut ||= out.timedOut;
+        if (out.limit) stepDown(job);
+        // Also after the agent's own "Switch to ..." button: that one answers a single request, not the ones after it.
+        if (s.model !== asked) {
+          step(job, `switching agent to ${s.model} for the rest`);
+          await setAgentSettings(page, "Never", s.aspect_ratio ?? "16:9", s.model);
+        }
         if (!out.produced) {
-          // If the agent failed because Nano Banana 3 ran out of daily images and no inline switch button handled it,
-          // switch the agent settings to Nano Banana 2.1 and retry this chunk once.
-          if (out.problem && shouldFallBack(s.model, out.problem)) {
-            stepDown(job);
-            step(job, `switching agent to ${NB21_LABEL} and retrying`);
-            await setAgentSettings(page, "Never", s.aspect_ratio ?? "16:9", NB21_LABEL);
+          // Nano Banana 3 ran out before the first image: ask for this chunk once more, on the model just set.
+          if (out.limit) {
             const retryOut = await agentRound(page, job, scenes, chunk, false, files, done);
             agentTimedOut ||= retryOut.timedOut;
             if (retryOut.produced) continue;
@@ -2935,11 +2968,6 @@ async function runAgentBatch(job: Job): Promise<string[]> {
           // Nothing came of a whole request: stop asking the agent, and never quietly switch to one by one.
           if (!done.size) agentProblem = out.problem!;
           break rounds;
-        }
-        if (out.limit) {
-          stepDown(job);
-          step(job, `switching agent to ${NB21_LABEL} for the rest`);
-          await setAgentSettings(page, "Never", s.aspect_ratio ?? "16:9", NB21_LABEL);
         }
       }
     }
@@ -3028,6 +3056,8 @@ async function runAgentBatch(job: Job): Promise<string[]> {
       } catch {
         /* one more attempt, then give up on this scene */
       }
+      // `single` is a copy: without this the next scene runs into the same limit, and nobody is told.
+      if (single.params.model === NB21_LABEL && s.model !== NB21_LABEL) stepDown(job);
     }
     if (!ok) failed.push(numberOf(i));
   }

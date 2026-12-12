@@ -280,6 +280,7 @@ audio{width:100%;margin-top:8px;filter:invert(1) hue-rotate(180deg)}
             <label class="f">Who to keep locked</label><input type="text" id="k_cast" placeholder="Me">
           </div>
           <label class="f">What happens in the new clip</label><textarea id="k_prompt" style="min-height:100px" placeholder="He stands up, steps toward the camera and keeps talking, gesturing as he explains. The camera rises with him and arcs to his left."></textarea>
+          <label class="f">Most credits to spend <small>about 30 for 10 seconds</small></label><input type="number" id="k_max" min="0" value="30">
           <div class="rowbtns"><button class="btn" id="k_go">Carry on from this clip</button></div>
           <p class="empty" id="k_info" style="margin-top:12px"></p>
         </div>
@@ -324,6 +325,7 @@ audio{width:100%;margin-top:8px;filter:invert(1) hue-rotate(180deg)}
           <div class="rowbtns" style="margin-top:0"><button class="btn small ghost" id="e_load">Load clips from Flow</button></div>
           <select id="e_asset" style="margin-top:10px"></select>
           <label class="f">What to change</label><textarea id="e_change" style="min-height:100px" placeholder="Change the time of day to a golden hour sunset with long shadows"></textarea>
+          <label class="f">Most credits to spend <small>about 5 for each second of the clip</small></label><input type="number" id="e_max" min="0" value="25">
           <div class="rowbtns"><button class="btn" id="e_go">Restyle clip</button></div>
           <p class="empty" id="e_info" style="margin-top:12px"></p>
         </div>
@@ -410,7 +412,9 @@ audio{width:100%;margin-top:8px;filter:invert(1) hue-rotate(180deg)}
     <aside class="side">
       <section>
         <h2>Monitor</h2>
-        <div class="card"><div id="pacing"></div><div id="jobs"><p class="empty">Nothing queued yet.</p></div></div>
+        <div class="card"><div id="pacing"></div><div id="jobs"><p class="empty">Nothing queued yet.</p></div>
+          <p class="empty" id="imgUse" hidden></p>
+          <button class="btn small ghost" id="tidy" hidden title="Takes finished and cancelled jobs off this list. Files, Flow and failed jobs stay.">Tidy list</button></div>
       </section>
       <section id="galCard">
         <h2>Gallery <small>saved on <span data-place="computer">this Mac</span></small></h2>
@@ -790,8 +794,9 @@ $("#e_go").onclick = async () => {
   const asset = $("#e_asset").value, change = $("#e_change").value.trim();
   if (!asset) return toast("Load and pick a clip first.", true);
   if (!change) return toast("Describe what to change.", true);
-  if (!confirm("Flow gives no price before an edit. A 4-second clip cost 20 credits when measured. Continue?")) return;
-  try { const out = await api("edit", { project: $("#e_project").value.trim() || "MyFilm", asset, prompt: change, acknowledge_cost: true }); rememberFolder(out.output_dir); $("#e_info").textContent = "Queued — watch the Monitor."; poll(); }
+  const max_credits = Math.floor(Number($("#e_max").value)) || 0;
+  if (!confirm(`Flow gives no price before an edit. A 4-second clip cost 20 credits when measured. If the estimate for this clip is above ${max_credits}, nothing is made. Continue?`)) return;
+  try { const out = await api("edit", { project: $("#e_project").value.trim() || "MyFilm", asset, prompt: change, max_credits, acknowledge_cost: true }); rememberFolder(out.output_dir); $("#e_info").textContent = "Queued — watch the Monitor."; poll(); }
   catch (err) { $("#e_info").textContent = err.message; toast(err.message, true); }
 };
 
@@ -809,6 +814,7 @@ $("#k_go").onclick = async () => {
   const asset = $("#k_asset").value, prompt = $("#k_prompt").value.trim(), mode = $("#k_mode").value;
   if (!asset) return toast("Load and pick a clip first.", true);
   if (!prompt) return toast("Say what happens in the new clip.", true);
+  const max_credits = Math.floor(Number($("#k_max").value)) || 0;
   if (!confirm("Flow gives no price before this one. At its current rates a 10-second clip is about 30 credits at 720p. Continue?")) return;
   const cast = $("#k_cast").value.trim();
   try {
@@ -818,6 +824,7 @@ $("#k_go").onclick = async () => {
       prompt,
       mode,
       attach: mode === "likeness" && cast ? [cast] : undefined,
+      max_credits,
       acknowledge_cost: true,
     });
     rememberFolder(out.output_dir);
@@ -1211,6 +1218,19 @@ $("#jobs").addEventListener("click", async (e) => {
   try { if (r) await api("retry", { job_ids: [r.dataset.retry] }); if (c) await api("cancel", { job_id: c.dataset.cancel }); if (r || c) poll(); }
   catch (err) { toast(err.message, true); }
 });
+$("#tidy").onclick = async () => {
+  try {
+    const { cleared, kept } = await api("clear_jobs", {});
+    toast(`${cleared} job${cleared === 1 ? "" : "s"} taken off the list${kept ? `, ${kept} kept` : ""}. Your files are still there.`);
+    poll();
+  } catch (err) { toast(err.message, true); }
+};
+// Images cost no credits but every model has a daily allowance, so today's count is worth a look before a big batch.
+function renderImageUse(u) {
+  const used = Object.entries(u?.models ?? {}).filter(([, n]) => n > 0);
+  $("#imgUse").hidden = !used.length && !u?.nb3_exhausted;
+  $("#imgUse").textContent = `Images made here today: ${used.map(([m, n]) => `${n} on ${m}`).join(", ") || "none"}.${u?.nb3_exhausted ? " Nano Banana 3 has reached its daily limit, so new images use Nano Banana 2.1." : ""}`;
+}
 function renderStatus(st) {
   const f = st.flow, active = st.jobs.some((j) => j.status === "running" || j.status === "queued");
   busy = false;
@@ -1221,7 +1241,9 @@ function renderStatus(st) {
   $("#status").innerHTML = `<span class="pill"><i class="tally ${cls}"></i>${text}</span>${renderStatus.plan ? `<span class="pill">${esc(renderStatus.plan)}</span>` : ""}${renderStatus.credits !== undefined ? `<span class="pill">${renderStatus.credits.toLocaleString()} credits</span>` : ""}`;
   $("#hint").innerHTML = f.hint ? `<div class="hint">${esc(f.hint)}</div>` : "";
   $("#pacing").innerHTML = st.pacing ? `<div class="pacing">⏱ ${esc(st.pacing)}</div>` : "";
+  renderImageUse(st.image_usage);
   const jobs = [...st.jobs].reverse();
+  $("#tidy").hidden = !jobs.some((j) => /done|cancelled/.test(j.status) && !j.failed_scenes?.length);
   if (jobs.length && jobs[0].project) rememberFolder(jobs[0].project);
   const sig = JSON.stringify(jobs.map((j) => [j.id, j.status, j.progress, j.files.length, j.credits, j.attempts, j.failed_scenes?.length ?? 0]));
   if (sig !== renderStatus.sig) {

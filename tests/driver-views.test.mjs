@@ -1,0 +1,127 @@
+// The driver in Flow's other views: a clip's own page (edit, extend), characters, and collections.
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { after, test } from "node:test";
+import { close, flow, folder, look, onDisk, project, run } from "./stand-in.mjs";
+
+after(close);
+const text = (file) => readFileSync(file, "utf8").match(/original: .*/s)?.[0];
+const asked = (log, start) => log.filter((l) => l.startsWith(start));
+const cast = join(folder, "..", "_cast");
+
+test("an edit is made once, saved as a new file, and its real cost is read from the balance", async () => {
+  await project({ tiles: [{ title: "Newer clip" }, { title: "Shot one", prompt: "a quiet harbour" }] });
+  const { job, error, saved } = await run({ edit_asset: "Shot one", prompt: "make it snow", file_stem: "edit-01" });
+  assert.equal(error, undefined);
+  assert.deepEqual(saved, { "edit-01.mp4": "original: make it snow" });
+  assert.equal(job.credits, 20);
+  assert.equal(job.sent, undefined);
+  assert.deepEqual(asked((await look()).log, "edit of"), ["edit of Shot one: make it snow"]);
+});
+
+test("an edit above max_credits, or above what is left, is refused before anything is asked of Flow", async () => {
+  await project({ tiles: [{ title: "Long shot", seconds: 10 }] });
+  const dear = await run({ edit_asset: "Long shot", prompt: "make it snow", file_stem: "edit-02" });
+  assert.match(dear.error, /about 50 credits.*above max_credits=25\. Nothing was generated/);
+  assert.equal(dear.job.quoted_credits, 50);
+  assert.equal(dear.job.credits, 0);
+  await project({ tiles: [{ title: "Long shot", seconds: 10 }], credits: 12 });
+  const poor = await run({ edit_asset: "Long shot", prompt: "make it snow", file_stem: "edit-02", max_credits: 100 });
+  assert.match(poor.error, /only 12 are left\. Nothing was generated/);
+  assert.deepEqual(asked((await look()).log, "edit of"), []);
+});
+
+test("a continuation is held to its cap and to the balance before a frame is even saved", async () => {
+  await project({ tiles: [{ title: "Shot one" }] });
+  const dear = await run({ continue_from: "Shot one", prompt: "she waves", file_stem: "shot-03", max_credits: 20 });
+  assert.match(dear.error, /about 30 credits.*above max_credits=20/);
+  await project({ tiles: [{ title: "Shot one" }], credits: 10 });
+  const poor = await run({ continue_from: "Shot one", prompt: "she waves", file_stem: "shot-03", max_credits: 30 });
+  assert.match(poor.error, /only 10 are left/);
+  const { tiles, log } = await look();
+  assert.equal(tiles.length, 1);
+  assert.deepEqual(asked(log, "agent asked"), []);
+});
+
+test("an extension asks for the seconds wanted, pays the quote, and saves the longer clip", async () => {
+  await project({ tiles: [{ title: "Shot one", prompt: "a quiet harbour" }] });
+  const { job, error, saved } = await run({ extend_asset: "Shot one", prompt: "a boat sails in", duration: 5, file_stem: "extend-01" });
+  assert.equal(error, undefined);
+  assert.deepEqual(saved, { "extend-01.mp4": "original: a quiet harbour + a boat sails in" });
+  assert.equal(job.credits, 15);
+  const { tiles, log } = await look();
+  assert.equal(tiles[0].seconds, 9);
+  assert.deepEqual(asked(log, "extend"), ["extend Shot one by 5: a boat sails in"]);
+});
+
+test("an extension above max_credits is never started, and one that added nothing is not called a success", async () => {
+  await project({ tiles: [{ title: "Shot one" }], plan: { whale: { refused: true } } });
+  const dear = await run({ extend_asset: "Shot one", prompt: "a boat sails in", duration: 10, file_stem: "extend-02" });
+  assert.match(dear.error, /quotes 30 credits.*above max_credits=25/);
+  assert.deepEqual(asked((await look()).log, "extend"), []);
+  const refused = await run({ extend_asset: "Shot one", prompt: "a whale jumps", duration: 3, file_stem: "extend-02" });
+  assert.match(refused.error, /did not get longer/);
+  assert.deepEqual(onDisk().filter((f) => f.startsWith("extend-02")), []);
+});
+
+test("a character is made from a picture on disk, with its voice, and listed afterwards", async () => {
+  await project({ tiles: [{ title: "Shot one" }] });
+  const picture = join(process.env.FLOW_MCP_HOME, "pip.jpg");
+  writeFileSync(picture, Buffer.from([0xff, 0xd8, 0xff, 0xe0]));
+  const made = await flow.createCharacter({ name: "Pip", image: picture, voice: "Aoede", personality: "cheerful" });
+  assert.equal(made.name, "Pip");
+  const [pip] = (await look()).cast;
+  assert.deepEqual([pip.name, pip.voice, pip.personality, pip.from], ["Pip", "Aoede", "cheerful", "pip.jpg"]);
+  assert.deepEqual(await flow.listCharacters(), ["Pip"]);
+});
+
+test("a described character is drawn first, and the drawing is kept as its portrait", async () => {
+  await project({ tiles: [{ title: "Shot one" }] });
+  const made = await flow.createCharacter({ name: "Momo", describe: "a small round owl with a scarf" });
+  assert.equal(basename(made.portrait), "Momo.jpeg");
+  assert.equal(text(made.portrait), "original: a small round owl with a scarf");
+  assert.equal(flow.characterLook("momo"), "a small round owl with a scarf");
+});
+
+const pip = { id: "22222222-2222-4222-8222-222222222222", name: "Pip", look: "a fox", drawn: 0 };
+
+test("a changed character is redrawn once and its new portrait replaces the name, keeping the old file", async () => {
+  await project({ cast: [{ ...pip }] });
+  const first = await flow.editCharacter("pip");
+  assert.equal(text(first.portrait), "original: a fox");
+  const { portrait, note } = await flow.editCharacter("Pip", "give him a red coat");
+  assert.equal(note, undefined);
+  assert.match(text(portrait), /give him a red coat\. Exactly one Pip/);
+  assert.equal(asked((await look()).log, "redraw").length, 1);
+  assert.equal(readdirSync(cast).filter((f) => f.startsWith("Pip")).length, 2);
+});
+
+test("a character whose model ran out is redrawn on Nano Banana 2.1, and a chosen model is the one used", async () => {
+  await project({ cast: [{ ...pip }], left: { "🍌 Nano Banana 3": 0 } });
+  const fell = await flow.editCharacter("Pip", "give him a blue hat");
+  assert.match(fell.note, /Fell back from Nano Banana 3/);
+  assert.deepEqual(asked((await look()).log, "redraw").map((l) => l.slice(0, 33)), ["redraw on 🍌 Nano Banana 3: give h", "redraw on 🍌 Nano Banana 2.1: give"].map((l) => l.slice(0, 33)));
+  await project({ cast: [{ ...pip }] });
+  await flow.editCharacter("Pip", "give him a green scarf", undefined, "Nano Banana 2.1");
+  assert.match(asked((await look()).log, "redraw")[0], /Nano Banana 2\.1/);
+});
+
+test("a batch comes down as one collection ZIP, asked for again when a picture is missing from it", async () => {
+  const scenes = ["a tin robot on a shelf", "a red umbrella in rain", "a jar of blue marbles"];
+  await project({ tiles: [{ title: "Old picture", kind: "image" }], zipShort: 1 });
+  const batch = await run({ type: "image", agent_scenes: scenes, max_credits: 0, prompt: "batch", file_stem: "scene-01" });
+  assert.equal(batch.error, undefined);
+  assert.deepEqual(batch.saved, Object.fromEntries(scenes.map((s, i) => [`scene-0${i + 1}.jpeg`, `original: ${s}`])));
+  const { log, collections, tiles } = await look();
+  assert.equal(asked(log, "zip of 3").length, 2);
+  assert.equal(asked(log, "made").length, 3);
+  assert.equal(tiles.find((t) => t.title === "Old picture").in, undefined);
+
+  // Fetched again later into another folder, it still has the scenes' names.
+  const other = join(folder, "..", "Elsewhere");
+  const { files, note } = await flow.downloadCollection(collections[0].name, other);
+  assert.equal(note, undefined);
+  assert.deepEqual(files.map((f) => basename(f)).sort(), ["scene-01.jpeg", "scene-02.jpeg", "scene-03.jpeg"]);
+  assert.equal(existsSync(join(other, "scene-02.jpeg")), true);
+});

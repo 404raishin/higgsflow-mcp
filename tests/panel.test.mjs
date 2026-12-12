@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -23,6 +23,7 @@ process.env.FLOW_MCP_PAUSE_MAX_S = "0";
 const { chromeExecutable } = await import("../dist/chrome.js");
 const { LocalCore, VOICES } = await import("../dist/core.js");
 const { startServer } = await import("../dist/server.js");
+const { markNb3Exhausted, recordImageUsage } = await import("../dist/usage.js");
 
 test("Studio panel: #s_max persists, broken chain/match stops, Cast offers 15 Flow voices, Unicode portraits and folders work", async (t) => {
   // Put a non-ASCII character portrait and project file on disk.
@@ -94,4 +95,16 @@ test("Studio panel: #s_max persists, broken chain/match stops, Cast offers 15 Fl
   await page.click("#roll");
   await page.waitForFunction(() => document.querySelector("#galProject")?.value === "红狐狸");
   assert.equal(await page.inputValue("#galProject"), "红狐狸");
+
+  // 6. Today's images are shown, and "Tidy list" takes finished jobs off the Monitor without touching the files.
+  assert.equal(await page.locator("#imgUse").isHidden(), true);
+  recordImageUsage("Nano Banana 2.1", 4);
+  markNb3Exhausted();
+  await page.evaluate(() => poll());
+  await page.waitForFunction(() => /done/.test(document.querySelector("#jobs .badge")?.textContent ?? ""));
+  assert.match(await page.locator("#imgUse").textContent(), /4 on Nano Banana 2\.1.*Nano Banana 3 has reached its daily limit/);
+  await page.click("#tidy");
+  await page.waitForFunction(() => !document.querySelector("#jobs .job"));
+  assert.equal(await page.locator("#tidy").isHidden(), true);
+  assert.equal(existsSync(join(home, "红狐狸", "scene-01.jpeg")), true);
 });

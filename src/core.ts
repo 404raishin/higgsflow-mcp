@@ -411,7 +411,8 @@ export const shapes = {
     prompt: z.string().min(1).describe("What to change, e.g. 'change the time of day to golden hour', 'remove the cup', 'make it snow'."),
     acknowledge_cost: z
       .literal(true)
-      .describe("Must be true. Flow shows no quote for edits, so max_credits cannot protect you: a 4 s clip cost 20 credits when measured. The real cost is reported on the finished job."),
+      .describe("Must be true. Flow shows no quote for edits: a 4 s clip cost 20 credits when measured. The real cost is reported on the finished job."),
+    max_credits: z.number().int().min(0).default(25).describe("Safety cap against an estimate, 5 credits a second of the clip (4 s is 20, 10 s is 50). Above it, or with too few credits left, nothing is generated."),
     download_quality: z.enum(["original", "upscaled"]).optional(),
   },
   extend: {
@@ -443,7 +444,8 @@ export const shapes = {
       ),
     acknowledge_cost: z
       .literal(true)
-      .describe("Must be true. Agent mode shows no credit quote before it runs, so max_credits cannot protect you; the real cost is reported on the finished job."),
+      .describe("Must be true. Agent mode shows no credit quote before it runs; the real cost is reported on the finished job."),
+    max_credits: z.number().int().min(0).default(30).describe("Safety cap against an estimate of 30 credits (10 s at 720p). Set lower, or with too few credits left, nothing is generated."),
     download_quality: z.enum(["original", "upscaled"]).optional(),
     force: z
       .boolean()
@@ -940,9 +942,9 @@ export class LocalCore implements Core {
     return { output_dir, jobs: [jobView(job)] };
   }
 
-  async edit({ project, asset, prompt, download_quality }: Args<"edit">) {
+  async edit({ project, asset, prompt, max_credits, download_quality }: Args<"edit">) {
     const output_dir = projectDir(project);
-    const job = this.enqueue({ prompt, type: "video", max_credits: 0, edit_asset: asset, download_quality, output_dir, file_stem: this.nextStem(output_dir, "edit") });
+    const job = this.enqueue({ prompt, type: "video", max_credits, edit_asset: asset, download_quality, output_dir, file_stem: this.nextStem(output_dir, "edit") });
     return { output_dir, jobs: [jobView(job)] };
   }
 
@@ -959,7 +961,7 @@ export class LocalCore implements Core {
   }
 
   // Flow's composer takes a start frame OR a character, never both; agent mode takes both, so this goes that way.
-  async continue_shot({ project, from_asset, prompt, attach, aspect_ratio, mode, download_quality, force }: Args<"continue_shot">) {
+  async continue_shot({ project, from_asset, prompt, attach, aspect_ratio, mode, max_credits, download_quality, force }: Args<"continue_shot">) {
     // A lost queue entry is not proof that nothing ran: when the owner process is replaced mid-job the job vanishes
     // while Flow carries on and charges for it. Re-running then spends twice, which is exactly what happened on
     // 2026-09-20. Flow's own grid is the only honest record, so ask it before starting another paid generation.
@@ -996,7 +998,7 @@ export class LocalCore implements Core {
     const job = this.enqueue({
       prompt,
       type: "video",
-      max_credits: 0,
+      max_credits,
       continue_from: from_asset,
       attach,
       continue_mode: mode,

@@ -116,13 +116,13 @@ test("an ambiguous reference stops before anything is made", async () => {
 
 test("a continuation asks Flow's agent once, and answers it when it really asks", async () => {
   await project({ tiles: [{ title: "Shot one" }] });
-  const once = await run({ continue_from: "Shot one", prompt: "she waves", file_stem: "shot-01" });
+  const once = await run({ continue_from: "Shot one", prompt: "she waves", file_stem: "shot-01", max_credits: 30 });
   assert.equal(once.error, undefined);
   let { log, confirm } = await look();
   assert.equal(log.filter((l) => l.startsWith("agent asked")).length, 1);
   assert.equal(confirm, "Always");
   await project({ tiles: [{ title: "Shot one" }], question: "Would you like to use the first frame tool or the reference tool?" });
-  const asked = await run({ continue_from: "Shot one", prompt: "she waves", file_stem: "shot-02" });
+  const asked = await run({ continue_from: "Shot one", prompt: "she waves", file_stem: "shot-02", max_credits: 30 });
   assert.equal(asked.error, undefined);
   ({ log, confirm } = await look());
   assert.equal(log.filter((l) => l.startsWith("agent asked")).length, 2);
@@ -161,6 +161,43 @@ test("a batch whose model runs out half-way finishes on Nano Banana 2.1, and eve
   assert.equal(usage.nb3_exhausted, true);
   // Earlier batches in this file count too, so compare with what is on disk for this one: 2 from each model.
   assert.equal(usage.models["Nano Banana 2.1"], 2);
+});
+
+const spent = { "🍌 Nano Banana 3": 0 };
+const batchOf = (agent_scenes, first) => ({ type: "image", agent_scenes, download_quality: "upscaled", max_credits: 0, prompt: "batch", file_stem: `scene-${first}` });
+const drawn = (scenes, first) => Object.fromEntries(scenes.map((s, i) => [`scene-${first + i}.jpeg`, `upscaled: ${s}`]));
+
+test("a limit the agent mentions after a long introduction is still seen", async () => {
+  const scenes = ["a clay teapot on a shelf", "a paper lantern at dusk"];
+  await project({ tiles: [{ title: "Old picture", kind: "image" }], left: spent, intro: "Here is how I would approach these pictures. ".repeat(20) });
+  const { error, saved, job } = await run(batchOf(scenes, 61));
+  assert.equal(error, undefined);
+  assert.deepEqual(saved, drawn(scenes, 61));
+  assert.match(job.note, /Fell back from Nano Banana 3/);
+});
+
+test("after the agent's own Switch button, the next request is asked on Nano Banana 2.1 too", async () => {
+  const scenes = ["a brass compass on a map", "a blue bicycle by a wall", "a bowl of ripe figs"];
+  await project({ tiles: [{ title: "Old picture", kind: "image" }], left: spent, offer: true, plan: { figs: { drop: 1 } } });
+  const { error, saved, job } = await run(batchOf(scenes, 71));
+  assert.equal(error, undefined);
+  assert.deepEqual(saved, drawn(scenes, 71));
+  const { log, model } = await look();
+  assert.equal(count(log, "switch button"), 1);
+  assert.equal(model, "🍌 Nano Banana 2.1");
+  assert.equal(job.note.match(/Fell back/g).length, 1);
+});
+
+test("scenes made one by one meet a limit once, stay on Nano Banana 2.1 and say so", async () => {
+  const scenes = ["a red apple on linen", "a silver spoon in honey", "a green bottle in sand"];
+  await project({ tiles: [{ title: "Old picture", kind: "image" }], left: { "🍌 Nano Banana 3": 1 }, plan: { spoon: { drop: 2 }, bottle: { drop: 2 } } });
+  const { error, saved, job } = await run(batchOf(scenes, 81));
+  assert.equal(error, undefined);
+  assert.deepEqual(saved, drawn(scenes, 81));
+  const { log, composer } = await look();
+  assert.equal(composer, "🍌 Nano Banana 2.1");
+  assert.equal(log.filter((l) => l.startsWith("limit: a green bottle")).length, 0);
+  assert.equal(job.note.match(/Fell back/g).length, 1);
 });
 
 test("collections are listed as collections, never as pictures", async () => {
