@@ -134,6 +134,7 @@ export async function setAgentSettings(page: Page, confirm: "Always" | "Never", 
       const single = panel.getByRole("radio", { name: "x1", exact: true }).first();
       if (!(await single.isChecked().catch(() => false))) await single.click();
       if (!grouped) break;
+      await clearBackdrops(page);
       await panel.getByRole("button", { name: "Back", exact: true }).click({ timeout: 5000 });
       await pause(page, 1500);
       const shown = normalizeModelName(await defaults.innerText().catch(() => ""));

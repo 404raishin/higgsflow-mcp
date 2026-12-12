@@ -148,6 +148,13 @@ async function closeWhatsNew(page: Page): Promise<boolean> {
 // open menu ("cdk-overlay-backdrop settings-menu-backdrop") then swallows every click on the page: that is how an agent
 // batch failed with "Could not switch Agent mode on". Clicking the backdrop is how such a menu closes, picking nothing.
 export async function clearBackdrops(page: Page): Promise<void> {
+  // A notice with a Dismiss button ("Frame saved") stays until it is pressed, on top of the Back button of the agent's
+  // settings: every click there waited out its time and the continuation failed (2026-12-13).
+  const notice = page.locator("mat-snack-bar-container").getByRole("button", { name: "Dismiss", exact: true });
+  for (let i = 0; i < 3 && (await notice.first().isVisible().catch(() => false)); i++) {
+    await notice.first().click({ timeout: 3000 }).catch(() => {});
+    await pause(page, 400);
+  }
   const showing = page.locator(".cdk-overlay-backdrop.cdk-overlay-backdrop-showing");
   for (let i = 0; i < 4 && (await showing.count().catch(() => 0)); i++) {
     await showing.last().click({ force: true, timeout: 4000 }).catch(() => {});

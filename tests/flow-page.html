@@ -14,6 +14,7 @@
   .ProseMirror { border: 1px solid; min-height: 24px; width: 600px; white-space: pre-wrap }
   #menu, flow-agent-panel, #picker { position: fixed; right: 10px; top: 10px; background: #eee; padding: 8px; z-index: 5 }
   #account { position: fixed; left: 0; bottom: 0 }
+  mat-snack-bar-container { position: fixed; right: 0; top: 0; width: 420px; height: 90px; background: #222; color: #fff; z-index: 9 }
   #view { margin-left: 150px; position: relative; z-index: 2; background: #fff }
   #view img { display: block; width: 200px; height: 200px }
   flow-more-options-menu { position: fixed; left: 800px; top: 10px }
@@ -337,7 +338,12 @@ function openClip(t) {
       });
     };
   };
-  frame.onclick = () => { state.tiles.unshift({ id: crypto.randomUUID(), kind: "image", prompt: "frame", title: "Saved frame from " + t.title, state: "done" }); save(); };
+  frame.onclick = () => { state.tiles.unshift({ id: crypto.randomUUID(), kind: "image", prompt: "frame", title: "Saved frame from " + t.title, state: "done" }); save();
+    // Flow's notice stays, over the Back button of the agent's settings, until it is dismissed.
+    const notice = el("<mat-snack-bar-container>Frame saved <button>View image</button><button>Dismiss</button></mat-snack-bar-container>").firstChild;
+    $("button:last-child", notice).onclick = () => notice.remove();
+    document.body.append(notice);
+  };
   add.onclick = () => menu({ Extend: extending });
   back.onclick = () => go("");
   show(v);
