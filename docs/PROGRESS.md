@@ -96,6 +96,10 @@ To install the skill, link the folder into the skills folder of the app, so ther
   yet, and `tar`, used only by an install script that is skipped.
 - The flow-mcp README says Windows was never tested; the paths above now are.
 
+- Interruptions are handled since 2026-12-12: the Flow tab can be closed or moved during a job, and the app that runs
+  Flow can be closed while another one is open. Tested with free images. A paid video was not interrupted for real.
+- The Flow window stays minimised. It comes up when a sign-in is needed. Set `FLOW_MCP_WINDOW=show` to keep it open.
+
 ## Next steps
 
 - Run one new batch of about 20 images when the daily allowance is back.

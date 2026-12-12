@@ -238,8 +238,8 @@ The preview tool could not read the project while it lived in ~/Desktop; check t
   was sent ONCE per process behind a `downloadsReady` flag, but the override is browser-wide and gets reset whenever
   another CDP client attaches - Claude Desktop starts several. Chrome then silently used its own Downloads folder
   while waitForDownloadedFile watched an empty directory and reported "no file arrived", so clip after clip looked
-  like a failed download when the file was already on disk. Now: the behaviour is re-asserted before EVERY download,
-  and both `~/.flow-mcp/downloads` and `~/Downloads` are watched.
+  like a failed download when the file was already on disk. Now: the behaviour is re-asserted before EVERY download.
+  (It also watched `~/Downloads` for any new file until 2026-12-12; that took the user's own files. See below.)
 - Flow reuses its auto-generated titles: two takes of one scene both came back "Woman climbing granite wall", so the
   newer clip could not be found by name and flow_assets looked unchanged. runGeneration now renames each finished
   tile to `<project>-<file_stem>` through the tile menu's `Rename` (renameTile, best effort - a failed rename must
@@ -835,3 +835,21 @@ The preview tool could not read the project while it lived in ~/Desktop; check t
   flow_agent_images takes `model`, and the error names the way on. The plan name is read from the account panel.
 - REMOTION (2026-12-12): `flow_to_remotion` (src/remotion.ts) runs in the caller, like narration. Media files are named by
   position (shot-01.mp4), so a redone take replaces the old one. An existing composition file is never overwritten.
+- SURVIVING INTERRUPTIONS (2026-12-12). All checked on Flow with free images, one picture per scene every time.
+  1. DOWNLOADS: only files that Flow's own Chrome reports are touched (CDP Browser.downloadWillBegin/downloadProgress on the
+     Flow page's session; `filePath` is right even after another client resets the folder; other tabs are not reported).
+     Never go back to watching a folder: it moved a stand-in bank statement out of ~/Downloads.
+  2. WINDOW: minimised after launch, shown once when a sign-in is needed (file HOME/signing-in), minimised after it.
+     FLOW_MCP_WINDOW=show leaves it alone. Chrome ignores --start-minimized. context.newPage() brings the window back up,
+     so tabs are opened with Target.createTarget background:true. A minimised page at rest is drawn once a second and every
+     click waits for a frame (2 s instead of 0.04): keepDrawing() casts it at 16 px, which restores full speed.
+  3. LOST TAB: runJob() goes on when the tab is closed, taken elsewhere, or a clip is opened in it. `job.sent` is written
+     to disk before Start generation is pressed; from then on the job is only ever LOOKED FOR (collectSent by name or exact
+     prompt, agentCollect for batches), never sent again. A reopened Flow page shows neither a running generation nor its
+     result until it is loaded again, so "nothing in the grid" proves nothing without reloads. When unsure, the job stays
+     marked and the user decides. Edits, extensions and continuations are never looked up; they end with a message.
+     A paid clip was only replayed on finished ones, not interrupted for real.
+  4. JOB LIST: HOME/jobs.json, written by the owner only. An owner that starts within 10 minutes of the last save carries
+     on; later than that, open jobs wait as failed for flow_retry. Old jobs are retried only by their own id.
+  5. TAKEOVER: clients check the port every 10 s and on each call. Only ECONNREFUSED counts as "owner gone", never a
+     timeout. A line cut during a call that may have queued work is reported, not repeated.

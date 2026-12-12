@@ -246,7 +246,11 @@ key → Save key**. It's checked with Google before it's saved, and stored only 
   language setting is never changed, and prompts can be written in any language.
 - Environment variables: `GEMINI_API_KEY`, `FLOW_MCP_PORT` (8787), `FLOW_MCP_OUTPUT`,
   `FLOW_MCP_HOME`, `FLOW_MCP_CDP_PORT` (9333), `FLOW_MCP_CHROME`, `FLOW_MCP_PAUSE_MIN_S`,
-  `FLOW_MCP_PAUSE_MAX_S`.
+  `FLOW_MCP_PAUSE_MAX_S`, `FLOW_MCP_WINDOW` (`show` keeps the Flow window open).
+- The Flow window goes down to the taskbar by itself and works from there. Closing its tab during a job does not lose
+  the job: the server opens it again and looks for the result in Flow instead of paying twice.
+- Jobs are kept on disk. If the app that runs Flow closes, another open app takes over within about 10 seconds. With no
+  other app open, jobs carry on if you start one within 10 minutes; after that, use `flow_retry`.
 
 ## If something goes wrong
 

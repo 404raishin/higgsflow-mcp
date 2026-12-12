@@ -32,7 +32,7 @@ export async function getFlowState(detailed = false): Promise<FlowState> {
   const signedIn = !signedOut(url);
   const inProject = /\/project\//.test(url);
   const state: FlowState = { url, signedIn, inProject };
-  if (!signedIn) state.hint = "Not signed in. The Flow Chrome window has been brought up (or run `npm run login`): sign in to Google there.";
+  if (!signedIn) state.hint = "Not signed in. Sign in to Google in the Flow Chrome window (it comes up by itself; if it was put away, it is on the taskbar), or run `npm run login`.";
   else if (!inProject && lastProject()) state.note = `No project is open in the Flow window; work goes on in the last one used (${lastProject()}).`;
   else if (!inProject) state.hint = "Signed in, but no project is open. Make one with flow_new_project, or open one in the Flow Chrome window (it is on the taskbar).";
   else if (detailed) {
