@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { join } from "node:path";
 import { test } from "node:test";
-import { scratch, sleep } from "./helpers.mjs";
+import { scratch, sleep, startClient } from "./helpers.mjs";
 
 process.env.FLOW_MCP_PAUSE_MIN_S = "0";
 process.env.FLOW_MCP_PAUSE_MAX_S = "0";
@@ -16,15 +17,15 @@ const saved = (id, status, more = {}) => ({
 });
 
 // Starts a queue on a job list that another program left behind `age` ms ago, and tells what it ran.
-async function open(t, age, jobs) {
+async function open(t, age, jobs, port) {
   const file = join(scratch(t), "jobs.json");
-  writeFileSync(file, typeof jobs === "string" ? jobs : JSON.stringify({ saved: Date.now() - age, jobs }));
+  writeFileSync(file, typeof jobs === "string" ? jobs : JSON.stringify({ saved: Date.now() - age, ...(port ? { port } : {}), jobs }));
   const ran = [];
   const queue = new JobQueue(async (job) => {
     ran.push({ id: job.id, sent: Boolean(job.sent) });
     return ["clip.mp4"];
   });
-  queue.keepIn(file);
+  await queue.keepIn(file, port);
   await sleep(200);
   return { queue, ran, file };
 }
@@ -49,11 +50,86 @@ test("a finished job survives a restart", async (t) => {
   const { id } = first.queue.add(saved("", "").params);
   await sleep(200);
   const second = new JobQueue(async () => []);
-  second.keepIn(first.file);
+  await second.keepIn(first.file);
   assert.deepEqual(second.get(id).files, ["clip.mp4"]);
 });
 
-test("a damaged job list does not stop the program", async (t) => {
-  const { queue } = await open(t, 0, "{broken");
+test("a damaged job list is moved to .bad instead of overwritten", async (t) => {
+  const { queue, file } = await open(t, 0, "{broken");
   assert.deepEqual(queue.list(), []);
+  assert.equal(existsSync(`${file}.bad`), true);
+  assert.equal(readFileSync(`${file}.bad`, "utf8"), "{broken");
+});
+
+test("trimming to 200 jobs never drops open or sent jobs", async (t) => {
+  const old = [
+    saved("keep-sent", "failed", { sent, finishedAt: now }),
+    saved("keep-open", "running", { sent }),
+    ...Array.from({ length: 210 }, (_, i) => saved(`done-${i}`, "done", { finishedAt: now })),
+  ];
+  const file = join(scratch(t), "jobs.json");
+  writeFileSync(file, JSON.stringify({ saved: Date.now() - 3 * 3600_000, jobs: old }));
+  const queue = new JobQueue(async () => []);
+  await queue.keepIn(file);
+  const disk = JSON.parse(readFileSync(file, "utf8")).jobs;
+  assert.equal(disk.length, 200);
+  assert.ok(disk.some((j) => j.id === "keep-sent"), "oldest sent job must be kept");
+  assert.ok(disk.some((j) => j.id === "keep-open"), "oldest open/sent job must be kept");
+});
+
+test("refuses to take over a job list whose owner still answers on another port", async (t) => {
+  const other = createServer((req, res) => {
+    if (req.url === "/api/health") {
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end('{"name":"flow-mcp"}');
+    }
+    res.writeHead(404).end();
+  });
+  await new Promise((r) => other.listen(0, "127.0.0.1", r));
+  t.after(() => other.close());
+  const ownerPort = other.address().port;
+  const file = join(scratch(t), "jobs.json");
+  const raw = JSON.stringify({ saved: Date.now(), port: ownerPort, jobs: [saved("live1", "running", { sent })] });
+  writeFileSync(file, raw);
+
+  const intruder = new JobQueue(async () => []);
+  await assert.rejects(() => intruder.keepIn(file, ownerPort + 1), new RegExp(String(ownerPort)));
+  assert.equal(readFileSync(file, "utf8"), raw, "live owner's jobs.json must remain untouched");
+
+  // Once the owner stops, taking over succeeds and records the new port.
+  await new Promise((r) => other.close(r));
+  await intruder.keepIn(file, ownerPort + 1);
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).port, ownerPort + 1);
+});
+
+test("dead agent re-queue branch is gone: errors always stop as failed", async (t) => {
+  let runs = 0;
+  const queue = new JobQueue(async () => {
+    runs++;
+    throw new Error("agent finished without creating anything");
+  });
+  const job = queue.add({ ...saved("", "").params, retries: 3 });
+  await sleep(200);
+  assert.equal(runs, 1);
+  assert.equal(job.status, "failed");
+});
+
+test("with role none, Flow tools refuse and tell the user to set FLOW_MCP_PORT", async (t) => {
+  const foreign = createServer((req, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end('{"name":"other-app"}');
+  });
+  await new Promise((r) => foreign.listen(0, "127.0.0.1", r));
+  t.after(() => foreign.close());
+  const port = foreign.address().port;
+
+  const client = await startClient(t, { home: scratch(t), port });
+  const st = await client.call("flow_status", {});
+  assert.equal(st.error, true);
+  assert.match(st.text, /FLOW_MCP_PORT/);
+  const gen = await client.call("flow_generate", { project: "T", scenes: [{ prompt: "a", type: "image" }] });
+  assert.equal(gen.error, true);
+  assert.match(gen.text, /FLOW_MCP_PORT/);
+  const voices = await client.call("flow_voices", {});
+  assert.equal(voices.error, false, "local-only tools still work");
 });

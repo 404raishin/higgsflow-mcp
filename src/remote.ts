@@ -89,8 +89,8 @@ export class RemoteCore implements Core {
       const role = await startServer(this.local, existsSync(TOKEN_FILE) ? readToken() : undefined);
       if (role === "none") throw new Error(`Port ${PORT} is now used by another program. Restart this app, or set FLOW_MCP_PORT to a free port.`);
       if (role === "client") return;
+      await this.local.keepJobs(PORT);
       this.owner = true;
-      this.local.keepJobs();
     })().finally(() => (this.taking = undefined));
     return this.taking;
   }

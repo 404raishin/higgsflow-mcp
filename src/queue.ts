@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { freeName } from "./files.js";
 
 export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 
@@ -89,6 +90,32 @@ const PAUSE_MAX_MS = Number(process.env.FLOW_MCP_PAUSE_MAX_S ?? 70) * 1000;
 // How long after its last sign of life an earlier program's jobs still go on by themselves.
 const CARRY_ON_MS = 10 * 60_000;
 
+const keepInTrim = (j: Job) => j.status === "queued" || j.status === "running" || Boolean(j.sent);
+
+// Keep at most `limit` jobs, dropping oldest finished ones first, without ever dropping open or `sent` jobs.
+function trimJobs(all: Job[], limit = 200): Job[] {
+  if (all.length <= limit) return all;
+  let drop = all.length - limit;
+  return all.filter((j) => {
+    if (drop > 0 && !keepInTrim(j)) {
+      drop--;
+      return false;
+    }
+    return true;
+  });
+}
+
+async function otherOwnerAlive(port: number): Promise<boolean> {
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(2500) });
+    if (!res.ok) return false;
+    const data = (await res.json()) as { name?: string };
+    return data?.name === "flow-mcp";
+  } catch {
+    return false;
+  }
+}
+
 export class JobQueue {
   private jobs = new Map<string, Job>();
   private working = false;
@@ -100,15 +127,40 @@ export class JobQueue {
   // Keeps the jobs in a file, and takes over the ones an earlier program left there. Only the process that owns Flow
   // may do this. A queue that lived in memory alone looked empty after a restart while Flow went on charging for a
   // shot, which was then paid for twice (2026-09-20).
-  keepIn(file: string): void {
-    const read = (): { saved: number; jobs: Job[] } => {
-      try {
-        return JSON.parse(readFileSync(file, "utf8"));
-      } catch {
-        return { saved: 0, jobs: [] };
+  async keepIn(file: string, port?: number): Promise<void> {
+    let loaded: { saved: number; port?: number; jobs: Job[] } = { saved: 0, jobs: [] };
+    if (existsSync(file)) {
+      let parsed: { saved: number; port?: number; jobs: Job[] } | undefined;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+          const raw = JSON.parse(readFileSync(file, "utf8")) as { saved?: unknown; port?: unknown; jobs?: unknown };
+          if (raw && typeof raw === "object" && Array.isArray(raw.jobs)) {
+            parsed = {
+              saved: typeof raw.saved === "number" ? raw.saved : 0,
+              port: typeof raw.port === "number" ? raw.port : undefined,
+              jobs: raw.jobs as Job[],
+            };
+            break;
+          }
+        } catch {}
+        if (attempt < 3) await new Promise((r) => setTimeout(r, 50 * (attempt + 1)));
       }
-    };
-    const { saved, jobs } = existsSync(file) ? read() : { saved: 0, jobs: [] };
+      if (parsed) loaded = parsed;
+      else if (existsSync(file)) {
+        try {
+          renameSync(file, freeName(`${file}.bad`));
+        } catch (err) {
+          console.error(`[flow-mcp] could not move unreadable job list aside: ${(err as Error).message}`);
+        }
+      }
+    }
+    if (loaded.port && port && loaded.port !== port && (await otherOwnerAlive(loaded.port))) {
+      throw new Error(
+        `Another flow-mcp owner is still running on port ${loaded.port} and owns ${file}. ` +
+          `Use FLOW_MCP_PORT=${loaded.port} to talk to it, or set a separate FLOW_MCP_HOME.`,
+      );
+    }
+    const { saved, jobs } = loaded;
     // Another app taking over within minutes carries on. Hours later nobody may be watching, so nothing starts by
     // itself: the jobs wait as failed, and flow_retry goes on with them.
     const fresh = Date.now() - saved < CARRY_ON_MS;
@@ -135,11 +187,11 @@ export class JobQueue {
     }
     for (const job of mine) this.jobs.set(job.id, job);
     saveJobs = () => {
-      const all = this.list();
+      const kept = trimJobs(this.list());
       // Written beside and swapped in, so a program killed halfway never leaves half a file.
       // A virus scanner holding the file for a moment must not stop a job; the next change saves again.
       try {
-        writeFileSync(`${file}.part`, JSON.stringify({ saved: Date.now(), jobs: all.slice(-200) }), { mode: 0o600 });
+        writeFileSync(`${file}.part`, JSON.stringify({ saved: Date.now(), ...(port ? { port } : {}), jobs: kept }), { mode: 0o600 });
         renameSync(`${file}.part`, file);
       } catch (err) {
         console.error(`[flow-mcp] could not save the job list: ${(err as Error).message}`);
@@ -229,10 +281,9 @@ export class JobQueue {
           job.error = undefined;
         } catch (err) {
           job.error = err instanceof Error ? err.message : String(err);
-          // Failed tiles are already retried inside Flow (its own Retry button); only an agent that produced nothing
-          // is re-queued here. Timeouts are never retried automatically: they may still have spent credits.
-          const retryable = /agent finished without creating/i.test(job.error);
-          job.status = retryable && job.attempts <= (job.params.retries ?? 1) ? "queued" : "failed";
+          // Failed tiles are already retried inside Flow (its own Retry button). Timeouts and other errors are never
+          // retried automatically: Flow may already have spent credits.
+          job.status = "failed";
         }
         job.finishedAt = new Date().toISOString();
         this.lastFinished = Date.now();

@@ -585,8 +585,8 @@ export class LocalCore implements Core {
   });
 
   // Called once this process owns Flow: from here on the job list is on disk.
-  keepJobs(): void {
-    this.queue.keepIn(join(HOME_DIR, "jobs.json"));
+  keepJobs(port?: number): Promise<void> {
+    return this.queue.keepIn(join(HOME_DIR, "jobs.json"), port);
   }
 
   async status({ detailed }: Args<"status">) {

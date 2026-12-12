@@ -9,9 +9,58 @@ import { PORT, startServer } from "./server.js";
 
 const local = new LocalCore();
 const role = await startServer(local);
-if (role === "owner") local.keepJobs();
-const core: Core = role === "client" ? new RemoteCore(local) : local;
-const studio = role === "none" ? undefined : `http://127.0.0.1:${PORT}`;
+let refusedReason: string | undefined;
+if (role === "none") {
+  refusedReason = `Port ${PORT} is used by another program, so flow-mcp cannot coordinate access to Flow safely. Set FLOW_MCP_PORT to a free port and restart.`;
+} else if (role === "owner") {
+  try {
+    await local.keepJobs(PORT);
+  } catch (err) {
+    refusedReason = err instanceof Error ? err.message : String(err);
+  }
+}
+
+// When another program owns the port (or another flow-mcp owns jobs.json on another port), refuse Flow tools rather
+// than driving Chrome uncoordinated; local-only tools (assemble, narrate, captions, techniques, remotion...) still run.
+function refuseFlow(base: Core, reason: string): Core {
+  const no = () => Promise.reject(new Error(reason));
+  return {
+    ...base,
+    status: no,
+    generate: no,
+    wait: no,
+    cancel: no,
+    retry: no,
+    assets: no,
+    download: no,
+    new_project: no,
+    character: no,
+    characters: no,
+    character_edit: no,
+    edit: no,
+    extend: no,
+    trash: no,
+    continue_shot: no,
+    agent: no,
+    // Keep local-only methods bound to `base`.
+    assemble: base.assemble,
+    techniques: base.techniques,
+    voices: base.voices,
+    narrate: base.narrate,
+    discard: base.discard.bind(base),
+    set_key: base.set_key.bind(base),
+    outputs: base.outputs.bind(base),
+    transcribe: base.transcribe,
+    caption_preview: base.caption_preview,
+    captions: base.captions,
+    presenter: base.presenter,
+    remotion: base.remotion,
+    caption_setup: base.caption_setup,
+  };
+}
+
+const core: Core = refusedReason ? refuseFlow(local, refusedReason) : role === "client" ? new RemoteCore(local) : local;
+const studio = role === "none" || refusedReason ? undefined : `http://127.0.0.1:${PORT}`;
 
 const server = new McpServer({ name: "flow-mcp", version: "0.2.0" });
 
