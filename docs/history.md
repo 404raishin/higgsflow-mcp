@@ -837,6 +837,9 @@
   7. STUDIO: "No characters yet" while Flow was still being read; credits never shown when the first look met a busy
      window; Retry of a clip refused over its price was refused again; images with one title mixed up in Library; the Cut
      tab was wider than a phone; the join's warnings were not shown.
+  8. SILENCE was not carried over: the extension of a silent clip ended in birdsong, because flow_extend had no way to ask.
+     flow_extend and flow_continue now take `silent`.
+  9. A batch whose agent settings Flow undid four times said nothing; its note now says so.
   Added: flow_retry max_credits, flow_trash by image id, flow_contact_sheet below 1 fps.
   Seen, not changed: with 2k chosen in the agent's settings the originals still came as 1376x768; 2k comes
   from the free upscaled download.

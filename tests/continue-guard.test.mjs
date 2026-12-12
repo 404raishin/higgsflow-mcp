@@ -63,3 +63,13 @@ test("blocks when the job list already has a continuation of the same source, un
   assert.equal(forced.jobs.length, 1);
   await core.wait({ timeout_seconds: 5 });
 });
+
+test("silence is asked for in an extension and a continuation too, only when wanted", async () => {
+  const core = new LocalCore({ listAssets: async () => [{ name: "Quiet", kind: "video" }], runJob: async () => ["x.mp4"] });
+  const asked = async (job) => core.queue.get((await job).jobs[0].id).params.prompt;
+  const extension = { project: "Film", asset: "Quiet", prompt: "the rain stops", seconds: 4, max_credits: 25 };
+  assert.match(await asked(core.extend({ ...extension, silent: true })), /the rain stops\..* Silent video: no audio/);
+  assert.doesNotMatch(await asked(core.extend(extension)), /Silent video/);
+  assert.match(await asked(core.continue_shot({ ...base, from_asset: "Quiet", silent: true })), /^she waves\. Silent video: no audio/);
+  assert.equal(await asked(core.continue_shot({ ...base, from_asset: "Quiet", force: true })), "she waves");
+});

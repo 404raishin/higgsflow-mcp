@@ -85,8 +85,9 @@ Tell the user where the film is, how long it is, what it cost, and anything in i
   version first if both are wanted.
 - A clip refused over its price is not lost: after the user agrees, `flow_retry` with its `job_ids` and a higher
   `max_credits`.
-- `silent: true` is a request to Flow, not a guarantee: one "silent" clip ended in loud birdsong. Give such a clip
-  `volume: 0` in `flow_assemble`'s `trims` when a narration lies over it.
+- `silent: true` counts for one generation only. Pass it again to `flow_extend` and `flow_continue`: the extension of a
+  silent clip, made without it, ended in loud birdsong. For real silence under a narration, give the clip `volume: 0` in
+  `flow_assemble`'s `trims`.
 - `flow_agent_images` has been run with 22 scenes in one call (about 6 minutes, 0 credits). For more than that, split the list.
 - Images are free but each image model has a daily allowance (Nano Banana 3: ~150/day 1K or ~75/day 2K; Nano Banana 2.1 pool: ~400–1,000/day). `flow_status` reports today's `image_usage`, and `higgsflow-mcp` automatically falls back to `Nano Banana 2.1` when Nano Banana 3 hits its daily limit.
 - **Voice strategy:** for speaking Google Flow video films, prefer Flow's native in-video character voice (`flow_character` with a stock voice, `clip_volume: 1`, no external `flow_narrate`) + `flow_captions`. Reserve local TTS (`flow_narrate`) for silent B-roll, product montages, or Remotion cartoon/motion-graphics projects.

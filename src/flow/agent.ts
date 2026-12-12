@@ -104,7 +104,8 @@ export async function setAgentMode(page: Page, on: boolean): Promise<void> {
 // the next one puts it back.
 export const UNATTENDED = join(HOME_DIR, "agent-unattended");
 
-export async function setAgentSettings(page: Page, confirm: "Always" | "Never", imageAspect?: string, imageModel?: string): Promise<void> {
+// Says whether Flow kept them: false when every attempt was undone.
+export async function setAgentSettings(page: Page, confirm: "Always" | "Never", imageAspect?: string, imageModel?: string): Promise<boolean> {
   // Scoped to the prompt box: Flow added a second "Settings" button to the top bar ("View settings", seen 2026-10-13),
   // and an unscoped lookup matched both and failed every agent batch.
   // Renamed "Settings" -> "Agent settings" on 2026-11-21; either name works.
@@ -117,9 +118,11 @@ export async function setAgentSettings(page: Page, confirm: "Always" | "Never", 
     // Every change saves ALL the settings, and an earlier save that comes back late puts an old value back: on a new
     // project the model just picked was Nano Banana 3 again by the time the outputs were set (2026-12-13, a batch then
     // ran into 3's empty allowance). So what the panel shows is read again once it is quiet, and set again if needed.
-    for (let attempt = 0; attempt < 4; attempt++) {
+    let held = false;
+    for (let attempt = 0; attempt < 4 && !held; attempt++) {
       const choice = panel.getByRole("radio", { name: new RegExp(`^${confirm}`) });
       if (!(await choice.isChecked().catch(() => false))) await choice.click();
+      held = !imageAspect;
       if (!imageAspect) break;
       // Aspect, outputs and model live in the "Image defaults" sub-panel, whose button sums them up.
       const defaults = panel.getByRole("button", { name: /^Image defaults/ });
@@ -133,13 +136,14 @@ export async function setAgentSettings(page: Page, confirm: "Always" | "Never", 
       await pickAspect(page, imageAspect, panel);
       const single = panel.getByRole("radio", { name: "x1", exact: true }).first();
       if (!(await single.isChecked().catch(() => false))) await single.click();
+      held = !grouped;
       if (!grouped) break;
       await clearBackdrops(page);
       await panel.getByRole("button", { name: "Back", exact: true }).click({ timeout: 5000 });
       await pause(page, 1500);
       const shown = normalizeModelName(await defaults.innerText().catch(() => ""));
       const kept = (!model || shown.includes(`${normalizeModelName(model)},`)) && shown.includes(`${imageAspect},`) && /\b1 output\b/.test(shown);
-      if (kept && (await choice.isChecked().catch(() => true))) break;
+      held = kept && (await choice.isChecked().catch(() => true));
     }
     await pause(page, 300);
     // The old panel had a Save button; the new one saves as you go.
@@ -147,6 +151,7 @@ export async function setAgentSettings(page: Page, confirm: "Always" | "Never", 
     if (await save.isVisible().catch(() => false)) await save.click();
     await pause(page, 1200);
     if (confirm === "Always") rmSync(UNATTENDED, { force: true });
+    return held;
   } finally {
     // Saved or not, never leave the panel covering the composer: the next step needs the Agent button.
     await closeAgentSettings(page);
@@ -499,6 +504,7 @@ export async function runAgentBatch(job: Job): Promise<string[]> {
   const firstNumber = Number(s.file_stem.match(/\d+/)?.[0] ?? 1);
   const numberOf = (i: number) => s.agent_numbers?.[i] ?? firstNumber + i;
   let agentTimedOut = false;
+  let settingsKept = true;
   let agentRetries = 0;
   let agentProblem = "";
   let collectionProblem = "";
@@ -533,7 +539,7 @@ export async function runAgentBatch(job: Job): Promise<string[]> {
     step(job, "switching Agent mode on");
     await setAgentMode(page, true);
     step(job, "setting the agent to generate without asking");
-    await setAgentSettings(page, "Never", s.aspect_ratio ?? "16:9", s.model);
+    settingsKept = await setAgentSettings(page, "Never", s.aspect_ratio ?? "16:9", s.model);
     rounds: for (let round = 0; round < 3; round++) {
       const todo = scenes.map((_, i) => i).filter((i) => !done.has(i));
       if (!todo.length) break;
@@ -551,7 +557,7 @@ export async function runAgentBatch(job: Job): Promise<string[]> {
         // Also after the agent's own "Switch to ..." button: that one answers a single request, not the ones after it.
         if (s.model !== asked || out.limit) {
           step(job, `switching agent to ${s.model} for the rest`);
-          await setAgentSettings(page, "Never", s.aspect_ratio ?? "16:9", s.model);
+          settingsKept = await setAgentSettings(page, "Never", s.aspect_ratio ?? "16:9", s.model);
         }
         if (!out.produced) {
           // Nano Banana 3 ran out before the first image: ask for this chunk once more, on the model just set.
@@ -668,6 +674,7 @@ export async function runAgentBatch(job: Job): Promise<string[]> {
     failed.length ? `still failed: scene ${failed.join(", ")} (use Retry)` : "",
     agentProblem ? `agent mode failed (${agentProblem}), so the images were made one by one` : "",
     agentTimedOut ? "the agent stalled and was stopped" : "",
+    settingsKept ? "" : "Flow kept putting its own image settings back, so check the shape and model of these images",
     `${done.size} of ${scenes.length} scenes came from the agent`,
     s.agent_refs?.length ? `${s.agent_refs.length} reference image(s) attached` : "",
     agentRetries ? `${agentRetries} asked again` : "",

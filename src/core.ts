@@ -457,6 +457,7 @@ export const shapes = {
       .min(1)
       .describe("What happens next, as one continuous moment: who does what, any spoken line in quotes at the moment it is said. 'Continue the scene seamlessly for N seconds' and 'keep the same characters, style and lighting' are added unless the prompt already says so."),
     seconds: z.number().int().min(3).max(10).default(8).describe("How many seconds to add, 3 to 10 per extension."),
+    silent: z.boolean().optional().describe("true asks Flow for no music, ambient noise or speech in the new part; it is not carried over from the clip."),
     max_credits: z.number().int().min(0).default(25).describe("Safety cap: nothing is generated if Flow quotes more than this. 1 credit a second on a 360p clip, 3 on a 720p one: 10 s at 720p is 30, above the default."),
     download_quality: z.enum(["original", "upscaled"]).optional(),
   },
@@ -479,6 +480,7 @@ export const shapes = {
     acknowledge_cost: z
       .literal(true)
       .describe("Must be true. Agent mode shows no credit quote before it runs; the real cost is reported on the finished job."),
+    silent: z.boolean().optional().describe("true asks Flow for no music, ambient noise or speech in the new part; it is not carried over from the clip."),
     max_credits: z.number().int().min(0).default(30).describe("Safety cap against an estimate of 30 credits (10 s at 720p). Set lower, or with too few credits left, nothing is generated."),
     download_quality: z.enum(["original", "upscaled"]).optional(),
     force: z
@@ -562,6 +564,8 @@ export const schemas = Object.fromEntries(Object.entries(shapes).map(([k, v]) =>
 };
 
 type Args<K extends keyof typeof shapes> = z.infer<z.ZodObject<(typeof shapes)[K]>>;
+
+const SILENT = " Silent video: no audio, no background music, no sound effects, no dialogue.";
 
 export const jobView = ({ id, status, params, files, attempts, credits, quoted_credits, progress, note, error, failed_scenes }: Job) => ({
   id,
@@ -741,7 +745,7 @@ export class LocalCore implements Core {
     for (const [i, { chain_previous, reference_previous, technique, techniques, angle, light, look, cinema, silent, outfit, on_screen_text, quality, ...scene }] of scenes.entries()) {
       const { ids: techIds, phrase: techPhrase } = resolvedTechs[i];
       const optics = cinemaPhrase(cinema);
-      const silence = scene.type !== "image" && silent ? " Silent video: no audio, no background music, no sound effects, no dialogue." : "";
+      const silence = scene.type !== "image" && silent ? SILENT : "";
       const phrase = [techPhrase, optics].filter(Boolean).join(" ");
       const resolvedImage = scene.type === "image" ? resolveImageModel({ model: scene.model, quality, techniques: techIds }) : undefined;
       if (resolvedImage) scene.model = resolvedImage.model;
@@ -989,18 +993,18 @@ export class LocalCore implements Core {
 
   // Lengthens a clip with Flow's own Extend, which continues it seamlessly in the same tile. The prompt is framed the way
   // that worked in the user's own tests: "Continue the scene seamlessly for N seconds ... Keep the same ... style".
-  async extend({ project, asset, prompt, seconds, max_credits, download_quality }: Args<"extend">) {
+  async extend({ project, asset, prompt, seconds, silent, max_credits, download_quality }: Args<"extend">) {
     const output_dir = projectDir(project);
     const body = prompt.trim().replace(/\.?$/, ".");
     const opening = /^\s*continue\b/i.test(body) ? "" : `Continue the scene seamlessly for ${seconds} seconds, picking up exactly where the clip ends. `;
     const keep = /\b(keep|maintain)\b[^.]*\b(same|style|look)\b/i.test(body) ? "" : " Keep the same characters, look, style, lighting and camera as the clip so far.";
-    const text = `NO SUBTITLES, NO CAPTIONS, NO TEXT OF ANY KIND ON SCREEN. ${opening}${body}${keep} NO TEXT ON SCREEN: never add subtitles, captions, titles, speech transcripts, words or letters anywhere in the picture, at any moment; any speech is heard only, never written.`;
+    const text = `NO SUBTITLES, NO CAPTIONS, NO TEXT OF ANY KIND ON SCREEN. ${opening}${body}${keep}${silent ? SILENT : ""} NO TEXT ON SCREEN: never add subtitles, captions, titles, speech transcripts, words or letters anywhere in the picture, at any moment; any speech is heard only, never written.`;
     const job = this.enqueue({ prompt: text, type: "video", max_credits, duration: seconds, extend_asset: asset, download_quality, output_dir, file_stem: this.nextStem(output_dir, "extend") });
     return { output_dir, jobs: [jobView(job)] };
   }
 
   // Flow's composer takes a start frame OR a character, never both; agent mode takes both, so this goes that way.
-  async continue_shot({ project, from_asset, prompt, attach, aspect_ratio, mode, max_credits, download_quality, force }: Args<"continue_shot">) {
+  async continue_shot({ project, from_asset, prompt, attach, aspect_ratio, mode, silent, max_credits, download_quality, force }: Args<"continue_shot">) {
     // A lost queue entry is not proof that nothing ran: when the owner process is replaced mid-job the job vanishes
     // while Flow carries on and charges for it. Re-running then spends twice, which is exactly what happened on
     // 2026-09-20. Flow's own grid is the only honest record, so ask it before starting another paid generation.
@@ -1035,7 +1039,7 @@ export class LocalCore implements Core {
     }
     const output_dir = projectDir(project);
     const job = this.enqueue({
-      prompt,
+      prompt: silent ? prompt.trim().replace(/[.!?]?$/, (end) => end || ".") + SILENT : prompt,
       type: "video",
       max_credits,
       continue_from: from_asset,
