@@ -17,11 +17,23 @@ New here? [GETTING-STARTED.md](GETTING-STARTED.md) takes you from nothing to you
 
 ---
 
+## What's changed in this fork
+
+Built on top of upstream `flow-mcp` with reliability fixes, multi-process safety, presets, and an automated test suite:
+
+- **Presets, Remotion & directing skill:** added 50 presets distilled from Higgsfield to `flow_techniques` (90 total: 18 product-video recipes, 16 camera angles, 16 lighting looks), `flow_to_remotion` for editable Remotion compositions, and the `/flow-mcp` directing skill (`skills/flow-mcp/`).
+- **Flow driver accuracy (`src/flow.ts`, `src/chrome.ts`):** tracks new results by screen position above the pre-generation grid (`newTiles` LCS alignment, `topmost` screen-order selection, sorted `scanGrid`) instead of recycled DOM order or unseen ids; exact titles win over unique prefixes; CDP-only downloads with per-tile matching, non-overwriting takes, and upscale timeout fallback; Unicode batch matching, model choice on image batches, minimised background operation, and crash/closed-tab recovery without double-spending.
+- **Window lock, queue & multi-process safety (`src/core.ts`, `src/queue.ts`, `src/server.ts`, `src/remote.ts`):** FIFO Flow window lock so direct tools wait behind running jobs instead of racing or failing with `BUSY` (without blocking pacing pauses, `flow_status`, or `flow_wait`); pins `job.project` across `flow_new_project`; counts all scene numbers of queued batches; hardens `jobs.json` (read retries, `.bad` preservation, 200-job trim keeping open/`sent` jobs, cross-port live-owner guard, `role: "none"` Flow tool refusal); fixes `flow_wait` unknown ids and `restored` clearing; tightens `continue_shot` double-spend checks; switches `RemoteCore` to `http.request` with `/api/health` preflight; hardens `/media` range handling (`416`/`404`, `stream.pipeline`, `res.headersSent`) and enforces strict Zod schemas.
+- **Leaner MCP replies & Studio panel fixes (`src/index.ts`, `studio/index.html`, `src/files.ts`, `src/media.ts`):** trims verbose job prompts in MCP replies, adds `playbook: false` to `flow_status`, compacts uncategorised `flow_techniques` (keeping full phrases for Studio), persists `#s_max`, blocks broken chain/match-previous scenes, exposes Flow's 15 Cast voices, uses server-side Unicode-safe folder/portrait names, and shares file/FFmpeg helpers across local media tools.
+- **Automated test suite & Windows verification (`tests/`):** added 54 automated tests (`npm test`) covering the headless stand-in Flow driver, film/media assembly, scene numbering, queue persistence, owner takeover, window locking, continuation guard, HTTP/MCP validation, and Studio UI; verified end to end on Windows 11.
+
+---
+
 ## What you need
 
 | | |
 |---|---|
-| **macOS or Windows 10/11** | Developed and tested on macOS. Windows is supported (Chrome, the Recycle Bin and the panel launcher all have Windows versions), but it hasn't been run on a real PC yet, so please report anything that breaks |
+| **macOS or Windows 10/11** | Tested on macOS and Windows 11 (Chrome, Recycle Bin, Studio launcher, automated test suite, and live Flow runs) |
 | **Node.js 22 or newer** | `node --version` |
 | **Google Chrome** | Any recent version |
 | **A Google account** | Free. Flow gives every account 50 credits a day; a paid Google AI plan adds more and unlocks 1080p downloads. Developed on a Pro plan |
