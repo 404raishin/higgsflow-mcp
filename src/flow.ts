@@ -293,19 +293,44 @@ const scrollDown = (page: Page): Promise<boolean> =>
 // anything that has to find the same tile again should go through here.
 // An image with a real media id is found by it, because Flow gives several images the same title.
 const MEDIA_UUID = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
-const tileOf = (page: Page, asset: FlowAsset) =>
-  asset.name && !(asset.kind === "image" && MEDIA_UUID.test(asset.id ?? ""))
-    ? page.locator(`flow-grid-tile-container[aria-label="${asset.name.replace(/"/g, '\\"')}"]`).first()
-    : mediaTile(page, asset.id!);
+// In Flow's recycling grid, DOM order is not screen order: the newest matching tile sits highest on screen, not
+// necessarily first in the DOM.
+async function topmost(locator: Locator): Promise<Locator> {
+  if ((await locator.count()) <= 1) return locator.first();
+  const index = await locator.evaluateAll((els) => {
+    let best = 0;
+    let bestTop = Infinity;
+    let bestLeft = Infinity;
+    for (let i = 0; i < els.length; i++) {
+      const box = els[i].getBoundingClientRect();
+      const top = Math.round(box.top);
+      if (top < bestTop || (top === bestTop && box.left < bestLeft)) {
+        best = i;
+        bestTop = top;
+        bestLeft = box.left;
+      }
+    }
+    return best;
+  });
+  return locator.nth(index);
+}
 
-const mediaTile = (page: Page, id: string) =>
-  page
-    .locator(
-      id.startsWith("title:")
-        ? `flow-grid-tile-container[aria-label="${id.slice(6).replace(/"/g, '\\"')}"]`
-        : `flow-grid-tile-container:has([data-media-id="${id}"]), flow-grid-tile-container:has([src*="${id}"])`,
-    )
-    .first();
+const matchingTiles = (page: Page, id: string) =>
+  page.locator(
+    id.startsWith("title:")
+      ? `flow-grid-tile-container[aria-label="${id.slice(6).replace(/"/g, '\\"')}"]`
+      : `flow-grid-tile-container:has([data-media-id="${id}"]), flow-grid-tile-container:has([src*="${id}"])`,
+  );
+
+const tileOf = (page: Page, asset: FlowAsset): Promise<Locator> =>
+  topmost(
+    asset.name && !(asset.kind === "image" && MEDIA_UUID.test(asset.id ?? ""))
+      ? page.locator(`flow-grid-tile-container[aria-label="${asset.name.replace(/"/g, '\\"')}"]`)
+      : matchingTiles(page, asset.id!),
+  );
+
+const mediaTile = (page: Page, id: string) => matchingTiles(page, id).first();
+const topMediaTile = (page: Page, id: string): Promise<Locator> => topmost(matchingTiles(page, id));
 
 // The tiles on screen, newest first, whatever order the recycling grid keeps them in.
 interface Tile {
@@ -441,7 +466,7 @@ async function waitForNewMedia(
       const unsure = ready.find((t) => !checked.has(t.id!));
       if (unsure) {
         checked.add(unsure.id!);
-        const stored = lettersOnly(await promptOf(page, unsure.id!).catch(() => ""));
+        const stored = lettersOnly(await promptOf(page, page.locator("flow-grid-tile-container").nth(unsure.at)).catch(() => ""));
         if (stored && stored !== lettersOnly(prompt)) others.add(unsure.id!);
         await clearPrompt(page);
         continue;
@@ -802,13 +827,14 @@ async function downloadMedia(page: Page, mediaId: string, targetStem: string, qu
   // A tile that has just finished rendering is still settling and the grid re-renders around it, so give it a moment.
   await scrollToTop(page);
   await pause(page, 2500);
-  const tile = mediaTile(page, mediaId);
-  await tile.waitFor({ state: "visible", timeout: 30_000 }).catch(() => {
+  const matches = matchingTiles(page, mediaId);
+  await matches.first().waitFor({ state: "visible", timeout: 30_000 }).catch(() => {
     throw new Error(
       `The finished file is in Flow but could not be found again in the grid${mediaId.startsWith("title:") ? ` (looked for "${mediaId.slice(6)}")` : ""}. ` +
         `Nothing is lost: flow_download fetches it by its title without spending credits again.`,
     );
   });
+  const tile = await topmost(matches);
   // Grab the title NOW, while the id still resolves, so the download can re-find this exact tile later even if the
   // virtualised grid unmounts and remounts it between steps.
   const title = (await tile.getAttribute("aria-label").catch(() => null)) ?? undefined;
@@ -824,11 +850,11 @@ type TileResolver = () => Promise<Locator>;
 // Download, so :has([src]) makes sure we never grab one by title.
 function tileByIdOrTitle(page: Page, id: string, title?: string): TileResolver {
   return async () => {
-    const byId = mediaTile(page, id);
-    if (await byId.count()) return byId;
+    const byId = matchingTiles(page, id);
+    if (await byId.count()) return topmost(byId);
     if (title) {
-      const byTitle = page.locator(`flow-grid-tile-container[aria-label="${title.replace(/"/g, '\\"')}"]:has([src])`).first();
-      if (await byTitle.count()) return byTitle;
+      const byTitle = page.locator(`flow-grid-tile-container[aria-label="${title.replace(/"/g, '\\"')}"]:has([src])`);
+      if (await byTitle.count()) return topmost(byTitle);
     }
     throw new Error(
       `The finished tile is no longer in the grid${title ? ` ("${title}")` : ""}. The media is still in Flow: flow_download fetches it without spending credits again.`,
@@ -1465,7 +1491,7 @@ async function saveResults(page: Page, job: Job, fresh: string[]): Promise<strin
     // later lookup - download, continue, assemble - unambiguous. Best effort: a failed rename must not lose the clip.
     const newTitle = titleFor(job, label);
     // Found again after an interruption, it can carry its new name already.
-    const renamed = id === `title:${newTitle}` || (await renameTile(page, mediaTile(page, id), newTitle).catch(() => false));
+    const renamed = id === `title:${newTitle}` || (await renameTile(page, await topMediaTile(page, id), newTitle).catch(() => false));
     if (renamed && !job.note?.includes(newTitle)) job.note = [job.note, `renamed in Flow to ${newTitle}`].filter(Boolean).join(" · ");
     await pause(page, 800);
     const stem = join(s.output_dir, label);
@@ -1480,8 +1506,8 @@ async function saveResults(page: Page, job: Job, fresh: string[]): Promise<strin
 }
 
 // The prompt Flow keeps with a tile: "Reuse prompt" puts it in the composer.
-async function promptOf(page: Page, id: string): Promise<string> {
-  const el = mediaTile(page, id);
+async function promptOf(page: Page, target: string | Locator): Promise<string> {
+  const el = typeof target === "string" ? await topMediaTile(page, target) : target;
   await hoverTile(page, el);
   await el.getByRole("button", { name: "Reuse prompt" }).click({ timeout: 6000 });
   await pause(page, 900);
@@ -1584,20 +1610,28 @@ async function scanGrid(page: Page, stopAt?: (assets: FlowAsset[]) => boolean): 
   for (let step = 0; step < 200; step++) {
     const batch = await page.evaluate(
       (js) =>
-        [...document.querySelectorAll("flow-grid-tile-container")].map((t) => ({
-          name: t.getAttribute("aria-label") ?? "",
-          // A scene (several clips on one timeline) is its own tile type; lumping it in with images made it look
-          // like a still in the Library and download as a ZIP of loose clips.
-          kind: t.querySelector("flow-scene-tile") ? ("scene" as const) : t.querySelector("flow-video-tile") ? ("video" as const) : ("image" as const),
-          id: (eval(js) as (t: Element) => string | undefined)(t),
-          // A collection sits in the grid as a tile of its own (2026-11-07). It is not media, and its thumbnail
-          // changes whenever something is added, so it would pass for a brand-new image.
-          collection: !!t.querySelector("flow-collection-tile"),
-        })),
+        [...document.querySelectorAll("flow-grid-tile-container")]
+          .map((t) => {
+            const box = t.getBoundingClientRect();
+            return {
+              top: Math.round(box.top),
+              left: box.left,
+              name: t.getAttribute("aria-label") ?? "",
+              // A scene (several clips on one timeline) is its own tile type; lumping it in with images made it look
+              // like a still in the Library and download as a ZIP of loose clips.
+              kind: t.querySelector("flow-scene-tile") ? ("scene" as const) : t.querySelector("flow-video-tile") ? ("video" as const) : ("image" as const),
+              id: (eval(js) as (t: Element) => string | undefined)(t),
+              // A collection sits in the grid as a tile of its own (2026-11-07). It is not media, and its thumbnail
+              // changes whenever something is added, so it would pass for a brand-new image.
+              collection: !!t.querySelector("flow-collection-tile"),
+            };
+          })
+          .sort((a, b) => a.top - b.top || a.left - b.left),
       TILE_ID_JS,
     );
-    for (const a of batch) {
-      if (!a.name || a.collection) continue;
+    for (const { name, kind, id, collection } of batch) {
+      if (!name || collection) continue;
+      const a: FlowAsset = { name, kind, id };
       // Images count one by one, by media id. Keyed by title, 20 pictures of one mug came back as the 5 different
       // titles Flow gave them, and the batch asked the agent to draw "missing" scenes it had already drawn.
       if (a.kind === "image" && MEDIA_UUID.test(a.id ?? "")) {
@@ -1777,7 +1811,7 @@ export async function downloadAsset(name: string, targetStem: string, quality: D
   await ensureProjectGrid(page);
   const found = await findAsset(page, name);
   if (found.kind === "scene") return downloadScene(page, found, targetStem);
-  return downloadTile(page, tileOf(page, found), targetStem, quality, found);
+  return downloadTile(page, () => tileOf(page, found), targetStem, quality, found);
 }
 
 // Moves one item in the open project to Flow's Trash. Flow keeps it there with Restore and Delete permanently, so this
@@ -1819,7 +1853,7 @@ export async function trashAsset(name: string): Promise<{ trashed: string }> {
   if (copies > 1) throw new Error(`${copies} items are called "${name}", so it isn't clear which one to trash. Rename one in Flow first.`);
   // Scan again, stopping on the tile so it stays mounted in the virtual grid (no scrollToTop before acting on it).
   await scanGrid(page, (seen) => seen.some((a) => a.name === name));
-  const tile = tileOf(page, same[0]);
+  const tile = await tileOf(page, same[0]);
   await hoverTile(page, tile);
   await tile.getByRole("button", { name: "More options" }).click();
   await page.getByRole("menuitem", { name: "Move to trash", exact: true }).click();
@@ -1835,7 +1869,7 @@ export async function trashAsset(name: string): Promise<{ trashed: string }> {
 // Nothing may be pressed while it exports - an Escape here cancelled an earlier attempt.
 async function downloadScene(page: Page, scene: FlowAsset, targetStem: string): Promise<string[]> {
   await useOwnDownloadDir(page);
-  const tile = tileOf(page, scene);
+  const tile = await tileOf(page, scene);
   await hoverTile(page, tile);
   const box = await tile.boundingBox();
   if (box) await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
@@ -1996,7 +2030,7 @@ export async function runEdit(job: Job): Promise<string[]> {
   const before = await marksNow(page);
   const found = await findAsset(page, title, "video");
 
-  const tile = tileOf(page, found);
+  const tile = await tileOf(page, found);
   await tile.scrollIntoViewIfNeeded();
   await tile.click();
   await page.waitForURL(/\/edit\//, { timeout: 20_000 });
@@ -2060,7 +2094,7 @@ export async function runExtend(job: Job): Promise<string[]> {
   await closeAgentPanel(page);
   await setAgentMode(page, false);
   const found = await findAsset(page, title, "video");
-  const tile = tileOf(page, found);
+  const tile = await tileOf(page, found);
   await tile.scrollIntoViewIfNeeded();
   await tile.click();
   await page.waitForURL(/\/edit\//, { timeout: 20_000 });
@@ -2165,7 +2199,7 @@ export async function runExtend(job: Job): Promise<string[]> {
   mkdirSync(s.output_dir, { recursive: true });
   await ensureProjectGrid(page);
   const longer = await findAsset(page, found.name, "video");
-  return downloadTile(page, tileOf(page, longer), join(s.output_dir, s.file_stem), s.download_quality ?? "original", longer, job);
+  return downloadTile(page, () => tileOf(page, longer), join(s.output_dir, s.file_stem), s.download_quality ?? "original", longer, job);
 }
 
 // The agent session panel hides the composer, so a toggle attempted underneath it does nothing at all. Leaving agent
@@ -2534,7 +2568,7 @@ export async function runContinue(job: Job): Promise<string[]> {
   try {
     // 1. Open the clip and park the playhead on its final frame, then let Flow save that frame as an image.
     job.progress = "saving the last frame";
-    const tile = tileOf(page, source);
+    const tile = await tileOf(page, source);
     await hoverTile(page, tile);
     await tile.click();
     await page.waitForURL(/\/edit\//, { timeout: 30_000 });
@@ -2551,8 +2585,9 @@ export async function runContinue(job: Job): Promise<string[]> {
     // 2. Animate the frame we just saved. Flow names it after the source and puts the newest copy at the top, and
     //    the click also flips Agent on, which is what lets a character ride along.
     job.progress = "loading the frame into the composer";
-    const frame = page.locator(`flow-grid-tile-container[aria-label="${`Saved frame from ${source.name}`.replace(/"/g, '\\"')}"]`).first();
-    await frame.waitFor({ state: "visible", timeout: 30_000 });
+    const frames = page.locator(`flow-grid-tile-container[aria-label="${`Saved frame from ${source.name}`.replace(/"/g, '\\"')}"]`);
+    await frames.first().waitFor({ state: "visible", timeout: 30_000 });
+    const frame = await topmost(frames);
     await hoverTile(page, frame);
     await frame.getByRole("button", { name: "More options" }).click();
     await pause(page, 1500);
