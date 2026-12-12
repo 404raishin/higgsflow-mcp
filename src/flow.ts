@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
@@ -191,8 +192,10 @@ async function scrollToTop(page: Page): Promise<void> {
 
 // Titles survive re-scans; the signed thumbnail URL used as a fallback handle does not (Flow re-signs it), so
 // anything that has to find the same tile again should go through here.
+// An image with a real media id is found by it, because Flow gives several images the same title.
+const MEDIA_UUID = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
 const tileOf = (page: Page, asset: FlowAsset) =>
-  asset.name
+  asset.name && !(asset.kind === "image" && MEDIA_UUID.test(asset.id ?? ""))
     ? page.locator(`flow-grid-tile-container[aria-label="${asset.name.replace(/"/g, '\\"')}"]`).first()
     : mediaTile(page, asset.id!);
 
@@ -575,9 +578,20 @@ export function stageCopy(file: string, dest: string): void {
 
 // Uploads under a unique filename so the asset can be picked unambiguously afterwards.
 // "asset:<name>" refers to something already in the Flow project (image, video, character) and skips the upload.
+// The same file used by several scenes of one project is uploaded once and reused: without this every scene added
+// another identical copy (fm-<job>-start.jpeg) to the project. Keyed by project and file content, not path: a second
+// Claude session hands its files over under a new path each call (remote.ts handOver). In memory only: a new process
+// uploads once more, then reuses that copy.
+const uploaded = new Map<string, string>();
+
 async function uploadAsset(page: Page, job: Job, file: string, label: string): Promise<string> {
   if (file.startsWith(ASSET_PREFIX)) return file.slice(ASSET_PREFIX.length).trim();
   if (!existsSync(file)) throw new Error(`File not found: ${file}`);
+  const project = /\/project\/([0-9a-f-]+)/i.exec(page.url())?.[1] ?? "";
+  const key = `${project}|${createHash("sha1").update(readFileSync(file)).digest("hex")}`;
+  const known = project ? uploaded.get(key) : undefined;
+  // If someone trashed the asset in Flow since, attaching it fails; restart the server to forget it.
+  if (known) return known;
   const name = `fm-${job.id}-${label}${extname(file).toLowerCase()}`;
   const staged = join(mkdtempSync(join(tmpdir(), "flow-mcp-")), name);
   stageCopy(file, staged);
@@ -587,6 +601,7 @@ async function uploadAsset(page: Page, job: Job, file: string, label: string): P
   await page.getByRole("menuitem", { name: "Upload", exact: true }).click();
   await (await chooser).setFiles(staged);
   await waitForUpload(page, name, 90_000);
+  if (project) uploaded.set(key, name);
   return name;
 }
 
@@ -1341,7 +1356,7 @@ export interface FlowAsset {
 }
 
 // Walks the virtualised grid from the top and collects every tile it passes. Recycled tiles sometimes have no
-// media id yet, so entries are keyed by title and the id is filled in from whichever pass saw it.
+// media id yet, so everything but a loaded image is keyed by title and the id is filled in from whichever pass saw it.
 async function scanGrid(page: Page, stopAt?: (assets: FlowAsset[]) => boolean): Promise<FlowAsset[]> {
   await dismissOverlays(page);
   await showAllMedia(page);
@@ -1365,6 +1380,12 @@ async function scanGrid(page: Page, stopAt?: (assets: FlowAsset[]) => boolean): 
     );
     for (const a of batch) {
       if (!a.name || a.collection) continue;
+      // Images count one by one, by media id. Keyed by title, 20 pictures of one mug came back as the 5 different
+      // titles Flow gave them, and the batch asked the agent to draw "missing" scenes it had already drawn.
+      if (a.kind === "image" && MEDIA_UUID.test(a.id ?? "")) {
+        seen.set(a.id!, a);
+        continue;
+      }
       const known = seen.get(a.name);
       if (!known) seen.set(a.name, a);
       else if (!known.id && a.id) known.id = a.id;
@@ -1380,7 +1401,9 @@ async function scanGrid(page: Page, stopAt?: (assets: FlowAsset[]) => boolean): 
     if (!moved) break;
     await pause(page, 700);
   }
-  return [...seen.values()];
+  // A picture still loading has no media id on the first pass and one on the next: keep only the second entry.
+  const loaded = new Set([...seen].filter(([key]) => MEDIA_UUID.test(key)).map(([, a]) => a.name));
+  return [...seen].filter(([key, a]) => a.kind !== "image" || MEDIA_UUID.test(key) || !loaded.has(a.name)).map(([, a]) => a);
 }
 
 // Characters live in their own left-nav section. With none yet, Flow shows a template chooser instead, so only
@@ -1520,7 +1543,7 @@ export async function downloadAsset(name: string, targetStem: string, quality: D
   if (!state.signedIn || !state.inProject) throw new Error(state.hint);
   const page = await getFlowPage();
   await ensureProjectGrid(page);
-  const matches = (a: FlowAsset) => a.name.toLowerCase().startsWith(name.toLowerCase());
+  const matches = (a: FlowAsset) => a.id === name || a.name.toLowerCase().startsWith(name.toLowerCase());
   const found = (await scanGrid(page, (assets) => assets.some(matches))).find(matches);
   if (!found) throw new Error(`No asset whose title starts with "${name}". Use flow_assets to list titles.`);
   if (found.kind === "scene") return downloadScene(page, found, targetStem);

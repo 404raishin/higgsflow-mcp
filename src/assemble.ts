@@ -229,7 +229,7 @@ async function probe(file: string): Promise<ClipInfo> {
 
 // Clips are normally scene-NN.mp4, but a film can also be cut from clips pulled out of Flow (clip-NN) or restyled
 // ones (edit-NN). Narration takes and previously assembled films are never treated as footage.
-function defaultClips(dir: string): string[] {
+export function defaultClips(dir: string): string[] {
   if (!existsSync(dir)) {
     throw new Error(`There's no "${basename(dir)}" folder in your films yet. Add clips with "Upload a video" or "From my films", or type the name of a folder that already has clips in it.`);
   }

@@ -8,6 +8,7 @@ import { KOKORO_DEFAULT_VOICE, KOKORO_MB, KOKORO_VOICES, kokoroReady, speakWithK
 import { extractFirstFrame, extractFrameAt, extractLastFrame } from "./chain.js";
 import { burnCaptions, captionedName, captionSetup, previewCaptions, transcribe } from "./captions.js";
 import { presenter } from "./presenter.js";
+import { toRemotion } from "./remotion.js";
 import { CLASSIC_ASPECTS, IMAGE_ASPECTS, characterLook, createCharacter, createProject, downloadAsset, downloadCollection, trashAsset, editCharacter, getFlowState, listAssets, forgetCharacter, listCharacters, rememberCharacter, runAgentBatch, runContinue, runEdit, runExtend, runGeneration } from "./flow.js";
 import { JobQueue, type Job } from "./queue.js";
 import { BIN, COMPUTER, moveToBin } from "./platform.js";
@@ -284,6 +285,25 @@ export const shapes = {
     size: z.string().regex(/^\d{2,4}x\d{2,4}$/).optional().describe("Film size. Default 1920x1080."),
     output_name: z.string().optional(),
   },
+  remotion: {
+    project: z.string().min(1).describe("Films folder the clips are in."),
+    name: z.string().min(1).optional().describe("Name of the Remotion composition. Default: the project name."),
+    remotion_dir: z.string().min(1).optional().describe("Absolute path of the Remotion project (the folder with its package.json). Remembered after the first call."),
+    clips: z
+      .array(z.object({ file: z.string().min(1).describe("Absolute path."), from: z.number().min(0).optional(), to: z.number().min(0).optional() }))
+      .optional()
+      .describe("Clips in play order, each with the seconds to keep. Default: the project's scene-NN, clip-NN and edit-NN files, whole."),
+    lines: z
+      .array(z.object({ file: z.string().min(1).describe("Absolute path of this line's recording, e.g. from flow_narrate."), text: z.string().min(1).describe("The exact words, for the subtitle."), at: z.number().min(0).optional().describe("Second it starts in the film. Default: 0.3 s after the line before.") }))
+      .optional()
+      .describe("Voice-over, one recording per line, so each line is timed to its shot."),
+    music: z.string().min(1).optional().describe("Absolute path of a music track, looped under the whole film."),
+    music_volume: z.number().min(0).max(1).optional().describe("Default 0.15."),
+    clip_volume: z.number().min(0).max(1).optional().describe("The clips' own sound. Default 0.25 under a voice-over, otherwise 1."),
+    subtitles: z.boolean().optional().describe("Show each voice line's words. Default true when there are lines."),
+    fps: z.number().int().min(12).max(60).optional().describe("Default: the first clip's own rate, which avoids judder."),
+    size: z.string().regex(/^\d{2,4}x\d{2,4}$/).optional().describe("Default 1920x1080, 1080x1920 or 1080x1080, after the first clip's shape."),
+  },
   captions: {
     ...captionFields,
     project: z.string().optional().describe("Films folder to save into. Default: the video's own folder when it is already in the films folder, otherwise 'Captions'."),
@@ -471,6 +491,7 @@ export interface Core {
   caption_preview(a: Args<"caption_preview">): Promise<unknown>;
   captions(a: Args<"captions">): Promise<unknown>;
   presenter(a: Args<"presenter">): Promise<unknown>;
+  remotion(a: Args<"remotion">): Promise<unknown>;
   caption_setup(): Promise<unknown>;
 }
 
@@ -647,7 +668,10 @@ export class LocalCore implements Core {
 
   async assets({ kind }: Args<"assets">) {
     if (this.queue.busy) throw new Error(BUSY);
-    return (await listAssets()).filter((a) => !kind || a.kind === kind).map(({ name, kind }) => ({ name, kind }));
+    const all = await listAssets();
+    // Flow reuses titles, so an image that shares one also shows its id; flow_download takes that id as the name.
+    const shared = (a: { name: string }) => all.filter((b) => b.name === a.name).length > 1;
+    return all.filter((a) => !kind || a.kind === kind).map((a) => ({ name: a.name, kind: a.kind, ...(a.id && shared(a) ? { id: a.id } : {}) }));
   }
 
   async download({ project, assets, quality, collection }: Args<"download">) {
@@ -682,6 +706,7 @@ export class LocalCore implements Core {
   caption_preview = captionPreviewHere;
   captions = captionsHere;
   presenter = presenterHere;
+  remotion = remotionHere;
   caption_setup = captionSetupHere;
 
   // Everything already downloaded, newest project first, so the panel can show past work after a restart.
@@ -899,6 +924,10 @@ export async function transcribeHere({ video, language, words }: Args<"transcrib
 
 export async function presenterHere({ project, ...a }: Args<"presenter">) {
   return presenter({ ...a, dir: projectDir(project) });
+}
+
+export async function remotionHere({ project, name, ...a }: Args<"remotion">) {
+  return toRemotion({ ...a, name: name ?? project, dir: projectDir(project) });
 }
 
 export async function captionPreviewHere(a: Args<"caption_preview">) {

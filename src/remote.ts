@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } fr
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { HOME_DIR } from "./chrome.js";
-import { captionPreviewHere, captionSetupHere, captionsHere, narrateHere, presenterHere, transcribeHere, voicesHere, type Core } from "./core.js";
+import { captionPreviewHere, captionSetupHere, captionsHere, narrateHere, presenterHere, remotionHere, transcribeHere, voicesHere, type Core } from "./core.js";
 import { stageCopy } from "./flow.js";
 import { PORT, TOKEN_FILE } from "./server.js";
 
@@ -86,6 +86,7 @@ export class RemoteCore implements Core {
   caption_preview = captionPreviewHere;
   captions = captionsHere;
   presenter = presenterHere;
+  remotion = remotionHere;
   caption_setup = captionSetupHere;
 
   // Long waits are split up so no single HTTP request outlives fetch's header timeout.

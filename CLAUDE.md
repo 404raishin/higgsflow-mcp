@@ -493,7 +493,7 @@ The preview tool could not read the project while it lived in ~/Desktop; check t
   turbo heard every Spanish/German word where small-q5_1 (190 MB) misheard "ni un solo" -> "guión solo"; word starts
   of both were within ~0.05 s of the waveform for most words; base-q5_1 detected 8/8 languages in 0.2 s. Detection
   runs once per video ("auto" has its own cache entry). UNSPACED languages (ja, zh, yue, th...) get words from
-  Intl.Segmenter over a per-character timeline built from the tokens (tokens there are word pieces: 人/工/知/能), are
+  Intl.Segmenter over a per-character timeline built from the tokens (tokens there are word pieces, often one character each), are
   joined with no space, hold 3x the words per caption and count as full-width; edited text is segmented the same way
   so alignText still matches. <html lang> is set so capitals follow the language (Turkish BİRLİKTE), RTL scripts get
   dir=rtl (checked with Arabic text: order and highlight right). The panel has a "Spoken language" select (37 languages
@@ -825,3 +825,9 @@ The preview tool could not read the project while it lived in ~/Desktop; check t
   agent set to 2.1, a 4:5 batch -> agent switched to 3, images 1817x2272 (2.1 gave 928x1152), 3 of 3 in order.
   The user's Flow tab disappeared during testing on 2026-12-07 AND 2026-12-08 (no MCP code closes tabs); both times
   it was reopened on Flow's home page with PUT <cdp>/json/new.
+- BATCH IMAGES COUNTED BY TITLE (2026-12-12): a 20-scene agent request drew 20 images, but scanGrid kept one entry per
+  title and Flow gave them 5 different titles, so the batch saw 5 and asked for the rest again. scanGrid now keys a loaded
+  image by its media id (videos and scenes still by title), flow_assets shows the id of images that share a title, and
+  flow_download accepts that id. Checked on a stand-in page only (20 of 20 found and selected), not on Flow.
+- REMOTION (2026-12-12): `flow_to_remotion` (src/remotion.ts) runs in the caller, like narration. Media files are named by
+  position (shot-01.mp4), so a redone take replaces the old one. An existing composition file is never overwritten.
