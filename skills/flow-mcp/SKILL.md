@@ -18,7 +18,7 @@ user's Flow credits. Plan on paper first, prove the look with free images, and o
 | `cartoon` | A cartoon ad or short with the same character in every shot | [references/cartoon.md](references/cartoon.md) |
 | `story` | A short film of several connected clips | [references/story.md](references/story.md) |
 | `images` | Stills only: storyboards, product angles, lighting looks. Free | [references/images.md](references/images.md) |
-| `edit` | Clips that already exist, finished in Remotion or joined quickly | [references/edit.md](references/edit.md) |
+| `edit` | Clips that already exist, finished in Remotion, cut with `flow_presenter` (talking presenter over footage), or joined quickly | [references/edit.md](references/edit.md) |
 
 - The user named a mode, or the request clearly fits one: say which one you are using and start. Do not ask.
 - `/flow-mcp` with nothing after it: ask, in the user's language. Question dialogs often hold only four choices, so

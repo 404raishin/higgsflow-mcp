@@ -56,7 +56,7 @@ Mac is the tested platform. Windows support is new and hasn't been tried on a re
 
 ---
 
-## The toolkit: 20 tools
+## The toolkit: 24 tools
 
 ### Getting set up
 
@@ -66,6 +66,7 @@ Mac is the tested platform. Windows support is new and hasn't been tried on a re
 | **Progress Watcher** | Waits and reports as each shot finishes |
 | **Cancel** | Drops something that hasn't started yet |
 | **Retry Failed** | Re-runs anything that failed, with the same settings and file names |
+| **New Project** | Starts a fresh, empty Flow project in the Flow window, optionally with a name |
 
 ### Making things
 
@@ -76,7 +77,7 @@ Mac is the tested platform. Windows support is new and hasn't been tried on a re
 | **Continue a Shot** | Picks up on the real last frame of a clip you already made, so the two play as one unbroken take and you cannot see the join. This is how you follow someone across a cut without them changing |
 | **Extend a Shot** | Makes a clip you already have longer, 3 to 10 seconds at a time, carrying straight on from where it ends. Do it again and again for one long continuous shot. It reads Flow's price first and stops if it's over your limit. Google needs a paid AI plan for this one |
 | **Restyle Clip** | Takes a clip you already made and changes it: relight it, change the weather, swap a background. Costs about 20 credits, and Flow shows no price beforehand, so this one always asks you first |
-| **Camera Move Library** | 39 ready-written camera directions: 360° orbit, crash zoom, pull-back reveal, drone fly-through, seamless loop, match cut, logo resolve, and more |
+| **Camera Move Library** | 90 ready-written prompt presets: camera moves, product shots, transitions, image commands, 18 product-video recipes, 16 camera angles, and 16 lighting looks |
 
 **One rule worth knowing before you use Continue a Shot.** Flow makes you pick one of two things, and it will not do both:
 
@@ -105,11 +106,13 @@ This is a limit in Flow itself, not something we can program around. The exact j
 
 | Name | What it does |
 |---|---|
-| **Voiceover Recorder** | Narration for free, at any length. Either Google AI Studio's text-to-speech (the same voices Flow has, and you can tell it *how* to read the line; keep that note short) or a voice already on your computer (macOS voices on a Mac, Windows' own voices on a PC) |
+| **Voiceover Recorder** | Narration for free, at any length. Either **Kokoro** (the default: 28 English voices that run on your own computer, no key and no daily limit) or Google AI Studio's text-to-speech (the same voices Flow has, and you can tell it *how* to read the line; keep that note short) |
 | **Voice List** | Every narrator available to you |
 | **Captions** | Puts the spoken words on screen, the way short-form videos do, on wide or vertical videos. Your computer listens to the video with whisper.cpp, a free speech-to-text program, and times every word itself; nothing is uploaded. Five styles: big capitals where the word being said lights up, a coloured block behind the word being said, words appearing as they're said, classic subtitles, and white words on a dark band. Each can use normal letters, ALL CAPITALS or all lowercase. Works in about 100 languages, including Japanese and Chinese (written without spaces) and Arabic and Hebrew (right to left). Also writes a subtitle file for YouTube |
 | **Word Finder** | Listens to any video or audio on your computer and writes down every word with the moment it is said. Free, nothing uploaded. Used to check a voice take said the right words, and to cut it into lines |
 | **Film Cutter** | Joins clips into one film using FFmpeg, a free video toolkit: the clips you made, or any video you pick, in the order you choose. Lays the narration on top, adds a looping music bed, and lets you turn the clips' own sound down so it doesn't drown out the voice. Sizes everything to match your best clip, and can hold the last frame if the voice runs longer than the footage. A narration can also be placed line by line, so each sentence lands exactly when its title appears |
+| **Talking Presenter** | Builds an explainer from one talking-presenter video: full frame (with an optional slow zoom) or a circle in a corner over other clips, keeping the presenter's sound throughout |
+| **Remotion Handoff** | Copies finished clips, voice lines and music into a Remotion project as an editable composition with subtitles, for films that need titles, motion graphics or later edits |
 
 ---
 

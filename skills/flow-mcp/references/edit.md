@@ -5,6 +5,7 @@
 | The film needs | Use |
 |---|---|
 | Clips in order, music, one voice-over | `flow_assemble`. One call gives an MP4 |
+| One talking presenter (full frame with zoom, or corner circle over footage) | `flow_presenter`, then `flow_assemble` for music, loudness or watermark removal |
 | Titles, subtitles, logo, motion graphics, several layers, changes later | `flow_to_remotion` |
 
 Pass `clips` yourself, in play order. Left out, both tools take every numbered clip in the folder, rejected takes included.

@@ -200,23 +200,26 @@ agree on what is running. That API listens on 127.0.0.1 only and needs a per-run
 | `flow_agent_images` | Fast image batch: hands up to 50 scenes to Flow's own Agent mode, rendered in parallel (20 images in ~204 s), 0 credits. The finished images are gathered into a Flow collection and come down as ONE ZIP of originals, checked against the batch and downloaded again if one is missing; if that step fails, the batch stops and says where the images are, and never downloads them one by one. If Agent mode cannot be used at all, the batch stops with the reason. Each image is matched back to its scene by its stored prompt, so file numbers are right in any finish order. Scenes the agent drops are re-asked of it (up to 2 rounds), then re-run one by one. `references` attaches characters, places and objects once in the agent's composer (like its + button), and `scene_references` says which scenes use which, so a whole story stays on-model; scenes made one by one keep their references |
 | `flow_edit` | Video-to-video edit of a clip already in the project (relight, weather, remove objects). Flow shows no quote first; about 20 credits for a 4 s clip |
 | `flow_extend` | Make a clip in the project longer with Flow's own Extend: 3 to 10 s at a time, continuing seamlessly from its end into the same clip, so call it again for a longer single shot. The price is read first (1 credit a second at 360p, 3 at 720p) and `max_credits` applies. Google needs a paid AI plan for this one |
-| `flow_continue` | Start a clip from the last frame of an existing one **with a character or your avatar still attached**. The composer allows a start frame or attached characters, never both, so this drives Flow's agent mode, which does both. No quote beforehand |
+| `flow_continue` | Start a clip from the last frame of an existing one through Flow's agent mode: `mode: "exact"` (default) opens on the real last frame for an invisible cut (ignoring extra references), or `mode: "likeness"` keeps a character/avatar locked with an approximate opening frame — Flow cannot do both at once. No quote beforehand |
 | `flow_character` | Create a reusable character from a description (Flow draws the portrait) or an image, with a personality and a stock voice; use it as `asset:<name>` |
 | `flow_character_edit` | Restyle an existing character in place (free) and save the new portrait; name, personality and voice are kept, so every scene referencing it updates. Pass `look` with the updated description; with only a name it re-saves the current portrait |
+| `flow_new_project` | Start a new, empty Google Flow project in the Flow window, optionally with a name. Free; characters belong to a project, so create them again in the new one |
 | `flow_characters` | List the project's characters |
-| `flow_techniques` | 39 film-technique prompt presets (camera moves, product shots, transitions, image commands); pass an id as a scene's `technique` |
+| `flow_techniques` | 90 film-technique prompt presets (camera moves, product shots, transitions, image commands, 18 product-video recipes, 16 camera angles, 16 lighting looks); pass an id as a scene's `technique` |
 | `flow_narrate` | Free narration audio, any length: `kokoro` (the default, a voice that runs on your computer, 28 voices and a `speed`), or `gemini` (Google AI Studio text-to-speech, with the same voices Flow has, plus a `style` note; falls back to Kokoro when the daily limit is used up) |
 | `flow_voices` | Narrator voices available, whether Kokoro's model is downloaded yet, and whether a Google key is set up |
 | `flow_captions` | Burn spoken-word captions into any video, landscape or vertical, in one of five styles, at any height and size, in normal, capital or lowercase letters, in about 100 languages; returns the transcript so a misheard word can be fixed and the call repeated (local whisper.cpp, Chrome and FFmpeg, no credits) |
 | `flow_transcribe` | Hear the words in any video or audio on your computer, with each word's start and end time (local whisper.cpp, free) |
 | `flow_assemble` | Join clips into one MP4 (a project's clips, or any you list, in order) with optional music and voiceover, and separate volume for the clips' own sound. A voiceover can also be built line by line (`voice_lines`), each line cut from a take and placed at its own moment, for narration timed to on-screen titles (local FFmpeg, no credits) |
+| `flow_presenter` | Build an explainer from one talking-presenter video: full frame (with optional slow zoom) or a circle in a corner over other clips, with the presenter's sound throughout (local FFmpeg, no credits) |
 | `flow_to_remotion` | Put finished clips, voice lines and music into a Remotion project as an editable composition with subtitles, for films that need titles, graphics or later changes (local, no credits) |
 
 **Continuity between shots:** `chain_previous` (this clip starts on the last frame of the previous
 one), `first_frame` + `last_frame` (animate between two stills you chose), `reference_images` (keep a
-character or product consistent). Flow's *composer* takes either frames or references, never both, so
-when you need a start frame **and** a character locked together, use `flow_continue`, which goes through
-Flow's agent mode and does both.
+character or product consistent). `flow_continue` continues an existing Flow clip through Flow's agent
+mode in either `exact` mode (opens on the exact last frame, ignoring extra references) or `likeness`
+mode (keeps a character or avatar locked, with an approximate opening frame) — Flow does not combine
+both at once.
 
 Output lands in `~/flow-mcp-out/<project>/scene-NN.ext`.
 
@@ -245,8 +248,8 @@ key → Save key**. It's checked with Google before it's saved, and stored only 
   Chrome window always shows Flow in English (it adds `?hl=en` to the address). Your account's own
   language setting is never changed, and prompts can be written in any language.
 - Environment variables: `GEMINI_API_KEY`, `FLOW_MCP_PORT` (8787), `FLOW_MCP_OUTPUT`,
-  `FLOW_MCP_HOME`, `FLOW_MCP_CDP_PORT` (9333), `FLOW_MCP_CHROME`, `FLOW_MCP_PAUSE_MIN_S`,
-  `FLOW_MCP_PAUSE_MAX_S`, `FLOW_MCP_WINDOW` (`show` keeps the Flow window open).
+  `FLOW_MCP_HOME`, `FLOW_MCP_CDP_PORT` (9333), `FLOW_MCP_CHROME`, `FLOW_MCP_FFMPEG`, `FLOW_MCP_WHISPER`,
+  `FLOW_MCP_PAUSE_MIN_S`, `FLOW_MCP_PAUSE_MAX_S`, `FLOW_MCP_WINDOW` (`show` keeps the Flow window open).
 - The Flow window goes down to the taskbar by itself and works from there. Closing its tab during a job does not lose
   the job: the server opens it again and looks for the result in Flow instead of paying twice.
 - Jobs are kept on disk. If the app that runs Flow closes, another open app takes over within about 10 seconds. With no
