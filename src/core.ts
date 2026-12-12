@@ -126,7 +126,10 @@ const captionFields = {
 };
 
 export const shapes = {
-  status: { detailed: z.boolean().default(true).describe("false skips the plan/credits readout, which briefly opens Flow's account panel.") },
+  status: {
+    detailed: z.boolean().default(true).describe("false skips the plan/credits readout, which briefly opens Flow's account panel."),
+    playbook: z.boolean().default(true).describe("false omits the prompt playbook (~10 KB) once you already have it in this session."),
+  },
   generate: {
     project: z.string().min(1).describe("Folder name for the downloaded clips, e.g. 'HotelPromo'."),
     scenes: z.array(sceneSchema).min(1).max(100),

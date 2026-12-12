@@ -143,7 +143,7 @@ async function dismissOverlays(page: Page): Promise<void> {
 // disabled until the last slide has been shown, so the page behind it cannot be used and every step waits out its
 // timeout. This pages through the slides and presses Get started; if that never enables, View all changelogs closes
 // it and the project is loaded again.
-export async function closeWhatsNew(page: Page): Promise<boolean> {
+async function closeWhatsNew(page: Page): Promise<boolean> {
   const modal = page.locator("flow-change-log-modal");
   if (!(await modal.count().catch(() => 0))) return false;
   if (process.env.FLOW_MCP_DEBUG) console.error("[flow-mcp] closing Flow's What's new popup");
@@ -389,7 +389,7 @@ const marksNow = async (page: Page): Promise<string[]> => (await topTiles(page))
 // grid and other people's pictures for the result, and never saw a new clip that Flow gave the title of an old one. So
 // the old tiles are found again as a row, in their order, and whatever sits above them is new.
 // `unsure`: a tile that was above them is gone or has another name, so one of the new ones may be that one.
-export async function newTiles(page: Page, before: string[]): Promise<{ tiles: Tile[]; unsure: boolean } | undefined> {
+async function newTiles(page: Page, before: string[]): Promise<{ tiles: Tile[]; unsure: boolean } | undefined> {
   if (await page.evaluate(() => [...document.querySelectorAll(".page-container")].some((e) => e.scrollTop > 0))) return undefined;
   const now = await topTiles(page);
   const marks = now.map(markOf);
@@ -570,9 +570,9 @@ async function pickAspect(page: Page, ratio: string, scope?: Locator): Promise<v
 // default to latest"). The menu then held Nano Banana Pro, 2 Lite and 2.1 - the plain "Nano Banana 2" was gone, and
 // asking for it by name picked whichever came first. The newest is the highest version number that is not a Lite model,
 // read from Flow's own menu, so a later 2.2 or 3 is picked with no code change.
-export const LATEST_IMAGE_MODEL = "latest";
+const LATEST_IMAGE_MODEL = "latest";
 const LEGACY_IMAGE_MODEL = /^\s*(nano banana( 2)?|latest)?\s*$/i;
-export function newestNanoBanana(names: string[]): number {
+function newestNanoBanana(names: string[]): number {
   const version = (n: string) => /nano banana\s+(\d+(?:\.\d+)*)/i.exec(n)?.[1]?.split(".").map(Number);
   let best = -1;
   names.forEach((n, i) => {
@@ -762,7 +762,7 @@ async function optionByName(list: Locator, name: string): Promise<Locator | unde
 
 // The frame pickers attach on click; the ingredients picker only previews and needs "Add to prompt".
 // Option names are "<asset name>" or "<asset name> Image|Video", so match on the prefix.
-export async function attachAsset(page: Page, opener: Locator, assetName: string): Promise<void> {
+async function attachAsset(page: Page, opener: Locator, assetName: string): Promise<void> {
   const list = page.getByRole("listbox", { name: "Asset list" });
   const all = page.getByRole("tab", { name: "All", exact: true });
   const shows = (l: Locator, ms: number) => l.waitFor({ state: "visible", timeout: ms }).then(() => true, () => false);
@@ -977,7 +977,7 @@ function unpackTakes(zip: string, targetStem: string): string[] {
 // each named "<title with _>_<first 8 characters of its media id>.jpg". 1 image came down in 1.2 s.
 const SELECT_KEY = process.platform === "darwin" ? "Meta" : "Control";
 
-export class CollectionError extends Error {}
+class CollectionError extends Error {}
 
 const collectionEntry = (page: Page, name: string) =>
   page.getByRole("list", { name: "Collections" }).getByRole("button", { name, exact: true });
@@ -1156,7 +1156,7 @@ function unpackCollection(zip: string, dir: string, wanted?: { id: string; stem:
 // Moves these grid images into the collection `name` and fetches them all in one ZIP, each saved as its stem.
 // Never falls back to another way of downloading (the user's rule: a failed step stops and says so): it throws a
 // CollectionError naming where the images are.
-export async function collectAndDownload(page: Page, job: Job | undefined, name: string, wanted: { id: string; stem: string }[]): Promise<Map<string, string>> {
+async function collectAndDownload(page: Page, job: Job | undefined, name: string, wanted: { id: string; stem: string }[]): Promise<Map<string, string>> {
   try {
     return await collectAndDownloadOnce(page, job, name, wanted);
   } catch (err) {
@@ -1421,7 +1421,7 @@ async function ensureProjectGrid(page: Page): Promise<void> {
 }
 
 // Drives one generation in the Flow tab and returns the downloaded file paths.
-export async function runGeneration(job: Job): Promise<string[]> {
+async function runGeneration(job: Job): Promise<string[]> {
   const page = await jobPage(job);
   const s = job.params;
 
@@ -2018,7 +2018,7 @@ const EDIT_TIMEOUT_MS = 10 * 60_000;
 
 // Video-to-video edit in Flow's edit view ("make it sunset", "remove the cup"). Flow shows no quote here, so the
 // cost is measured from the balance instead (a 4 s Omni clip cost 20 credits). The result is a new tile.
-export async function runEdit(job: Job): Promise<string[]> {
+async function runEdit(job: Job): Promise<string[]> {
   const page = await jobPage(job);
   const s = job.params;
   const title = s.edit_asset!;
@@ -2084,7 +2084,7 @@ export async function runEdit(job: Job): Promise<string[]> {
 // "Extend Length" slider (3-10, value = seconds) with a quote. Flow adds the new seconds to the SAME clip and the same
 // grid tile (no new tile), so the finished file is that tile downloaded again: 3 s + 3 s came back as one 6.0 s clip
 // with a seamless join. Escape with no menu open leaves the editor, so popovers are closed by clicking their trigger.
-export async function runExtend(job: Job): Promise<string[]> {
+async function runExtend(job: Job): Promise<string[]> {
   const page = await jobPage(job);
   const s = job.params;
   const title = s.extend_asset!;
@@ -2296,7 +2296,7 @@ const words = (text: string) =>
 
 // Returns, per scene, the indexes of the tiles that belong to it (best match first). A tile counts when at least
 // half of the scene's meaningful words appear in the prompt Flow stored for that tile.
-export function matchScenes(scenes: string[], prompts: string[]): number[][] {
+function matchScenes(scenes: string[], prompts: string[]): number[][] {
   // Words that most scenes share (a long common style paragraph) say nothing about WHICH scene a picture is, and they
   // drowned the distinctive ones: 8 scenes sharing one style text matched 1 of 7 pictures (2026-11-07). Match on what
   // is particular to each scene.
@@ -2557,7 +2557,7 @@ async function deliver(
 // Flow's composer offers Frames OR Ingredients, never both, but agent mode does both, and this is the route the user
 // demonstrated: save the clip's last frame, Animate that image (which switches Flow into agent mode by itself), then
 // add the avatar or character as a second chip. Verified step by step against the live UI on 2026-09-20.
-export async function runContinue(job: Job): Promise<string[]> {
+async function runContinue(job: Job): Promise<string[]> {
   const page = await jobPage(job);
   const s = job.params;
   const balance = await readCredits(page).catch(() => undefined);
@@ -2676,7 +2676,7 @@ async function restoreAgent(page: Page): Promise<void> {
   if (await clear.isVisible().catch(() => false)) await clear.click().catch(() => {});
 }
 
-export async function runAgentBatch(job: Job): Promise<string[]> {
+async function runAgentBatch(job: Job): Promise<string[]> {
   const page = await jobPage(job);
   const s = job.params;
   const scenes = s.agent_scenes!;

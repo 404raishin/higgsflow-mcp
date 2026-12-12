@@ -114,3 +114,57 @@ test("strict schemas refuse unknown options in both HTTP API and MCP tools (incl
   const okGen = await client.call("flow_generate", { project: "P", scenes: [{ prompt: "a", type: "image" }] });
   assert.equal(okGen.error, false);
 });
+
+test("MCP replies shorten job prompts, support status playbook:false, and compact uncategorised techniques while keeping full panel list", async (t) => {
+  const home = scratch(t);
+  const port = await freePort();
+  const client = await startClient(t, { home, port });
+  const token = readFileSync(join(home, "token"), "utf8").trim();
+
+  // 1. 50 video scenes with long prompts -> shortened prompts in MCP reply.
+  const longPrompt = "A bright yellow tram rolls slowly down a cobblestone hillside street at golden hour while commuters wave from the open windows";
+  const scenes = Array.from({ length: 50 }, (_, i) => ({ prompt: `Shot ${i + 1}: ${longPrompt}`, type: "video", reference_images: ["asset:Pip"] }));
+  const gen = await client.call("flow_generate", { project: "Big", scenes });
+  assert.equal(gen.error, false);
+  assert.ok(gen.text.length < 18_000, `expected compact 50-scene reply, got ${gen.text.length} chars`);
+  const parsed = JSON.parse(gen.text);
+  assert.equal(parsed.jobs.length, 50);
+  assert.ok(!parsed.jobs[0].prompt.startsWith("NO SUBTITLES"));
+  assert.ok(parsed.jobs[0].prompt.length <= 80);
+
+  // 2. flow_techniques without category returns ids/categories/names only; with category returns full phrases; HTTP API keeps full list for panel.
+  const techShort = await client.call("flow_techniques", {});
+  assert.equal(techShort.error, false);
+  const shortList = JSON.parse(techShort.text);
+  assert.equal(shortList.length, 90);
+  assert.equal(shortList[0].phrase, undefined);
+  assert.ok(shortList[0].id && shortList[0].name && shortList[0].category);
+
+  const techCat = await client.call("flow_techniques", { category: "camera" });
+  const catList = JSON.parse(techCat.text);
+  assert.ok(catList.length > 0 && typeof catList[0].phrase === "string");
+
+  const panelTech = await fetch(`http://127.0.0.1:${port}/api/techniques`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-flow-token": token },
+    body: "{}",
+  }).then((r) => r.json());
+  assert.equal(panelTech.length, 90);
+  assert.equal(typeof panelTech[0].phrase, "string");
+
+  // 3. flow_status playbook:false omits the ~10 KB playbook.
+  const stub = createServer((req, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    if (req.url === "/api/health") return res.end('{"name":"flow-mcp"}');
+    res.end(JSON.stringify({ flow: { url: "https://flow.google.com/", signedIn: true, inProject: false }, pacing: null, output_root: home, jobs: [] }));
+  });
+  await new Promise((r) => stub.listen(0, "127.0.0.1", r));
+  t.after(() => stub.close());
+  const stubHome = scratch(t);
+  writeFileSync(join(stubHome, "token"), "t");
+  const c2 = await startClient(t, { home: stubHome, port: stub.address().port });
+  const withBook = JSON.parse((await c2.call("flow_status", {})).text);
+  assert.ok(withBook.playbook && typeof withBook.playbook === "object");
+  const withoutBook = JSON.parse((await c2.call("flow_status", { playbook: false })).text);
+  assert.equal(withoutBook.playbook, undefined);
+});

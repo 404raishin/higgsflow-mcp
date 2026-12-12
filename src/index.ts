@@ -64,10 +64,29 @@ const studio = role === "none" || refusedReason ? undefined : `http://127.0.0.1:
 
 const server = new McpServer({ name: "flow-mcp", version: "0.2.0" });
 
+const shortPrompt = (prompt: string) => {
+  const clean = prompt.replace(/^NO SUBTITLES, NO CAPTIONS, NO TEXT OF ANY KIND ON SCREEN\.\s*/i, "").replace(/\s+/g, " ").trim();
+  return clean.length > 80 ? `${clean.slice(0, 79)}…` : clean;
+};
+
+const compactJob = (job: unknown) => {
+  if (!job || typeof job !== "object") return job;
+  const j = job as Record<string, unknown>;
+  return typeof j.prompt === "string" ? { ...j, prompt: shortPrompt(j.prompt) } : j;
+};
+
+const compactJobs = (data: unknown): unknown => {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return data;
+  const obj = data as Record<string, unknown>;
+  if (Array.isArray(obj.jobs)) return { ...obj, jobs: obj.jobs.map(compactJob) };
+  if (typeof obj.prompt === "string" && typeof obj.scene === "string") return compactJob(obj);
+  return obj;
+};
+
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
 const reply = async (work: Promise<unknown>, extra: object = {}): Promise<ToolResult> => {
   try {
-    const data = await work;
+    const data = compactJobs(await work);
     const body = Array.isArray(data) ? data : { ...(data as object), ...extra };
     return { content: [{ type: "text", text: JSON.stringify(body, null, 2) }] };
   } catch (err) {
@@ -139,11 +158,16 @@ server.registerTool(
   {
     title: "Flow status",
     description:
-      "Check the Flow Chrome session (signed in, project open, plan, credits left) and the generation queue. Call this first; it says what the user must fix before generating, and returns the prompt playbook.",
+      "Check the Flow Chrome session (signed in, project open, plan, credits left) and the generation queue. Call this first; it says what the user must fix before generating, and returns the prompt playbook (pass playbook: false on later checks once you have it).",
     inputSchema: schemas.status,
     annotations: { readOnlyHint: true, openWorldHint: true },
   },
-  (args) => reply(core.status(args), { studio, playbook: PLAYBOOK, ...(tasks.size ? { slow_calls: [...tasks.values()].map(({ result, ...t }) => t) } : {}) }),
+  (args) =>
+    reply(core.status(args), {
+      studio,
+      ...(args.playbook ? { playbook: PLAYBOOK } : {}),
+      ...(tasks.size ? { slow_calls: [...tasks.values()].map(({ result, ...t }) => t) } : {}),
+    }),
 );
 
 server.registerTool(
@@ -326,11 +350,16 @@ server.registerTool(
   {
     title: "Film technique presets",
     description:
-      "List ready-made prompt phrases for camera moves, product shots, first→last-frame transitions, image commands, and presets distilled from Higgsfield: 18 product-video recipes (category recipe; start from a clean product frame, see img-product-start-frame), 16 camera angles and 16 lighting looks. Pass an id as a scene's `technique` in flow_generate.",
+      "List ready-made prompt phrases for camera moves, product shots, first→last-frame transitions, image commands, and presets distilled from Higgsfield: 18 product-video recipes (category recipe; start from a clean product frame, see img-product-start-frame), 16 camera angles and 16 lighting looks. Pass an id as a scene's `technique` in flow_generate. Without `category` this returns ids, categories and names only; pass a `category` to read the full phrases.",
     inputSchema: schemas.techniques,
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   },
-  (args) => reply(core.techniques(args)),
+  (args) =>
+    reply(
+      core.techniques(args).then((list) =>
+        args.category ? list : (list as { id: string; category: string; name: string }[]).map(({ id, category, name }) => ({ id, category, name })),
+      ),
+    ),
 );
 
 server.registerTool(

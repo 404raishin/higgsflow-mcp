@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 
-export const FLOW_URL = "https://flow.google.com/";
+const FLOW_URL = "https://flow.google.com/";
 // Flow's buttons are found by their English names ("Start generation", "Download"...), so Flow has to show in English
 // whatever language the Google account uses. `hl=en` on the address does that: `hl=es` turned every label Spanish on
 // an English account (2026-10-13), the choice holds through Flow's in-app navigation, and the browser's own language
@@ -17,7 +17,7 @@ export const inEnglish = (url: string): string => {
 const FLOW_HOSTS = /^https:\/\/(flow\.google\.com|labs\.google\/fx)/;
 export const HOME_DIR = process.env.FLOW_MCP_HOME ?? join(homedir(), ".flow-mcp");
 export const PROFILE_DIR = join(HOME_DIR, "chrome-profile");
-export const CDP_PORT = Number(process.env.FLOW_MCP_CDP_PORT ?? 9333);
+const CDP_PORT = Number(process.env.FLOW_MCP_CDP_PORT ?? 9333);
 const CDP_URL = `http://127.0.0.1:${CDP_PORT}`;
 
 const CHROME_PATHS = [
@@ -142,7 +142,7 @@ async function launchChrome(): Promise<void> {
   throw new Error(`Chrome started but CDP port ${CDP_PORT} never came up.`);
 }
 
-export async function getBrowser(): Promise<Browser> {
+async function getBrowser(): Promise<Browser> {
   if (browser?.isConnected()) return browser;
   if (!(await cdpUp())) await launchChrome();
   try {
@@ -224,7 +224,7 @@ async function findFlowPage(): Promise<Page> {
 
 // Reloads Flow in English when it is showing in another language (a page the user opened by hand, or Flow redirecting
 // to an address without hl). Sign-in pages are left alone.
-export async function ensureEnglish(page: Page): Promise<void> {
+async function ensureEnglish(page: Page): Promise<void> {
   if (!/^https:\/\/flow\.google\.com\//.test(page.url())) return;
   const lang = () => page.evaluate(() => document.documentElement.lang).catch(() => "");
   const now = await lang();
