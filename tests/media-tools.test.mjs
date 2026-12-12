@@ -106,7 +106,10 @@ test("flow_presenter shrink keeps presenter visible inside ring (no solid yellow
       output_name: "double-voice-test",
       hold_last_frame: false,
     });
-    assert.ok(film.warning && /Voiceover is layered/.test(film.warning), `expected double-voice warning, got: ${film.warning}`);
+    assert.ok(film.warning && /Voiceover is layered.*clip 1 /.test(film.warning), `expected double-voice warning, got: ${film.warning}`);
+    // A line that starts after the talking clip has ended lies over nothing.
+    const after = await assemble({ dir: outDir, clips: [presClip, presClip], trims: [null, { volume: 0 }], voice_lines: [{ file: voFile, at: 3.3 }], output_name: "voice-after", hold_last_frame: false });
+    assert.equal(after.warning, undefined);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

@@ -339,7 +339,7 @@ export async function assemble(o: AssembleOptions): Promise<Film> {
   const part = join(o.dir, `${stem}.${basename(work)}.part`);
   try {
     const voice = o.voice_lines?.length ? await voiceTrack(o.voice_lines, join(work, "voice.wav")) : undefined;
-    const film = await cut({ ...o, voiceover: voice?.file ?? o.voiceover }, clips, part, work);
+    const film = await cut({ ...o, voiceover: voice?.file ?? o.voiceover }, clips, part, work, voice?.lines);
     const output = putInPlace(part, inputs.some((f) => samePath(f, wanted)) ? freeName(wanted) : wanted);
     // Captions are timed from <film>-voice.wav, so that has to be the voice of this cut and no other.
     const track = output.replace(/\.mp4$/, "-voice.wav");
@@ -352,7 +352,7 @@ export async function assemble(o: AssembleOptions): Promise<Film> {
   }
 }
 
-async function cut(o: AssembleOptions, footage: string[], output: string, work: string): Promise<Pick<Film, "duration" | "held_last_frame" | "loudness" | "watermark" | "warning">> {
+async function cut(o: AssembleOptions, footage: string[], output: string, work: string, voiceLines?: { at: number; seconds: number }[]): Promise<Pick<Film, "duration" | "held_last_frame" | "loudness" | "watermark" | "warning">> {
   const clips = [...footage];
   // A clip lasts as long as its PICTURE; its sound is trimmed to that below.
   const measure = async (file: string) => {
@@ -601,9 +601,17 @@ async function cut(o: AssembleOptions, footage: string[], output: string, work: 
       lufs = await integratedLoudness(output);
     }
   }
+  // Only the clips a spoken line really lies over: with the narration over the last shots, the talking ones are fine.
+  const spoken = voiceLines ?? (o.voiceover ? [{ at: 0, seconds: (await probe(o.voiceover, false)).duration }] : []);
+  let begins = 0;
+  const under = infos.flatMap((info, i) => {
+    const from = begins;
+    begins += info.duration;
+    return info.hasAudio && windows[i].volume > 0 && spoken.some((l) => Math.min(l.at + l.seconds, begins) - Math.max(l.at, from) > 0.2) ? [i + 1] : [];
+  });
   const doubleVoiceWarning =
-    o.voiceover && (o.clip_volume ?? 1) > 0 && infos.some((info, i) => info.hasAudio && windows[i].volume > 0)
-      ? "Voiceover is layered on top of clips that already contain audio (clip_volume > 0). For talking Flow clips or flow_presenter outputs, set clip_volume: 0 (or trims[i].volume = 0) to avoid two voices talking over each other."
+    (o.clip_volume ?? 1) > 0 && under.length
+      ? `Voiceover is layered on top of the own sound of clip ${under.join(", ")} (counting from 1). If someone talks there, set that clip's trims volume to 0 (or clip_volume: 0) so two voices do not talk over each other.`
       : undefined;
   return {
     duration: infos.reduce((sum, i) => sum + i.duration, 0) + hold, held_last_frame: Number(hold.toFixed(2)),

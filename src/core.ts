@@ -86,7 +86,7 @@ const sceneSchema = z
   silent: z
     .boolean()
     .optional()
-    .describe("Video only: true requests a completely silent clip (no generated music, ambient noise, or speech) — ideal for product ads and clips meant for external voice-over or music."),
+    .describe("Video only: true asks Flow for a silent clip (no music, ambient noise or speech) — ideal for product ads and clips meant for external voice-over or music. A faint noise can remain in the file: flow_assemble with that clip's trims volume at 0 makes it truly silent."),
   on_screen_text: z
     .boolean()
     .optional()
@@ -545,8 +545,8 @@ export const shapes = {
   contact_sheet: {
     video: z.string().min(1).describe("Absolute path of a local video clip (.mp4, .mov, .webm) to inspect."),
     start_seconds: z.number().min(0).optional().describe("Where to start sampling, seconds. Default 0."),
-    seconds: z.number().min(0.2).max(30).optional().describe("How many seconds to sample. Default: fills the grid (3 s at 8 fps on 6x4)."),
-    fps: z.number().min(1).max(24).optional().describe("Frames per second to sample. Default 8."),
+    seconds: z.number().min(0.2).max(600).optional().describe("How many seconds to sample. Default: fills the grid (3 s at 8 fps on 6x4)."),
+    fps: z.number().min(0.1).max(24).optional().describe("Frames per second to sample. Default 8. Below 1 looks over a whole film: 0.5 is one picture every 2 s."),
     columns: z.number().int().min(1).max(10).optional().describe("Grid columns. Default 6."),
     rows: z.number().int().min(1).max(10).optional().describe("Grid rows. Default 4."),
     tile_width: z.number().int().min(120).max(640).optional().describe("Width of each thumbnail in pixels. Default 320."),

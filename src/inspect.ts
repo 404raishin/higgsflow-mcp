@@ -41,7 +41,7 @@ export async function contactSheet(o: ContactSheetOptions): Promise<{
   const start = Math.max(0, Math.min(o.start_seconds ?? 0, Math.max(0, info.picture - 0.1)));
   const cols = Math.max(1, Math.min(10, o.columns ?? 6));
   const rows = Math.max(1, Math.min(10, o.rows ?? 4));
-  const fps = Math.max(1, Math.min(24, o.fps ?? 8));
+  const fps = Math.max(0.1, Math.min(24, o.fps ?? 8));
   const tileW = Math.max(120, Math.min(640, o.tile_width ?? 320));
   const maxSpan = (cols * rows) / fps;
   const span = Math.min(o.seconds ?? maxSpan, Math.max(0.2, info.picture - start));
