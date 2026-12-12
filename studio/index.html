@@ -467,7 +467,7 @@ const S = Object.assign(structuredClone(DEFAULTS), JSON.parse(localStorage.getIt
 const save = () => localStorage.setItem("flow-studio-v2", JSON.stringify(S));
 if (!["kokoro", "gemini"].includes(S.narrate.engine)) S.narrate.engine = "kokoro"; // the computer-voice engine is gone
 if (!VIDEO_COST[S.shots.model]) S.shots.model = DEFAULTS.shots.model; // Omni 1.1, Veo Fast and Veo Quality left Flow on 2026-12-05
-let TECH = [], VOICES = { kokoro: [], gemini: [] }, CAST = [], LIB = [], GAL = [], castImage = null, pickTarget = null, busy = false;
+let TECH = [], VOICES = { kokoro: [], gemini: [], flow: [] }, CAST = [], LIB = [], GAL = [], castImage = null, pickTarget = null, busy = false, lastFolder = "";
 
 /* ---------- tabs ---------- */
 function showTab(name) {
@@ -582,7 +582,9 @@ function renderCast() {
         <button class="btn small ghost" data-castuse="${esc(c.name)}">Use</button><button class="btn small ghost" data-castedit="${esc(c.name)}">Edit</button></div>`).join("")
     : `<p class="empty">No characters yet — describe one below and Flow will draw it.</p>`;
   const slot = $('[data-slot="cast"]'); if (slot) slot.outerHTML = slotHtml("cast", 0, castImage, "Picture instead of a description");
-  $("#castVoice").innerHTML = `<option value="">No voice</option>` + (VOICES.gemini ?? []).map((v) => `<option value="${v.name}">${v.name} — ${v.description}</option>`).join("");
+  const voicePick = $("#castVoice").value;
+  $("#castVoice").innerHTML = `<option value="">No voice</option>` + (VOICES.flow ?? []).map((v) => `<option value="${v.name}">${v.name} — ${v.description}</option>`).join("");
+  if (voicePick) $("#castVoice").value = voicePick;
 }
 $("#castList").addEventListener("click", async (e) => {
   const use = e.target.closest("[data-castuse]"), edit = e.target.closest("[data-castedit]");
@@ -601,12 +603,7 @@ $("#castList").addEventListener("click", async (e) => {
     catch (err) { toast(err.message, true); }
   }
 });
-async function loadCast() {
-  const names = await api("characters");
-  const outs = await api("outputs").catch(() => ({ projects: [] }));
-  const cast = outs.projects.find((p) => p.name === "_cast");
-  return names.map((c) => ({ ...c, portrait: cast?.files.find((f) => f.name.toLowerCase().startsWith(c.name.toLowerCase().replace(/[^\w.-]+/g, "_").slice(0, 8)))?.path }));
-}
+const loadCast = () => api("characters");
 $("#castReload").onclick = async () => { if (!guard()) return; try { CAST = await loadCast(); renderCast(); toast(`${CAST.length} character(s)`); } catch (err) { toast(err.message, true); } };
 $("#castCreate").onclick = async () => {
   if (!guard()) return;
@@ -742,7 +739,7 @@ $("#n_go").onclick = async () => {
     {
       $("#n_out").innerHTML = `<audio controls src="${media(out.output)}&t=${Date.now()}"></audio>${out.note ? `<p class="empty" style="margin-top:8px;color:var(--warn)">${esc(out.note)}</p>` : ""}<p class="empty" style="margin-top:8px">${out.duration.toFixed(1)}s · ${esc(out.voice)} · free · ${esc(out.output)}</p>
         <div class="rowbtns"><button class="btn small" data-usevo="${esc(out.output)}">Use in Cut</button></div>`;
-      loadGallery();
+      loadGallery(folderOf(out.output.replace(/[\\/][^\\/]+$/, "")));
     }
   } catch (err) { $("#n_out").innerHTML = `<p class="empty" style="color:var(--bad);white-space:pre-wrap">${esc(err.message)}</p>`; toast(err.message, true); }
   b.disabled = false; b.textContent = "Record take";
@@ -768,7 +765,7 @@ $("#e_go").onclick = async () => {
   if (!asset) return toast("Load and pick a clip first.", true);
   if (!change) return toast("Describe what to change.", true);
   if (!confirm("Flow gives no price before an edit. A 4-second clip cost 20 credits when measured. Continue?")) return;
-  try { await api("edit", { project: $("#e_project").value.trim() || "MyFilm", asset, prompt: change, acknowledge_cost: true }); $("#e_info").textContent = "Queued — watch the Monitor."; poll(); }
+  try { const out = await api("edit", { project: $("#e_project").value.trim() || "MyFilm", asset, prompt: change, acknowledge_cost: true }); rememberFolder(out.output_dir); $("#e_info").textContent = "Queued — watch the Monitor."; poll(); }
   catch (err) { $("#e_info").textContent = err.message; toast(err.message, true); }
 };
 
@@ -789,7 +786,7 @@ $("#k_go").onclick = async () => {
   if (!confirm("Flow gives no price before this one. At its current rates a 10-second clip is about 30 credits at 720p. Continue?")) return;
   const cast = $("#k_cast").value.trim();
   try {
-    await api("continue_shot", {
+    const out = await api("continue_shot", {
       project: $("#k_project").value.trim() || "MyFilm",
       from_asset: asset,
       prompt,
@@ -797,6 +794,7 @@ $("#k_go").onclick = async () => {
       attach: mode === "likeness" && cast ? [cast] : undefined,
       acknowledge_cost: true,
     });
+    rememberFolder(out.output_dir);
     $("#k_info").textContent = "Queued — watch the Monitor.";
     poll();
   } catch (err) { $("#k_info").textContent = err.message; toast(err.message, true); }
@@ -851,7 +849,7 @@ $("#c_go").onclick = async () => {
     $("#c_out").innerHTML = `<video controls playsinline src="${media(out.output)}&t=${Date.now()}" style="width:100%;border-radius:12px;background:#000"></video>
       <p class="empty" style="margin-top:8px">${out.clips.length} clip(s) · ${out.duration.toFixed(1)}s${out.held_last_frame ? ` · last frame held ${out.held_last_frame}s for the narration` : ""}<br>${esc(out.output)}</p>
       <div class="rowbtns"><button type="button" class="btn small" data-capthis="${esc(out.output)}">Add captions to this film</button></div>`;
-    loadGallery();
+    loadGallery(folderOf(out.output.replace(/[\\/][^\\/]+$/, "")));
   } catch (err) { $("#c_out").innerHTML = `<p class="empty" style="color:var(--bad)">${esc(err.message)}</p>`; toast(err.message, true); }
   b.disabled = false; b.textContent = "Assemble film";
 };
@@ -1004,7 +1002,7 @@ $("#cap_go").onclick = async () => {
     const out = await api("captions", capOpts());
     $("#cap_out").innerHTML = `<video controls playsinline src="${media(out.output)}&t=${Date.now()}" style="width:100%;max-height:72vh;border-radius:12px;background:#000"></video>
       <p class="empty" style="margin-top:8px">${out.captions} captions · ${out.words} words · ${out.duration.toFixed(1)}s<br>${esc(out.output)}<br>Subtitle file (for YouTube): ${esc(out.srt)}</p>`;
-    loadGallery();
+    loadGallery(folderOf(out.output.replace(/[\\/][^\\/]+$/, "")));
   } catch (err) { $("#cap_out").innerHTML = `<p class="empty" style="color:var(--bad)">${esc(err.message)}</p>`; toast(err.message, true); }
   b.disabled = false; b.textContent = "Add captions";
 };
@@ -1024,7 +1022,7 @@ function renderLib() {
   $("#l_dl").disabled = $("#l_dlhd").disabled = $("#l_trash").disabled = !chosen.size;
 }
 $("#l_list").addEventListener("click", (e) => { const b = e.target.closest("button[data-n]"); if (!b) return; const n = +b.dataset.n; chosen.has(n) ? chosen.delete(n) : chosen.add(n); renderLib(); });
-const dl = (quality) => async () => { if (!guard()) return; toast("Downloading…"); try { const out = await api("download", { project: $("#l_project").value.trim() || "MyFilm", assets: [...chosen].map((n) => LIB[n].name), quality }); toast(`Saved ${out.files.length} file(s)`); loadGallery(); } catch (err) { toast(err.message, true); } };
+const dl = (quality) => async () => { if (!guard()) return; toast("Downloading…"); try { const out = await api("download", { project: $("#l_project").value.trim() || "MyFilm", assets: [...chosen].map((n) => LIB[n].name), quality }); toast(`Saved ${out.files.length} file(s)`); loadGallery(folderOf(out.dir)); } catch (err) { toast(err.message, true); } };
 $("#l_dl").onclick = dl("original"); $("#l_dlhd").onclick = dl("upscaled");
 $("#l_trash").onclick = async () => {
   if (!guard()) return;
@@ -1071,11 +1069,15 @@ $("#roll").onclick = async () => {
   if (!guard()) return;
   const group = S.tab === "shots" ? "shots" : "frames";
   const cfg = S[group], video = group === "shots";
+  const broken = cfg.scenes.findIndex((sc, i) => i > 0 && sc.prompt.trim() && (video ? sc.chain : sc.match) && !cfg.scenes[i - 1].prompt.trim());
+  if (broken >= 0) {
+    return toast(`${video ? `Shot ${broken + 1} continues from shot ${broken}` : `Frame ${broken + 1} matches frame ${broken}`}, which has no prompt. Fill in ${video ? "shot" : "frame"} ${broken} or untick the box.`, true);
+  }
   const list = cfg.scenes.filter((x) => x.prompt.trim());
   if (!list.length) return;
   const ref = (v) => (v ? (v.asset ? `asset:${v.asset}` : v.path) : undefined);
   if (!video && cfg.engine === "agent") {
-    try { await api("agent", { project: cfg.project, scenes: list.map((s) => s.prompt.trim()), aspect_ratio: cfg.aspect }); toast("Handed to Flow's agent."); poll(); } catch (err) { toast(err.message, true); }
+    try { const out = await api("agent", { project: cfg.project, scenes: list.map((s) => s.prompt.trim()), aspect_ratio: cfg.aspect }); rememberFolder(out.output_dir); toast("Handed to Flow's agent."); poll(); } catch (err) { toast(err.message, true); }
     return;
   }
   const scenes = list.map((sc, i) => ({
@@ -1091,14 +1093,16 @@ $("#roll").onclick = async () => {
   }));
   const cost = video ? list.reduce((n, s) => n + sceneCost(s), 0) : 0;
   if (cost > 0 && !confirm(`Queue ${scenes.length} shot(s) for about ${cost} credits?`)) return;
-  try { await api("generate", { project: cfg.project, scenes }); toast(video ? "Rolling." : "Rendering frames."); poll(); } catch (err) { toast(err.message, true); }
+  try { const out = await api("generate", { project: cfg.project, scenes }); rememberFolder(out.output_dir); toast(video ? "Rolling." : "Rendering frames."); poll(); } catch (err) { toast(err.message, true); }
 };
 
 /* ---------- monitor + gallery ---------- */
-const slateFolder = () => (S[S.tab]?.project ?? S.frames.project).trim().replace(/[^\w.-]+/g, "_");
+const folderOf = (dir) => (dir || "").split(/[\\/]/).filter(Boolean).pop() || "";
+const rememberFolder = (dir) => { const name = folderOf(dir); if (name) lastFolder = name; };
 async function loadGallery(prefer) {
+  if (prefer) lastFolder = prefer;
   try { GAL = (await api("outputs")).projects; } catch { return; }
-  const sel = $("#galProject"), want = prefer || sel.value || slateFolder();
+  const sel = $("#galProject"), want = prefer || lastFolder || sel.value || (S[S.tab]?.project ?? S.frames.project).trim();
   sel.innerHTML = GAL.map((p) => `<option value="${esc(p.name)}">${esc(p.name)} · ${p.files.length}</option>`).join("") || `<option value="">Nothing saved yet</option>`;
   if (GAL.some((p) => p.name === want)) sel.value = want;
   renderGallery(); renderTakes();
@@ -1167,9 +1171,10 @@ function renderStatus(st) {
   $("#hint").innerHTML = f.hint ? `<div class="hint">${esc(f.hint)}</div>` : "";
   $("#pacing").innerHTML = st.pacing ? `<div class="pacing">⏱ ${esc(st.pacing)}</div>` : "";
   const jobs = [...st.jobs].reverse();
+  if (jobs.length && jobs[0].project) rememberFolder(jobs[0].project);
   const sig = JSON.stringify(jobs.map((j) => [j.id, j.status, j.progress, j.files.length, j.credits, j.attempts, j.failed_scenes?.length ?? 0]));
   if (sig !== renderStatus.sig) {
-    if (renderStatus.sig && LIVE) loadGallery(slateFolder());
+    if (renderStatus.sig && LIVE) loadGallery(lastFolder);
     renderStatus.sig = sig;
     $("#jobs").innerHTML = jobs.map((j) => `<div class="job"><div class="top"><span class="name">${esc((j.project || "").split(/[\\/]/).pop())} · ${esc(j.scene)}</span>
       <span class="badge ${j.status}">${j.status}${j.progress ? " " + esc(j.progress) : ""}</span>${j.credits !== undefined ? `<span class="badge">${j.credits} cr</span>` : ""}${j.attempts > 1 ? `<span class="badge">try ${j.attempts}</span>` : ""}
@@ -1186,7 +1191,7 @@ async function poll(detailed = false) {
   clearTimeout(timer);
   try {
     const active = renderStatus(await api("status", { detailed }));
-    if (wasActive && !active) { wasActive = false; loadGallery(slateFolder()); return poll(true); }
+    if (wasActive && !active) { wasActive = false; loadGallery(lastFolder); return poll(true); }
     wasActive = active; timer = setTimeout(poll, active ? 3000 : 20000);
   } catch { $("#status").innerHTML = `<span class="pill"><i class="tally down"></i>Server offline</span>`; timer = setTimeout(poll, 5000); }
 }
@@ -1202,9 +1207,11 @@ function renderAll() {
   if (vo) vo.outerHTML = slotHtml("voiceover", 0, S.cut.voiceover, "Narration");
   $("#c_hold").checked = S.cut.hold;
   renderClips(); renderCaptions();
+  if ($("#s_max") && document.activeElement !== $("#s_max")) $("#s_max").value = S.shots.max;
   if ($("#n_style")) $("#n_style").value = S.narrate.style ?? "";
   estimate(); save();
 }
+$("#s_max").addEventListener("input", (e) => { const v = Number(e.target.value); if (!Number.isNaN(v) && v >= 0) { S.shots.max = Math.floor(v); save(); } });
 $("#s_model").addEventListener("change", (e) => { S.shots.model = e.target.value; save(); renderAll(); });
 $("#f_aspect").addEventListener("change", (e) => { S.frames.aspect = e.target.value; save(); renderAll(); });
 for (const [id, path] of [["f_project", "frames"], ["s_project", "shots"], ["n_project", "narrate"], ["c_project", "cut"]])
@@ -1215,7 +1222,7 @@ for (const [id, path] of [["f_project", "frames"], ["s_project", "shots"], ["n_p
     $("#status").innerHTML = `<span class="pill"><i class="tally down"></i>Not connected</span>`;
     renderAll(); showTab(S.tab); return;
   }
-  try { [TECH, VOICES] = await Promise.all([api("techniques"), api("voices")]); } catch { VOICES = { kokoro: [], gemini: [] }; }
+  try { [TECH, VOICES] = await Promise.all([api("techniques"), api("voices")]); } catch { VOICES = { kokoro: [], gemini: [], flow: [] }; }
   applyPlace(VOICES.place);
   loadCast().then((c) => { CAST = c; renderCast(); }).catch(() => {});
   renderAll(); showTab(hashTab() ?? S.tab); poll(true); loadGallery();

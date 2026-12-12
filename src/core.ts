@@ -978,7 +978,15 @@ export class LocalCore implements Core {
   }
 
   async characters() {
-    return this.withWindow(async () => (await this.driver.listCharacters()).map((name) => ({ name, use_as: `asset:${name}` })));
+    return this.withWindow(async () => {
+      const castDir = join(OUTPUT_ROOT, "_cast");
+      const files = existsSync(castDir) ? readdirSync(castDir) : [];
+      return (await this.driver.listCharacters()).map((name) => {
+        const stem = `${safeName(name).toLowerCase()}.`;
+        const hit = files.find((f) => f.toLowerCase().startsWith(stem));
+        return { name, use_as: `asset:${name}`, ...(hit ? { portrait: join(castDir, hit) } : {}) };
+      });
+    });
   }
 
   // Panel only: deliberately NOT registered as an MCP tool, so a key typed into Flow Studio never reaches Claude.
@@ -1001,7 +1009,7 @@ export async function techniquesHere({ category }: Args<"techniques">) {
 export async function voicesHere() {
   // The panel words itself from these, so a PC never reads "this Mac".
   const place = { computer: COMPUTER, bin: BIN, platform: process.platform };
-  return { kokoro: KOKORO_VOICES, kokoro_ready: kokoroReady(), kokoro_mb: KOKORO_MB, gemini: GEMINI_VOICES, gemini_ready: Boolean(geminiKey()), place };
+  return { kokoro: KOKORO_VOICES, kokoro_ready: kokoroReady(), kokoro_mb: KOKORO_MB, gemini: GEMINI_VOICES, gemini_ready: Boolean(geminiKey()), flow: VOICES, place };
 }
 
 export async function assembleHere({ project, ...a }: Args<"assemble">) {
