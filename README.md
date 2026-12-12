@@ -42,10 +42,11 @@ multi-process safety, driver accuracy fixes, and an automated test suite:
 | **macOS or Windows 10/11** | Tested on macOS and Windows 11 (Chrome, Recycle Bin, Studio launcher, automated test suite, and live Flow runs) |
 | **Node.js 22 or newer** | `node --version` |
 | **Google Chrome** | Any recent version |
-| **A Google account** | Free. Flow gives every account 50 credits a day; a paid Google AI plan adds more and unlocks 1080p downloads. Developed on a Pro plan |
-| **FFmpeg** *(optional)* | Mac: `brew install ffmpeg` · Windows: `winget install Gyan.FFmpeg`. Needed only to join clips, mix music or record narration |
+| **A Google account** | Free. Flow gives every account 50 credits a day (and free Nano Banana 3 images at 0 credits); a paid Google AI plan adds more and unlocks 1080p downloads. Developed on a Pro plan |
+| **FFmpeg** *(optional)* | Mac: `brew install ffmpeg` · Windows: `winget install Gyan.FFmpeg`. Needed only to join clips, mix music, burn captions, or record narration |
 | **A Google AI Studio key** *(optional, free)* | Only for the Google narration voices. See below |
 | **whisper.cpp** *(optional, free)* | Only for captions: it hears the words, on your computer. Mac: `brew install whisper-cpp` · Windows: `whisper-cli.exe` from [the whisper.cpp releases](https://github.com/ggml-org/whisper.cpp/releases), on your PATH. The speech model it needs downloads by itself the first time you caption a video: 148 MB for English, 574 MB for any other language |
+| **Remotion** *(optional, free)* | Only for `flow_to_remotion` (editable timelines, titles, motion graphics, subtitles, and rendering). Point `remotion_dir` or `FLOW_MCP_REMOTION` at any Remotion project (`npx create-video@latest`); once passed, the folder is remembered automatically |
 
 A display must stay awake: the Chrome window is really being driven, so the machine cannot be
 headless or asleep mid-run.
@@ -140,6 +141,35 @@ once is safe: the first one started drives Flow, and the others pass their reque
 
 Restart the app, then ask it: *"check my Flow session"*. You should get your plan and credit balance
 back. Everything after that is plain English; you never type tool names.
+
+---
+
+## Directing skill (`/flow-mcp`) & presets
+
+The repo ships a directing skill in `skills/flow-mcp/` that turns your AI assistant into a video director: it plans
+the shot list first, proves the look with free Nano Banana 3 stills, quotes the credits before spending, and finishes
+the cut in Remotion or FFmpeg.
+
+Install it by copying `skills/flow-mcp/` to your assistant's global skills folder:
+
+- **Claude Code:** `~/.claude/skills/flow-mcp/`
+- **Antigravity:** `~/.gemini/config/skills/flow-mcp/`
+- **OpenCode:** `~/.config/opencode/skills/flow-mcp/`
+
+Invoke it with `/flow-mcp <mode> <brief>` (or just describe what you want):
+
+| Mode | What it makes | Example |
+|---|---|---|
+| `product` | Product ad from a product photo (clean free start frame + 18 Higgsfield-style motion recipes) | `/flow-mcp product 15s 9:16 ad from C:\path\bottle.png` |
+| `ugc` | Talking presenter ad about a product | `/flow-mcp ugc 15s testimonial for my coffee mug` |
+| `cartoon` | Cartoon ad or short with a consistent character across shots | `/flow-mcp cartoon 20s short about a sleepy cat barista` |
+| `story` | Multi-shot short film with chained continuity | `/flow-mcp story 30s cyberpunk rain chase` |
+| `images` | Free stills only — storyboards, product angles, lighting tests (0 credits) | `/flow-mcp images 4 studio angles + lighting tests of product.png` |
+| `edit` | Finish existing clips with Remotion, `flow_presenter`, voice-over, subtitles, or FFmpeg join | `/flow-mcp edit finish my clips in Remotion with subtitles` |
+
+**90 built-in presets (`flow_techniques`):** 18 Higgsfield-style product-video recipes (`recipe-*`) plus the shared
+`img-product-start-frame`, 16 camera angles (`angle-*`), 16 lighting looks (`light-*`), and 39 camera moves, product
+shots, transitions, and image commands.
 
 ---
 
@@ -276,8 +306,9 @@ key → Save key**. It's checked with Google before it's saved, and stored only 
   Chrome window always shows Flow in English (it adds `?hl=en` to the address). Your account's own
   language setting is never changed, and prompts can be written in any language.
 - Environment variables: `GEMINI_API_KEY`, `FLOW_MCP_PORT` (8787), `FLOW_MCP_OUTPUT`,
-  `FLOW_MCP_HOME`, `FLOW_MCP_CDP_PORT` (9333), `FLOW_MCP_CHROME`, `FLOW_MCP_FFMPEG`, `FLOW_MCP_WHISPER`,
-  `FLOW_MCP_PAUSE_MIN_S`, `FLOW_MCP_PAUSE_MAX_S`, `FLOW_MCP_WINDOW` (`show` keeps the Flow window open).
+  `FLOW_MCP_HOME`, `FLOW_MCP_REMOTION` (default Remotion project folder), `FLOW_MCP_CDP_PORT` (9333),
+  `FLOW_MCP_CHROME`, `FLOW_MCP_FFMPEG`, `FLOW_MCP_WHISPER`, `FLOW_MCP_PAUSE_MIN_S`, `FLOW_MCP_PAUSE_MAX_S`,
+  `FLOW_MCP_PATIENCE_MS`, `FLOW_MCP_WINDOW` (`show` keeps the Flow window open).
 - The Flow window goes down to the taskbar by itself and works from there. Closing its tab during a job does not lose
   the job: the server opens it again and looks for the result in Flow instead of paying twice.
 - Jobs are kept on disk. If the app that runs Flow closes, another open app takes over within about 10 seconds. With no
