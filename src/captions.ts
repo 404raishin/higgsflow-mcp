@@ -736,11 +736,10 @@ async function timedWords(video: string, o: CaptionOptions): Promise<{ transcrip
     ? { words: given, text: given.map((w) => w.text).join(" "), language: o.language && o.language !== "auto" ? o.language : "en", model: "given timings" }
     : await transcribe(video, o.language ?? "auto");
   const edited = o.text?.trim();
-  // "Unchanged" is judged word by word. Comparing with every space removed made "your iced" equal the misheard
-  // "youriced", so a correction that only splits a run-together word was silently thrown away. Only the languages
-  // written without spaces compare that way.
-  const flat = (s: string) =>
-    UNSPACED.has(transcript.language) ? norm(s.replace(/\s+/g, "")) : s.split(/\s+/).map(norm).filter(Boolean).join(" ");
+  // Only the very same text is "unchanged": a looser comparison silently threw corrections away, first a split word
+  // ("youriced" to "your iced"), then a capital ("lia" to "Lia", 2026-12-13). Spaces mean nothing in the languages
+  // written without them.
+  const flat = (s: string) => s.replace(/\s+/g, UNSPACED.has(transcript.language) ? "" : " ").trim();
   const same = edited !== undefined && flat(edited) === flat(transcript.text) && !edited.includes("\n");
   return { transcript, words: edited && !same ? alignText(transcript.words, edited, transcript.language) : transcript.words };
 }

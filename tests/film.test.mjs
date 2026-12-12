@@ -8,7 +8,7 @@ const home = scratch();
 process.env.FLOW_MCP_HOME = join(home, "home");
 process.env.FLOW_MCP_OUTPUT = join(home, "films");
 process.env.GEMINI_API_KEY = "stub-key-for-offline-tests-0000000";
-const { assembleHere, narrateHere, presenterHere, projectDir } = await import("../dist/core.js");
+const { assembleHere, captionsHere, narrateHere, presenterHere, projectDir } = await import("../dist/core.js");
 
 const cut = (project, more = {}) => assembleHere({ project, music_volume: 0.2, output_name: "final", ...more });
 const near = (actual, wanted, what) => assert.ok(Math.abs(actual - wanted) < 0.15, `${what}: ${actual} s, wanted ${wanted} s`);
@@ -75,6 +75,13 @@ test("captions never hear the narration of an earlier cut", async () => {
   assert.ok(existsSync(voice));
   await cut("Voice", { voiceover: scene });
   assert.ok(!existsSync(voice));
+});
+
+test("a correction that only changes a capital is kept", async () => {
+  const video = clip(join(projectDir("Names"), "film.mp4"), { seconds: 2 });
+  const words = [["lia", 0.2, 0.6], ["waves", 0.6, 1.2]].map(([text, start, end]) => ({ text, start, end }));
+  const { output } = await captionsHere({ video, style: "clean", language: "en", words, text: "Lia waves." });
+  assert.match(readFileSync(output.replace(/\.mp4$/, ".srt"), "utf8"), /00:00:00,\d+ --> 00:00:0[12],\d+\s+Lia waves\./);
 });
 
 test("the corner mark is painted out", async () => {

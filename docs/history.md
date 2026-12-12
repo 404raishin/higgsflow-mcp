@@ -813,3 +813,13 @@
      flow_download always makes it first, so only a direct caller could meet this.
   4. VERTICAL: the picture is enlarged before the slice is cut, so a slow glide moves by whole result pixels without shaking.
   5. flow.ts (3,100 lines) was split by a script that compared every line before and after.
+  6. AGENT SETTINGS ON A NEW PROJECT (live, a batch of 22): the batch drew nothing, "Nano Banana 3 has 0 images left",
+     though 2.1 was chosen. Watched on the page: 2.1 ticked at 2.5 s, 3 again at 2.9 s, 2.1 at 4.3 s, 3 at 4.9 s, and 3 is
+     what stayed. Most likely every change saves all the settings and a late save puts an old value back.
+     setAgentSettings now reads the "Image defaults" button 1.5 s later and sets it again, up to 4 times; the agent's own
+     "Switch to" button is also used when 2.1 was asked for and it kept to 3.
+     After that: 22 of 22 images in about 6 minutes, 0 credits, right order, 1 scene asked for again.
+  7. SHORT FILM, start to finish (live, 48 credits): 4 stills from that batch as first frames, 4 clips of 4 s at 720p,
+     narration, join, subtitles, vertical "follow". Every clip was good on the first take.
+  8. SUBTITLE TEXT: a correction that only changed capitals or punctuation ("lia" to "Lia") counted as unchanged and was
+     dropped. Found on that film. Only the very same text counts as unchanged now.
