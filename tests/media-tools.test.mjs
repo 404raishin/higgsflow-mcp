@@ -1,3 +1,4 @@
+import "./isolate.mjs";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -74,6 +75,15 @@ test("flow_presenter shrink keeps presenter visible inside ring (no solid yellow
     const sheet = await contactSheet({ video: res.output, start_seconds: 1.0, seconds: 1.0, fps: 4, columns: 2, rows: 2, tile_width: 320 });
     assert.ok(existsSync(sheet.sheet));
     assert.equal(sheet.grid, "2x2");
+    // A sheet may replace an earlier sheet, and nothing else.
+    await contactSheet({ video: res.output, output: sheet.sheet });
+    const still = join(work, "scene-01.jpg");
+    writeFileSync(still, "a saved take");
+    const filmBefore = readFileSync(res.output);
+    await assert.rejects(() => contactSheet({ video: res.output, output: still }), /left alone/);
+    await assert.rejects(() => contactSheet({ video: res.output, output: res.output }), /must end in .jpg/);
+    assert.equal(readFileSync(still, "utf8"), "a saved take");
+    assert.ok(readFileSync(res.output).equals(filmBefore));
 
     // 3. Test flow_to_remotion TypeScript React import
     const remotionDir = join(work, "remotion-proj");

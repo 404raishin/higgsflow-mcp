@@ -1,6 +1,8 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
+import { samePath } from "./files.js";
 import { FFMPEG, probe, run } from "./media.js";
+
 const FFMPEG_HINT = process.platform === "win32" ? "winget install Gyan.FFmpeg" : "brew install ffmpeg";
 
 export interface ContactSheetOptions {
@@ -12,6 +14,16 @@ export interface ContactSheetOptions {
   rows?: number;
   tile_width?: number;
   output?: string;
+}
+
+const SHEET = /-sheet(-\d+s)?\.jpe?g$/i;
+export const isContactSheet = (file: string) => SHEET.test(file);
+
+// ffmpeg writes over whatever `output` names, and what Flow made cost credits: only an earlier sheet may be replaced.
+function sheetPath(output: string, video: string): string {
+  if (!/\.jpe?g$/i.test(output)) throw new Error(`output must end in .jpg, because a contact sheet is a JPEG: ${output}`);
+  if (samePath(output, video) || (existsSync(output) && !isContactSheet(output))) throw new Error(`${output} already exists and is not a contact sheet, so it was left alone. Give output another name.`);
+  return output;
 }
 
 // Generates a contact-sheet JPEG grid from a local video clip so the director can inspect motion frame by frame
@@ -36,7 +48,7 @@ export async function contactSheet(o: ContactSheetOptions): Promise<{
 
   const stem = basename(o.video, extname(o.video));
   const tag = start > 0 ? `-${Math.round(start)}s` : "";
-  const out = o.output ?? join(dirname(o.video), `${stem}-sheet${tag}.jpg`);
+  const out = o.output ? sheetPath(o.output, o.video) : join(dirname(o.video), `${stem}-sheet${tag}.jpg`);
   mkdirSync(dirname(out), { recursive: true });
 
   const vf = `fps=${fps},scale=${tileW}:-1:flags=lanczos,tile=${cols}x${rows}`;

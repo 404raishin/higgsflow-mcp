@@ -54,6 +54,37 @@ test("a finished job survives a restart", async (t) => {
   assert.deepEqual(second.get(id).files, ["clip.mp4"]);
 });
 
+test("tidying drops finished jobs only, and never one that is still needed", async (t) => {
+  const { queue, file } = await open(t, 0, [
+    saved("done", "done", { finishedAt: now }),
+    saved("cancelled", "cancelled", { finishedAt: now }),
+    saved("failed", "failed", { finishedAt: now }),
+    saved("partly", "done", { finishedAt: now, failed_scenes: [3] }),
+    saved("paid", "failed", { finishedAt: now, sent }),
+  ]);
+  assert.deepEqual(queue.clear(false), { cleared: 2, kept: 3 });
+  assert.deepEqual(queue.list().map((j) => j.id), ["failed", "partly", "paid"]);
+  assert.deepEqual(queue.clear(true), { cleared: 2, kept: 1 });
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).jobs.map((j) => j.id), ["paid"]);
+});
+
+test("tidying keeps the finished shot that a waiting one starts from", async () => {
+  let release;
+  const held = new Promise((r) => (release = r));
+  const queue = new JobQueue(async (job) => (job.params.prompt === "hold" && (await held), ["clip.mp4"]));
+  const params = saved("", "").params;
+  const first = queue.add(params);
+  const spare = queue.add(params);
+  await sleep(100);
+  const running = queue.add({ ...params, prompt: "hold" });
+  const next = queue.add({ ...params, chain_from: first.id });
+  await sleep(100);
+  assert.deepEqual(queue.clear(true), { cleared: 1, kept: 3 });
+  assert.equal(queue.get(spare.id), undefined);
+  assert.deepEqual(queue.list().map((j) => j.id), [first.id, running.id, next.id]);
+  release();
+});
+
 test("a damaged job list is moved to .bad instead of overwritten", async (t) => {
   const { queue, file } = await open(t, 0, "{broken");
   assert.deepEqual(queue.list(), []);

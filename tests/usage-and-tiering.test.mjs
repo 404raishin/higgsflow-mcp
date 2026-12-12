@@ -1,3 +1,4 @@
+import "./isolate.mjs";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,6 +15,7 @@ import {
   recordImageUsage,
   resetUsageMemoryForTest,
   resolveImageModel,
+  shouldFallBack,
 } from "../dist/usage.js";
 import { LocalCore } from "../dist/core.js";
 
@@ -29,6 +31,13 @@ test("isDailyLimitError detects Flow quota limit messages", () => {
   assert.equal(isDailyLimitError("0 images left on 🍌 Nano Banana 3"), true);
   assert.equal(isDailyLimitError("You've reached your usage limit for today"), true);
   assert.equal(isDailyLimitError("Network timeout"), false);
+});
+
+test("only Nano Banana 3 steps down when a daily limit is met, never another model the user named", () => {
+  const spent = "0 images left in its 24-hour window";
+  for (const model of [undefined, "latest", "🍌 Nano Banana 3"]) assert.equal(shouldFallBack(model, spent), true);
+  for (const model of ["Nano Banana Pro", "Nano Banana 2 Lite", "Nano Banana 2.1"]) assert.equal(shouldFallBack(model, spent), false);
+  assert.equal(shouldFallBack(undefined, "150 images left"), false);
 });
 
 test("resolveImageModel routes draft/batch/exploration to NB2.1 and hero/product/character to NB3, and respects NB3 exhaustion", () => {

@@ -38,7 +38,7 @@ const $ = (q, el = document) => el.querySelector(q);
 const ROW = 142;
 const grid = $(".page-container"), list = $(".list"), box = $(".ProseMirror"), menuBox = $("#menu"), agent = $("#agent");
 // plan: what Flow does with a prompt (matched by the words it contains): { ms, title, fail: {times, reason}, download: ms, stored, kind }
-const fresh = () => ({ tiles: [], log: [], type: "Video", mode: "Ingredients", takes: "x1", confirm: "Always", plan: {}, question: "" });
+const fresh = () => ({ tiles: [], log: [], type: "Video", mode: "Ingredients", takes: "x1", confirm: "Always", plan: {}, question: "", model: "🍌 Nano Banana 3", left: {} });
 const state = JSON.parse(localStorage.getItem("fake") ?? "null") ?? fresh();
 const save = () => localStorage.setItem("fake", JSON.stringify(state));
 const planFor = (prompt) => Object.entries(state.plan).find(([words]) => prompt.includes(words))?.[1] ?? {};
@@ -145,7 +145,11 @@ const askAgent = () => {
   $("#chat").append(Object.assign(document.createElement("p"), { textContent: ask }));
   if (state.question) { $("#chat").append(Object.assign(document.createElement("p"), { textContent: state.question })); state.question = ""; return; }
   const scenes = ask.split(/Scene \d+(?: \([^)]*\))?: /).slice(1);
-  for (const s of scenes.length ? scenes : [ask]) generate(s.trim(), scenes.length ? "image" : "video", true);
+  // left: images each model may still draw today; a model not named there has no limit.
+  const left = scenes.length ? state.left[state.model] ?? Infinity : Infinity;
+  if (left < Infinity) state.left[state.model] = Math.max(0, left - scenes.length);
+  if (left < scenes.length) $("#chat").append(Object.assign(document.createElement("p"), { textContent: `You have 0 images left on ${state.model} in its 24-hour window.` }));
+  for (const s of scenes.length ? scenes.slice(0, left) : [ask]) generate(s.trim(), scenes.length ? "image" : "video", true);
 };
 $("#start").onclick = () => (agent.getAttribute("aria-pressed") === "true" ? askAgent() : generate(said(), state.type === "Image" ? "image" : "video"));
 box.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("#start").click(); } });
@@ -171,9 +175,10 @@ addEventListener("keydown", (e) => { if (e.key === "Escape") { menuBox.hidden = 
 
 $("#agentSettings").onclick = () => {
   const panel = document.createElement("flow-agent-panel");
-  panel.innerHTML = `<h2>Agent settings</h2>${radio("Always", false)}${radio("Never", false)}<button aria-label="Aspect ratio: 16:9">16:9</button>${radio("x1", true)}<button>Back</button>`;
+  panel.innerHTML = `<h2>Agent settings</h2>${radio("Always", false)}${radio("Never", false)}<div role="radiogroup" aria-label="Model">${["🍌 Nano Banana 2.1", "🍌 Nano Banana 3"].map((m) => `<label><input type="radio" name="model" ${m === state.model ? "checked" : ""}>${m}</label>`).join("")}</div><button aria-label="Aspect ratio: 16:9">16:9</button>${radio("x1", true)}<button>Back</button>`;
   document.body.append(panel);
   for (const b of panel.querySelectorAll("[role=radio]")) b.onclick = () => { if (/Always|Never/.test(b.textContent)) { state.confirm = b.textContent; save(); } };
+  for (const i of panel.querySelectorAll("input")) i.onchange = () => { state.model = i.parentElement.textContent; save(); };
   $("button:last-child", panel).onclick = () => panel.remove();
 };
 

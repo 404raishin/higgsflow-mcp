@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { z } from "zod";
@@ -9,10 +9,10 @@ import { extractFirstFrame, extractFrameAt, extractLastFrame } from "./chain.js"
 import { burnCaptions, captionedName, captionSetup, previewCaptions, transcribe } from "./captions.js";
 import { presenter } from "./presenter.js";
 import { toRemotion } from "./remotion.js";
-import { contactSheet } from "./inspect.js";
+import { contactSheet, isContactSheet } from "./inspect.js";
 import { CLASSIC_ASPECTS, IMAGE_ASPECTS, characterLook, createCharacter, createProject, downloadAsset, downloadCollection, trashAsset, editCharacter, getFlowState, listAssets, forgetCharacter, listCharacters, rememberCharacter, runJob } from "./flow.js";
 import { HOME_DIR, openProject, projectRoot } from "./chrome.js";
-import { safeName } from "./files.js";
+import { keepTake, safeName } from "./files.js";
 import { JobQueue, saveJobs, type Job, type SceneParams } from "./queue.js";
 import { BIN, COMPUTER, moveToBin } from "./platform.js";
 import { CINEMA_APERTURES, CINEMA_CAMERAS, CINEMA_FOCAL_LENGTHS, CINEMA_LENSES, cinemaPhrase, resolveTechniques, TECHNIQUES } from "./techniques.js";
@@ -168,7 +168,10 @@ export const shapes = {
   },
   cancel: { job_id: z.string() },
   retry: { job_ids: z.array(z.string()).optional().describe("Jobs to re-queue. Default: every failed job.") },
-  assets: { kind: z.enum(["image", "video", "scene"]).optional() },
+  clear_jobs: {
+    include_failed: z.boolean().default(false).describe("Also drop failed jobs and batches with images still to retry; flow_retry can then no longer redo them."),
+  },
+  assets: { kind: z.enum(["image", "video", "scene", "collection"]).optional().describe("Only this kind. A collection is fetched with flow_download's `collection`.") },
   download: {
     project: z.string().min(1).describe("Local folder name under the output root."),
     assets: z.array(z.string().min(1)).max(30).default([]).describe("Titles (or title prefixes) from flow_assets, in the order they should be numbered."),
@@ -547,6 +550,7 @@ export interface Core {
   wait(a: Args<"wait">): Promise<unknown>;
   cancel(a: Args<"cancel">): Promise<unknown>;
   retry(a: Args<"retry">): Promise<unknown>;
+  clear_jobs(a: Args<"clear_jobs">): Promise<unknown>;
   assets(a: Args<"assets">): Promise<unknown>;
   download(a: Args<"download">): Promise<unknown>;
   assemble(a: Args<"assemble">): Promise<unknown>;
@@ -775,6 +779,10 @@ export class LocalCore implements Core {
     return jobView(job);
   }
 
+  async clear_jobs({ include_failed }: Args<"clear_jobs">) {
+    return this.queue.clear(include_failed);
+  }
+
   async retry({ job_ids }: Args<"retry">) {
     const currentProject = this.driver.openProject();
     const ids =
@@ -840,9 +848,7 @@ export class LocalCore implements Core {
           const got = await this.driver.downloadAsset(name, join(dir, `clip-${String(nextClip).padStart(2, "0")}`), quality);
           for (const f of got) {
             if (/\.(jpe?g|png|webp)$/i.test(f) && existsSync(f)) {
-              const target = join(dir, `image-${String(nextImage++).padStart(2, "0")}${extname(f)}`);
-              renameSync(f, target);
-              files.push(target);
+              files.push(keepTake(f, join(dir, `image-${String(nextImage++).padStart(2, "0")}${extname(f)}`)));
             } else {
               nextClip++;
               files.push(f);
@@ -874,7 +880,7 @@ export class LocalCore implements Core {
       .map((d) => {
         const dir = join(OUTPUT_ROOT, d.name);
         const files = readdirSync(dir)
-          .filter((f) => media.test(f) && !f.endsWith("-lastframe.jpg"))
+          .filter((f) => media.test(f) && !f.endsWith("-lastframe.jpg") && !isContactSheet(f))
           .map((f) => ({ name: f, path: join(dir, f), kind: /\.(mp4|webm|mov)$/i.test(f) ? "video" : /\.(m4a|mp3|wav|aiff?)$/i.test(f) ? "audio" : "image", mtime: statSync(join(dir, f)).mtimeMs }))
           .sort((a, b) => a.name.localeCompare(b.name));
         return { name: d.name, dir, files, mtime: Math.max(0, ...files.map((f) => f.mtime)) };

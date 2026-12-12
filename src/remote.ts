@@ -205,6 +205,7 @@ export class RemoteCore implements Core {
   generate = (a: unknown) => this.call("generate", stageFiles(a));
   cancel = (a: unknown) => this.call("cancel", a);
   retry = (a: unknown) => this.call("retry", a);
+  clear_jobs = (a: unknown) => this.call("clear_jobs", a);
   assets = (a: unknown) => this.call("assets", a);
   download = (a: unknown) => this.call("download", a);
   // Run here, not in the owner: they never touch Chrome, and the owner may be running older code.

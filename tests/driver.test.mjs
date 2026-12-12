@@ -148,6 +148,27 @@ test("pictures that fit no scene are reported, not called nothing", async () => 
   assert.match(error, /drew 1 image\(s\).*"Odd one"/);
 });
 
+test("a batch whose model runs out half-way finishes on Nano Banana 2.1, and every image is counted once", async () => {
+  const { readFileSync } = await import("node:fs");
+  const scenes = ["a copper kettle steaming", "a wooden rowing boat", "a striped beach towel", "a glass chess set"];
+  await project({ tiles: [{ title: "Old picture", kind: "image" }], left: { "🍌 Nano Banana 3": 2 } });
+  const { error, saved, job } = await run({ type: "image", agent_scenes: scenes, download_quality: "upscaled", max_credits: 0, prompt: "batch", file_stem: "scene-51" });
+  assert.equal(error, undefined);
+  assert.deepEqual(saved, Object.fromEntries(scenes.map((s, i) => [`scene-${51 + i}.jpeg`, `upscaled: ${s}`])));
+  assert.equal((await look()).model, "🍌 Nano Banana 2.1");
+  assert.match(job.note, /Fell back from Nano Banana 3/);
+  const usage = JSON.parse(readFileSync(`${process.env.FLOW_MCP_HOME}/usage.json`, "utf8"));
+  assert.equal(usage.nb3_exhausted, true);
+  // Earlier batches in this file count too, so compare with what is on disk for this one: 2 from each model.
+  assert.equal(usage.models["Nano Banana 2.1"], 2);
+});
+
+test("collections are listed as collections, never as pictures", async () => {
+  await project({ tiles: [{ title: "Film-ab12cd34", kind: "collection" }, { title: "Old picture", kind: "image" }, { title: "Shot one" }] });
+  const kinds = (await flow.listAssets()).map((a) => [a.name, a.kind]);
+  assert.deepEqual(kinds, [["Old picture", "image"], ["Shot one", "video"], ["Film-ab12cd34", "collection"]]);
+});
+
 test("the agent asks before spending again after a program closed in the middle", async () => {
   await project({ tiles: [{ title: "Shot one" }], confirm: "Never" });
   const { writeFileSync } = await import("node:fs");

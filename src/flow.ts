@@ -8,7 +8,7 @@ import { cleanError } from "./errors.js";
 import { freeName, keepTake, safeName } from "./files.js";
 import { saveJobs, type Job, type Sent } from "./queue.js";
 import { extractZip } from "./platform.js";
-import { isDailyLimitError, isNb21Model, markNb3Exhausted, NB21_LABEL, normalizeModelName, recordImageUsage } from "./usage.js";
+import { isDailyLimitError, markNb3Exhausted, NB21_LABEL, normalizeModelName, recordImageUsage, shouldFallBack } from "./usage.js";
 
 export interface FlowState {
   url: string;
@@ -1521,7 +1521,7 @@ async function runGeneration(job: Job): Promise<string[]> {
     return saved;
   } catch (err) {
     const msg = cleanError(err);
-    if (s.type === "image" && !isNb21Model(s.model) && isDailyLimitError(msg)) {
+    if (s.type === "image" && shouldFallBack(s.model, msg)) {
       markNb3Exhausted();
       job.sent = undefined;
       s.model = NB21_LABEL;
@@ -1650,13 +1650,14 @@ async function collectSent(job: Job): Promise<string[]> {
 
 export interface FlowAsset {
   name: string;
-  kind: "image" | "video" | "scene";
+  // Only listAssets reports collections: everywhere else in this file a collection is not media and is passed over.
+  kind: "image" | "video" | "scene" | "collection";
   id?: string;
 }
 
 // Walks the virtualised grid from the top and collects every tile it passes. Recycled tiles sometimes have no
 // media id yet, so everything but a loaded image is keyed by title and the id is filled in from whichever pass saw it.
-async function scanGrid(page: Page, stopAt?: (assets: FlowAsset[]) => boolean): Promise<FlowAsset[]> {
+async function scanGrid(page: Page, stopAt?: (assets: FlowAsset[]) => boolean, collections?: Set<string>): Promise<FlowAsset[]> {
   await dismissOverlays(page);
   await showAllMedia(page);
   await pause(page, 600);
@@ -1685,6 +1686,7 @@ async function scanGrid(page: Page, stopAt?: (assets: FlowAsset[]) => boolean): 
       TILE_ID_JS,
     );
     for (const { name, kind, id, collection } of batch) {
+      if (collection && name) collections?.add(name);
       if (!name || collection) continue;
       const a: FlowAsset = { name, kind, id };
       // Images count one by one, by media id. Keyed by title, 20 pictures of one mug came back as the 5 different
@@ -1812,17 +1814,11 @@ export async function editCharacter(name: string, change?: string, job?: Job, mo
   let activeModel = model;
   try {
     if (change) {
-      const attemptRedraw = async (chosenModel?: string): Promise<void> => {
-        if (chosenModel) {
-          const trigger = settingsTrigger(page);
-          if (await trigger.isVisible().catch(() => false)) {
-            await trigger.click().catch(() => {});
-            await pause(page, 500);
-            await pickModel(page, chosenModel).catch(() => {});
-            await page.keyboard.press("Escape").catch(() => {});
-            await clearBackdrops(page);
-          }
-        }
+      // The editor has no Settings trigger: "Select model family" sits in its own prompt bar (mapped 2026-12-13).
+      const chooseModel = async (wanted: string): Promise<boolean> =>
+        (await page.getByRole("button", { name: "Select model family" }).isVisible().catch(() => false)) &&
+        (await pickModel(page, wanted).then(() => true, () => false));
+      const attemptRedraw = async (): Promise<void> => {
         const portraitImg = await findPortraitImage(page);
         const before = await portraitImg.getAttribute("src").catch(() => null);
 
@@ -1861,21 +1857,22 @@ export async function editCharacter(name: string, change?: string, job?: Job, mo
         if (job) job.progress = undefined;
       };
 
-      try {
-        await attemptRedraw(activeModel);
-        recordImageUsage(activeModel, 1);
-      } catch (err) {
-        const msg = cleanError(err);
-        if (!isNb21Model(activeModel) && isDailyLimitError(msg)) {
-          markNb3Exhausted();
-          activeModel = NB21_LABEL;
-          fallbackNote = `Fell back from Nano Banana 3 to ${NB21_LABEL} (daily limit reached).`;
-          await attemptRedraw(activeModel);
-          recordImageUsage(activeModel, 1);
-        } else {
-          throw err;
-        }
+      if (activeModel && !(await chooseModel(activeModel))) {
+        fallbackNote = `Flow's character editor offered no way to choose ${activeModel}, so it drew with the model already set there.`;
+        activeModel = undefined;
       }
+      try {
+        await attemptRedraw();
+      } catch (err) {
+        if (!shouldFallBack(activeModel, cleanError(err))) throw err;
+        markNb3Exhausted();
+        // Without the other model a second try would only meet the same limit.
+        if (!(await chooseModel(NB21_LABEL))) throw err;
+        activeModel = NB21_LABEL;
+        fallbackNote = `Fell back from Nano Banana 3 to ${NB21_LABEL} (daily limit reached).`;
+        await attemptRedraw();
+      }
+      recordImageUsage(activeModel, 1);
     }
 
     // From here on the edit is done in Flow. A failed download must never throw that away, so it becomes a note instead.
@@ -1904,9 +1901,10 @@ export async function listAssets(): Promise<FlowAsset[]> {
   // From a scene, clip or character view the grid is not on screen, and the scan found nothing at all (2026-10-12:
   // a scene open in Flow listed as "no scenes"). Go back to the project's All media first.
   await ensureProjectGrid(page);
-  const assets = await scanGrid(page);
+  const collections = new Set<string>();
+  const assets = await scanGrid(page, undefined, collections);
   await scrollToTop(page);
-  return assets;
+  return [...assets, ...[...collections].map((name) => ({ name, kind: "collection" as const }))];
 }
 
 // The item a title (or an image's id) means, left on screen: the whole title first, else the one title that starts that
@@ -2468,6 +2466,15 @@ interface RoundOutcome {
   timedOut: boolean;
   // Why no scene could be saved.
   problem?: string;
+  // Some images came, and then the model's daily allowance ran out.
+  limit?: boolean;
+}
+
+// The rest of this batch is drawn by Nano Banana 2.1.
+function stepDown(job: Job): void {
+  markNb3Exhausted();
+  job.params.model = NB21_LABEL;
+  job.note = [job.note, `Fell back from Nano Banana 3 to ${NB21_LABEL} (daily limit reached).`].filter(Boolean).join(" · ");
 }
 
 // Scenes per request to Flow's agent. 17 and 20 worked; 30 and 39 came back with nothing drawn (2026-11-07).
@@ -2602,23 +2609,23 @@ async function agentCollect(page: Page, job: Job, scenes: string[], files: strin
   }
 
   let fresh = (await scanGrid(page)).filter((t) => t.id && !before.has(t.id) && !t.name.startsWith("fm-") && t.kind === "image");
+  const said = (await page.locator("body").innerText().catch(() => ""))
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l.length > 12 && !textBefore?.has(l) && !/^\d+%/.test(l) && !l.startsWith("Generate exactly") && !l.includes("Scene 1"))
+    .join(" ");
+  // Read now: the next round takes this line for old text. After an interruption (no textBefore) its age is unknown.
+  const limit = fresh.length > 0 && fresh.length < indexes.length && Boolean(textBefore) && shouldFallBack(s.model, said);
   if (!fresh.length) {
     // Nothing drawn: keep what the agent wrote instead, so the reason reaches the user rather than a silent retry.
-    const reply = (await page.locator("body").innerText().catch(() => ""))
-      .split("\n")
-      .map((l) => l.trim())
-      .filter((l) => l.length > 12 && !textBefore?.has(l) && !/^\d+%/.test(l) && !l.startsWith("Generate exactly") && !l.includes("Scene 1"))
-      .join(" ")
-      .slice(0, 600);
+    const reply = said.slice(0, 600);
     // When Nano Banana 3 hits its daily allowance, Flow's Agent UI renders an inline "Switch to 🍌 Nano Banana 2.1" button.
     // Click it automatically so the batch continues in-place instead of failing.
-    if (!isNb21Model(s.model) && isDailyLimitError(reply)) {
-      markNb3Exhausted();
+    if (shouldFallBack(s.model, said)) {
       const switchBtn = page.getByRole("button", { name: /Switch to.*Nano Banana 2\.1/i }).first();
       if (await switchBtn.isVisible().catch(() => false)) {
         step(job, `switching to ${NB21_LABEL} (Nano Banana 3 daily limit reached)`);
-        s.model = NB21_LABEL;
-        job.note = [job.note, `Fell back from Nano Banana 3 to ${NB21_LABEL} (daily limit reached).`].filter(Boolean).join(" · ");
+        stepDown(job);
         await switchBtn.click({ timeout: 5000 }).catch(() => {});
         await pause(page, 3000);
         const switchDeadline = Date.now() + (3 * 60_000 + indexes.length * 30_000);
@@ -2679,7 +2686,7 @@ async function agentCollect(page: Page, job: Job, scenes: string[], files: strin
   }
   job.sent!.agent!.wanted = wanted;
   saveJobs();
-  return deliver(page, job, wanted, files, done, numberOf, timedOut);
+  return { ...(await deliver(page, job, wanted, files, done, numberOf, timedOut)), limit };
 }
 
 async function deliver(
@@ -2692,6 +2699,7 @@ async function deliver(
   timedOut: boolean,
 ): Promise<RoundOutcome> {
   const s = job.params;
+  const had = files.length;
   let produced = 0;
   if ((s.download_quality ?? "original") === "original" && wanted.length) {
     // The user's way (2026-11-07): gather the whole batch into one collection and fetch it as ONE ZIP, instead of a
@@ -2708,6 +2716,7 @@ async function deliver(
       await pause(page, Math.max(0, downloadPace() - (Date.now() - started)));
     }
   }
+  recordImageUsage(s.model, files.length - had);
   for (const scene of new Set(wanted.map((w) => w.scene))) {
     done.add(scene);
     produced++;
@@ -2913,10 +2922,8 @@ async function runAgentBatch(job: Job): Promise<string[]> {
         if (!out.produced) {
           // If the agent failed because Nano Banana 3 ran out of daily images and no inline switch button handled it,
           // switch the agent settings to Nano Banana 2.1 and retry this chunk once.
-          if (!done.size && out.problem && !isNb21Model(s.model) && isDailyLimitError(out.problem)) {
-            markNb3Exhausted();
-            s.model = NB21_LABEL;
-            job.note = [job.note, `Fell back from Nano Banana 3 to ${NB21_LABEL} (daily limit reached).`].filter(Boolean).join(" · ");
+          if (out.problem && shouldFallBack(s.model, out.problem)) {
+            stepDown(job);
             step(job, `switching agent to ${NB21_LABEL} and retrying`);
             await setAgentSettings(page, "Never", s.aspect_ratio ?? "16:9", NB21_LABEL);
             const retryOut = await agentRound(page, job, scenes, chunk, false, files, done);
@@ -2928,6 +2935,11 @@ async function runAgentBatch(job: Job): Promise<string[]> {
           // Nothing came of a whole request: stop asking the agent, and never quietly switch to one by one.
           if (!done.size) agentProblem = out.problem!;
           break rounds;
+        }
+        if (out.limit) {
+          stepDown(job);
+          step(job, `switching agent to ${NB21_LABEL} for the rest`);
+          await setAgentSettings(page, "Never", s.aspect_ratio ?? "16:9", NB21_LABEL);
         }
       }
     }
@@ -3033,12 +3045,12 @@ async function runAgentBatch(job: Job): Promise<string[]> {
     s.agent_refs?.length ? `${s.agent_refs.length} reference image(s) attached` : "",
     agentRetries ? `${agentRetries} asked again` : "",
     missing.length > failed.length ? `${missing.length - failed.length} re-run one by one` : "",
+    job.note, // which model drew it, when that changed on the way
   ]
     .filter(Boolean)
     .join(" · ");
   if (!files.length) throw new Error("No image could be generated for any scene. Open the Flow tab to see what Flow reported.");
 
-  if (files.length) recordImageUsage(s.model, files.length);
   if (balance !== undefined && left !== undefined) job.credits = balance - left;
   return files;
 }

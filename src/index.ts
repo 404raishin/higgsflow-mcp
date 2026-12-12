@@ -31,6 +31,7 @@ function refuseFlow(base: Core, reason: string): Core {
     wait: no,
     cancel: no,
     retry: no,
+    clear_jobs: no,
     assets: no,
     download: no,
     new_project: no,
@@ -218,10 +219,21 @@ server.registerTool(
 );
 
 server.registerTool(
+  "flow_clear_jobs",
+  {
+    title: "Tidy the job list",
+    description: "Drop finished and cancelled jobs from the list that flow_status shows. Saved files and Flow itself are not touched. Queued and running jobs always stay, and so does any job whose result may still be waiting in Flow. Failed jobs stay too unless include_failed is true.",
+    inputSchema: schemas.clear_jobs,
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+  },
+  (args) => reply(core.clear_jobs(args)),
+);
+
+server.registerTool(
   "flow_assets",
   {
     title: "List project media",
-    description: "List the images and videos in the open Flow project (title and kind). Titles can be used as 'asset:<title>' in flow_generate or with flow_download.",
+    description: "List the images, videos, scenes and collections in the open Flow project (title and kind). An agent image batch moves its images into a collection, so they no longer show one by one; fetch them with flow_download's `collection`. Image and video titles can be used as 'asset:<title>' in flow_generate or with flow_download.",
     inputSchema: schemas.assets,
     annotations: { readOnlyHint: true, openWorldHint: true },
   },

@@ -257,6 +257,7 @@ export class JobQueue {
     if (job && (job.status === "failed" || job.status === "cancelled")) {
       job.status = "queued";
       job.error = undefined;
+      job.note = undefined;
       job.finishedAt = undefined;
       job.restored = undefined;
       saveJobs();
@@ -273,6 +274,23 @@ export class JobQueue {
       saveJobs();
     }
     return job;
+  }
+
+  // Drops finished jobs from the list; the files they made stay. Kept: anything open, anything Flow may have charged for
+  // and that is still to be looked for (`sent`), and a finished scene that a waiting one starts from.
+  clear(failedToo: boolean): { cleared: number; kept: number } {
+    const all = this.list();
+    const open = all.filter((j) => j.status === "queued" || j.status === "running");
+    const needed = new Set(open.flatMap((j) => [j.params.chain_from, j.params.reference_from]));
+    let cleared = 0;
+    for (const job of all) {
+      const unfinished = job.status === "failed" || Boolean(job.failed_scenes?.length);
+      if (open.includes(job) || job.sent || needed.has(job.id) || (unfinished && !failedToo)) continue;
+      this.jobs.delete(job.id);
+      cleared++;
+    }
+    if (cleared) saveJobs();
+    return { cleared, kept: this.jobs.size };
   }
 
   private async work(): Promise<void> {

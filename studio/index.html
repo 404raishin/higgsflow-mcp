@@ -573,7 +573,7 @@ async function openPicker(audioOnly) {
     return;
   }
   try {
-    if (!LIB.length) LIB = await api("assets");
+    if (!LIB.length) LIB = (await api("assets")).filter((a) => a.kind !== "collection");
     $("#pickList").innerHTML = LIB.map((a, n) => `<button data-n="${n}"><span>${esc(a.name)}</span><em>${a.kind}</em></button>`).join("") || `<p class="empty">Nothing in the project yet.</p>`;
   } catch (err) { $("#pickList").innerHTML = `<p class="empty" style="color:var(--bad)">${esc(err.message)}</p>`; }
 }
@@ -1039,7 +1039,7 @@ $("#l_load").onclick = async () => {
   if (!guard()) return;
   const b = $("#l_load"); b.disabled = true; b.textContent = "Reading Flow…";
   $("#l_list").innerHTML = `<p class="empty">Scrolling the project…</p>`;
-  try { LIB = await api("assets"); chosen.clear(); renderLib(); if (!LIB.length) $("#l_list").innerHTML = `<p class="empty">Nothing in the project yet.</p>`; }
+  try { LIB = (await api("assets")).filter((a) => a.kind !== "collection"); chosen.clear(); renderLib(); if (!LIB.length) $("#l_list").innerHTML = `<p class="empty">Nothing in the project yet.</p>`; }
   catch (err) { $("#l_list").innerHTML = `<p class="empty" style="color:var(--bad)">${esc(err.message)}</p>`; }
   b.disabled = false; b.textContent = "Reload library";
 };

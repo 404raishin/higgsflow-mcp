@@ -70,12 +70,14 @@ export function canonicalImageModel(name?: string): string {
   return name?.trim() || NB3_LABEL;
 }
 
-export function isNb21Model(name?: string): boolean {
-  return normalizeModelName(name ?? "").includes("2.1");
-}
-
 export function isDailyLimitError(text: string): boolean {
   return /\b0 images left\b|reached your usage limit|daily (?:image )?limit|out of (?:free )?images/i.test(text);
+}
+
+// Only Nano Banana 3 steps down to 2.1. A model the user named ("Nano Banana Pro") has an allowance of its own: swapping
+// it quietly, and marking 3 as used up, would both be wrong.
+export function shouldFallBack(model: string | undefined, text: string): boolean {
+  return canonicalImageModel(model) === NB3_LABEL && isDailyLimitError(text);
 }
 
 export function markNb3Exhausted(): void {
