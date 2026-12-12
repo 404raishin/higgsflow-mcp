@@ -296,7 +296,14 @@ function go(path) {
 function openClip(t) {
   history.pushState(0, "", ROOT + "/edit/" + t.id);
   t.seconds ??= 4;
-  const v = el('<h3></h3><p>Total duration:</p><p class="length"></p><p class="percent"></p><div class="timeline-contents"></div><button>Skip to next clip</button><button>Save frame</button><button>Add clip</button><button>Back button to go to previous page</button><div class="tools"></div>');
+  const v = el('<h3></h3><p>Total duration:</p><p class="length"></p><p class="percent"></p><div class="timeline-contents"></div><button>Skip to next clip</button><button>Save frame</button><button>Add clip</button><button>Back button to go to previous page</button><div class="tools"></div><div class="editor-history-container"></div>');
+  // An edit is a new step of the same clip (2026-12-13); `newTile` in the plan is how it was before, `fail` a step with no picture.
+  const addStep = (said, made = true) => {
+    const step = el('<div class="history-step">' + (made ? "<flow-video-tile><img></flow-video-tile>" : "<flow-error-tile></flow-error-tile>") + '<p style="white-space: pre"></p></div>').firstChild;
+    $("p", step).textContent = said;
+    $(".editor-history-container", v).append(step);
+  };
+  (t.steps ?? [t.prompt]).forEach((s) => addStep(s));
   const length = () => { $(".length", v).textContent = "00:" + String(t.seconds).padStart(2, "0") + ":00"; };
   const [, frame, add, back] = v.querySelectorAll("button");
   $("h3", v).textContent = t.title;
@@ -312,7 +319,15 @@ function openClip(t) {
     $("button", tools).onclick = () => {
       const prompt = $(".ProseMirror", tools).innerText.trim();
       log("edit of " + t.title + ": " + prompt);
-      render(() => { state.credits -= 5 * t.seconds; state.tiles.unshift({ id: crypto.randomUUID(), kind: "video", prompt, title: "Edited " + t.title, state: "done", seconds: t.seconds }); });
+      const plan = planFor(prompt);
+      render(() => {
+        if (plan.fail) return addStep(prompt + "\n" + plan.fail.reason, false);
+        state.credits -= 5 * t.seconds;
+        if (plan.newTile) return state.tiles.unshift({ id: crypto.randomUUID(), kind: "video", prompt, title: "Edited " + t.title, state: "done", seconds: t.seconds });
+        t.steps = [...(t.steps ?? [t.prompt]), prompt];
+        t.prompt = prompt;
+        addStep(prompt);
+      });
     };
   };
   const extending = () => {

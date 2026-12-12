@@ -20,6 +20,15 @@ test("an edit is made once, saved as a new file, and its real cost is read from 
   assert.deepEqual(asked((await look()).log, "edit of"), ["edit of Shot one: make it snow"]);
 });
 
+test("an edit that Flow puts in a new tile is found too, and a failed one never hands over the clip as it was", async () => {
+  await project({ tiles: [{ title: "Newer clip" }, { title: "Shot one", prompt: "a quiet harbour" }], plan: { snow: { newTile: true }, fog: { fail: { times: 1, reason: "Failed to generate this video" } } } });
+  const made = await run({ edit_asset: "Shot one", prompt: "make it snow", file_stem: "edit-02" });
+  assert.equal(made.error, undefined);
+  assert.deepEqual(made.saved, { "edit-02.mp4": "original: make it snow" });
+  const failed = await run({ edit_asset: "Shot one", prompt: "add fog", file_stem: "edit-03" });
+  assert.match(failed.error, /no edited clip: Failed to generate this video/);
+});
+
 test("an edit above max_credits, or above what is left, is refused before anything is asked of Flow", async () => {
   await project({ tiles: [{ title: "Long shot", seconds: 10 }] });
   const dear = await run({ edit_asset: "Long shot", prompt: "make it snow", file_stem: "edit-02" });

@@ -38,7 +38,9 @@ async function shownSeconds(page: Page): Promise<number | undefined> {
 }
 
 // Video-to-video edit in Flow's edit view ("make it sunset", "remove the cup"). Flow shows no quote here, so the
-// cost is measured from the balance instead (a 4 s Omni clip cost 20 credits). The result is a new tile.
+// cost is measured from the balance instead (a 4 s Omni clip cost 20 credits in September 2026, a 3 s one 9 in December).
+// Since 2026-12-13 the edit is a new step in the clip's own History and the grid keeps one tile, whose download is the
+// newest step; before that it was a new tile. Both are looked for.
 export async function runEdit(job: Job): Promise<string[]> {
   const page = await jobPage(job);
   const s = job.params;
@@ -67,6 +69,9 @@ export async function runEdit(job: Job): Promise<string[]> {
   }
 
   step(job, "submitting edit");
+  // The steps are in the page even while the History panel is folded away.
+  const steps = page.locator(".editor-history-container .history-step");
+  const stepsBefore = await steps.count();
   const box = page.locator(".ProseMirror").last();
   await box.click();
   await page.keyboard.press("ControlOrMeta+a");
@@ -99,13 +104,28 @@ export async function runEdit(job: Job): Promise<string[]> {
     if (Date.now() > deadline) throw new Error("Timed out waiting for Flow to finish the edit.");
   }
   job.progress = undefined;
+  const inPlace = (await steps.count()) > stepsBefore;
+  // A step that came without a picture is a failed edit: the tile would hand over the clip as it was.
+  if (inPlace && !(await steps.last().locator("flow-video-tile img, flow-video-tile video").first().waitFor({ state: "attached", timeout: 15_000 }).then(() => true, () => false))) {
+    const said = (await steps.last().innerText().catch(() => "")).replaceAll(prompt, "").split("\n").find((l) => FAILURE_TEXT.test(l));
+    await page.getByRole("button", { name: "Back button to go to previous page" }).click().catch(() => {});
+    if (said) job.sent = undefined;
+    throw new Error(`Flow added no edited clip${said ? `: ${said.slice(0, 300)}` : "."} Check the clip's History in Flow before trying again.`);
+  }
 
   await page.getByRole("button", { name: "Back button to go to previous page" }).click();
   await pause(page, 2500);
   await ensureProjectGrid(page);
-  const fresh = await waitForNewMedia(page, before, 1, 90_000, "video");
   mkdirSync(s.output_dir, { recursive: true });
-  const saved = await downloadMedia(page, fresh[0], join(s.output_dir, s.file_stem), s.download_quality, job);
+  const target = join(s.output_dir, s.file_stem);
+  let saved: string[];
+  if (inPlace) {
+    const edited = await findAsset(page, found.name, "video");
+    saved = await downloadTile(page, () => tileOf(page, edited), target, s.download_quality ?? "original", edited, job);
+  } else {
+    const fresh = await waitForNewMedia(page, before, 1, 90_000, "video");
+    saved = await downloadMedia(page, fresh[0], target, s.download_quality, job);
+  }
   const after = await readCredits(page).catch(() => undefined);
   if (balance !== undefined && after !== undefined) job.credits = balance - after;
   return saved;
