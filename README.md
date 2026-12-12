@@ -305,6 +305,9 @@ key → Save key**. It's checked with Google before it's saved, and stored only 
 - Any Google account language works. The server finds Flow's buttons by their English names, so its
   Chrome window always shows Flow in English (it adds `?hl=en` to the address). Your account's own
   language setting is never changed, and prompts can be written in any language.
+- **Image model daily allowances (0 credits):**
+  - **Nano Banana 3** *(default)*: up to 150 images/day at 1K resolution, or 75 images/day at native 2K resolution (plus up to 500 2K upscales/day). Background removal and object extraction tools also count toward this allowance.
+  - **Nano Banana 2.1 & Nano Banana 2 Lite** *(shared pool)*: both pull from one combined daily pool (~400 images/day on free plans; typically 450–1,000 images/day on Pro plans). Pass `model: "Nano Banana 2.1"` as a fallback if Nano Banana 3 hits its daily limit.
 - Environment variables: `GEMINI_API_KEY`, `FLOW_MCP_PORT` (8787), `FLOW_MCP_OUTPUT`,
   `FLOW_MCP_HOME`, `FLOW_MCP_REMOTION` (default Remotion project folder), `FLOW_MCP_CDP_PORT` (9333),
   `FLOW_MCP_CHROME`, `FLOW_MCP_FFMPEG`, `FLOW_MCP_WHISPER`, `FLOW_MCP_PAUSE_MIN_S`, `FLOW_MCP_PAUSE_MAX_S`,
@@ -329,6 +332,19 @@ key → Save key**. It's checked with Google before it's saved, and stored only 
 
 Tell your assistant: *"Update higgsflow-mcp: in my higgsflow-mcp folder, run git pull, then npm install, then npm run
 build."* Then fully quit and reopen your assistant app so it loads the new version.
+
+---
+
+## Roadmap
+
+Planned improvements toward full Higgsfield MCP parity:
+
+- **Automatic image-model fallback:** automatically fall back from `Nano Banana 3` to `Nano Banana 2.1` when Flow reports the daily Nano Banana 3 allowance is exhausted.
+- **Multi-preset stacking:** combine orthogonal presets on a single scene (`angle` + `light` + `recipe`/`camera`) while blocking conflicting moves in the same category.
+- **Cinema Studio optical controls:** structured `cinema` scene options for camera body, lens, focal length, and aperture.
+- **Additional camera moves & `silent` toggle:** add `dolly-in`, `dolly-out`, `crane-down`, `orbit-left`, `orbit-right`, `dutch-push` (plus `rack-focus` / `snorricam`), and a `silent` flag to keep product/VO clips free of generated background audio.
+- **Flow Studio panel parity:** expose all `recipe`, `angle`, `light`, `cinema`, and `silent` options directly in the local web UI.
+- **Look / palette presets:** lightweight style and color-palette presets for consistent multi-shot series.
 
 ---
 
