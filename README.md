@@ -1,25 +1,31 @@
-# flow-mcp
+# higgsflow-mcp
 
-Drive **Google Flow** (flow.google.com) from Claude, Codex or any other MCP app, or from a local control
-panel, using Flow's own credits (free with any Google account: 50 a day), not the pay-per-use video API.
+Drive **Google Flow** (flow.google.com) from Claude, Antigravity, OpenCode, Codex, or any other MCP app — or from a
+local control panel — using Flow's own credits (free with any Google account: 50 a day, plus free Nano Banana images),
+not the pay-per-use video API.
+
+> Originally forked from [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) by [@GTAI-1](https://github.com/GTAI-1)
+> and evolved into a standalone repository focused on bringing Higgsfield-style product-video recipes, camera angles,
+> lighting looks, Remotion export, and production-grade reliability to Google Flow.
 
 It is a small program that runs on your own machine. It opens its own Chrome window, signs in
 as you, and clicks Flow's real buttons. There is no browser extension, no hosted service and no
 account to create.
 
 ```
-Claude / Codex ──stdio──> flow-mcp ──Chrome DevTools Protocol──> Chrome (its own profile) ──> Flow
+Claude / Antigravity / OpenCode / Codex ──stdio──> higgsflow-mcp ──CDP──> Chrome (its own profile) ──> Flow
 ```
 
-**MCP** = Model Context Protocol, the standard that lets Claude use outside tools.
+**MCP** = Model Context Protocol, the standard that lets AI assistants use outside tools.
 New here? [GETTING-STARTED.md](GETTING-STARTED.md) takes you from nothing to your first video, step by step, and
 [OVERVIEW.md](OVERVIEW.md) explains what it does in plain English, with no code names.
 
 ---
 
-## What's changed in this fork
+## What's new in higgsflow-mcp
 
-Built on top of upstream `flow-mcp` with reliability fixes, multi-process safety, presets, and an automated test suite:
+Built on top of [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) with Higgsfield-style presets, Remotion export,
+multi-process safety, driver accuracy fixes, and an automated test suite:
 
 - **Presets, Remotion & directing skill:** added 50 presets distilled from Higgsfield to `flow_techniques` (90 total: 18 product-video recipes, 16 camera angles, 16 lighting looks), `flow_to_remotion` for editable Remotion compositions, and the `/flow-mcp` directing skill (`skills/flow-mcp/`).
 - **Flow driver accuracy (`src/flow.ts`, `src/chrome.ts`):** tracks new results by screen position above the pre-generation grid (`newTiles` LCS alignment, `topmost` screen-order selection, sorted `scanGrid`) instead of recycled DOM order or unseen ids; exact titles win over unique prefixes; CDP-only downloads with per-tile matching, non-overwriting takes, and upscale timeout fallback; Unicode batch matching, model choice on image batches, minimised background operation, and crash/closed-tab recovery without double-spending.
@@ -49,18 +55,18 @@ headless or asleep mid-run.
 ## Install
 
 ```bash
-git clone https://github.com/GTAI-1/flow-mcp.git
-cd flow-mcp
+git clone https://github.com/404raishin/higgsflow-mcp.git
+cd higgsflow-mcp
 npm install
 npm run build
 ```
 
 > **Mac: do not put this folder in `~/Desktop`, `~/Documents` or `~/Downloads`.** macOS protects those
 > folders, and apps that launch the server from there can be refused permission to read its own
-> files (`EPERM: operation not permitted`). `~/flow-mcp` or anywhere in your home folder is fine.
+> files (`EPERM: operation not permitted`). `~/higgsflow-mcp` or anywhere in your home folder is fine.
 >
 > **Windows: keep it out of folders OneDrive syncs** (often Desktop and Documents), where files can be held
-> online-only. `C:\Users\<you>\flow-mcp` is fine.
+> online-only. `C:\Users\<you>\higgsflow-mcp` is fine.
 
 Then sign in, once:
 
@@ -75,52 +81,62 @@ everyday browser.
 
 ---
 
-## Connect it to Claude, Codex or Antigravity
+## Connect it to Claude, Antigravity, OpenCode or Codex
 
 **Claude Code**
 
 ```bash
-claude mcp add --scope user flow -- node /absolute/path/to/flow-mcp/dist/index.js
+claude mcp add --scope user flow -- node /absolute/path/to/higgsflow-mcp/dist/index.js
 ```
 
 `--scope user` makes it available in every folder; the default (`local`) only works in the folder you ran it from.
 
 **Claude Desktop**: add to `claude_desktop_config.json` (Mac: `~/Library/Application Support/Claude/`, Windows:
 `%APPDATA%\Claude\`). On Windows, write the path with doubled backslashes, like
-`"C:\\Users\\you\\flow-mcp\\dist\\index.js"`:
+`"C:\\Users\\you\\higgsflow-mcp\\dist\\index.js"`:
 
 ```json
-{ "mcpServers": { "flow": { "command": "node", "args": ["/absolute/path/to/flow-mcp/dist/index.js"] } } }
+{ "mcpServers": { "flow": { "command": "node", "args": ["/absolute/path/to/higgsflow-mcp/dist/index.js"] } } }
 ```
+
+**Antigravity** (Google's agent app): add a `flow` entry to `~/.gemini/config/mcp_config.json` (or open it from
+the agent panel's **…** menu → **Manage MCP Servers** → **View raw config**). Keep any servers already listed and add
+this one beside them:
+
+```json
+{ "mcpServers": { "flow": { "command": "node", "args": ["/absolute/path/to/higgsflow-mcp/dist/index.js"] } } }
+```
+
+To also enable the `/flow-mcp` directing skill in Antigravity, copy `skills/flow-mcp/` into
+`~/.gemini/config/skills/flow-mcp/`.
+
+**OpenCode**: register globally with the CLI:
+
+```bash
+opencode mcp add --global flow -- node /absolute/path/to/higgsflow-mcp/dist/index.js
+```
+
+You can also copy `skills/flow-mcp/` into `~/.config/opencode/skills/flow-mcp/` to enable the directing skill.
 
 **Codex**: add to `~/.codex/config.toml` (on Windows, `%USERPROFILE%\.codex\config.toml`):
 
 ```toml
 [mcp_servers.flow]
 command = "node"
-args = ["/absolute/path/to/flow-mcp/dist/index.js"]
+args = ["/absolute/path/to/higgsflow-mcp/dist/index.js"]
 ```
 
-Or run `codex mcp add flow -- node /absolute/path/to/flow-mcp/dist/index.js`. No timeout setting is needed:
+Or run `codex mcp add flow -- node /absolute/path/to/higgsflow-mcp/dist/index.js`. No timeout setting is needed:
 Codex, like most MCP apps, gives up on a tool call after 60 seconds, so any call that runs longer than about
 45 seconds (creating a character, a 1080p download) answers with a task id instead and keeps working, and
 `flow_wait` collects the result.
-
-**Antigravity** (Google's coding app): add a `flow` entry to `mcp_config.json`. On a Mac it lives in
-`~/.gemini/antigravity/`; you can also open it from the agent panel's **…** menu → **Manage MCP Servers** →
-**View raw config**. Keep any servers already listed and add this one beside them:
-
-```json
-{ "mcpServers": { "flow": { "command": "node", "args": ["/absolute/path/to/flow-mcp/dist/index.js"] } } }
-```
 
 **Other MCP apps** (Cursor, VS Code and others) take the same command and arguments in their own MCP
 settings. ChatGPT in the browser or the ChatGPT app can't use it: its connectors only reach servers on
 the internet, and this tool has to run on your own computer to drive your Chrome window.
 
-Developed and tested with Claude. Codex and Antigravity speak the same protocol, so they should work the
-same way, but neither has been tried yet, so please report how it goes. Running two of them at once is safe:
-the first one started drives Flow, and the others pass their requests to it.
+Tested with Claude Code, Antigravity, and OpenCode on Windows 11 (and upstream on macOS). Running two MCP apps at
+once is safe: the first one started drives Flow, and the others pass their requests to it.
 
 Restart the app, then ask it: *"check my Flow session"*. You should get your plan and credit balance
 back. Everything after that is plain English; you never type tool names.
@@ -280,8 +296,16 @@ key → Save key**. It's checked with Google before it's saved, and stored only 
 
 ## Updating
 
-Tell your assistant: *"Update Flow MCP: in my flow-mcp folder, run git pull, then npm install, then npm run
+Tell your assistant: *"Update higgsflow-mcp: in my higgsflow-mcp folder, run git pull, then npm install, then npm run
 build."* Then fully quit and reopen your assistant app so it loads the new version.
+
+---
+
+## Credits
+
+`higgsflow-mcp` started as a fork of [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) by
+[@GTAI-1](https://github.com/GTAI-1), who built the original Google Flow CDP driver, local Studio panel,
+multi-process coordination, and local narration/caption/assembly toolchain.
 
 ---
 
