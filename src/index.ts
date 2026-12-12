@@ -127,7 +127,7 @@ async function waitFor({ job_ids, timeout_seconds }: { job_ids?: string[]; timeo
         note: "This tool restarted since that call, so its answer is lost. Check Flow (flow_assets, flow_characters) for what it did before running it again.",
       },
   );
-  const tasksFinished = done.every((t) => t.status !== "running");
+  const tasksFinished = done.every((t) => t.status !== "running" && t.status !== "unknown");
   if (mine.length && !jobs?.length) return { finished: tasksFinished, tasks: done };
   const left = Math.max(5, Math.floor((deadline - Date.now()) / 1000));
   const queued = (await core.wait({ job_ids: jobs, timeout_seconds: left })) as { finished: boolean };

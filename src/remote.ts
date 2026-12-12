@@ -141,13 +141,17 @@ export class RemoteCore implements Core {
   remotion = remotionHere;
   caption_setup = captionSetupHere;
 
-  // Long waits are split up so no single HTTP request outlives fetch's header timeout.
+  // Long waits are split up so no single HTTP request outlives a single call window.
   async wait(a: { job_ids?: string[]; timeout_seconds: number }): Promise<unknown> {
     const deadline = Date.now() + a.timeout_seconds * 1000;
     for (;;) {
       const left = Math.ceil((deadline - Date.now()) / 1000);
-      const out = (await this.call("wait", { ...a, timeout_seconds: Math.max(5, Math.min(120, left)) })) as { finished: boolean };
-      if (out.finished || left <= 120) return out;
+      const out = (await this.call("wait", { ...a, timeout_seconds: Math.max(5, Math.min(120, left)) })) as {
+        finished: boolean;
+        jobs?: { status: string }[];
+      };
+      const stillActive = out.jobs?.some((j) => j.status === "queued" || j.status === "running") ?? false;
+      if (out.finished || !stillActive || left <= 120) return out;
     }
   }
 }

@@ -133,3 +133,22 @@ test("with role none, Flow tools refuse and tell the user to set FLOW_MCP_PORT",
   const voices = await client.call("flow_voices", {});
   assert.equal(voices.error, false, "local-only tools still work");
 });
+
+test("flow_wait reports unknown job ids with advice and keeps resumed restored jobs in the default list", async (t) => {
+  const home = scratch(t);
+  const client = await startClient(t, { home, port: 8797 });
+  const unknown = await client.call("flow_wait", { job_ids: ["ghost999"], timeout_seconds: 5 });
+  assert.equal(unknown.error, false);
+  const body = JSON.parse(unknown.text);
+  assert.equal(body.finished, false);
+  assert.equal(body.jobs.length, 1);
+  assert.equal(body.jobs[0].id, "ghost999");
+  assert.equal(body.jobs[0].status, "unknown");
+  assert.match(body.jobs[0].note, /flow_status.*flow_assets/i);
+
+  // Restored job that resumes and runs clears `restored`, so it does not vanish from default flow_wait once done.
+  const { queue } = await open(t, 60_000, [saved("old-done", "done", { finishedAt: now }), saved("resumed-one", "queued")]);
+  assert.equal(queue.get("resumed-one").status, "done");
+  assert.equal(queue.get("resumed-one").restored, undefined);
+  assert.equal(queue.get("old-done").restored, true);
+});

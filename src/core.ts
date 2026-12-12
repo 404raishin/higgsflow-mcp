@@ -657,16 +657,30 @@ export class LocalCore implements Core {
   }
 
   async wait({ job_ids, timeout_seconds }: Args<"wait">) {
-    const pick = () => (job_ids ? job_ids.map((id) => this.queue.get(id)).filter((j): j is Job => Boolean(j)) : this.queue.list().filter((j) => !j.restored || j.status === "queued" || j.status === "running"));
+    const found = () =>
+      job_ids
+        ? job_ids.map((id) => this.queue.get(id)).filter((j): j is Job => Boolean(j))
+        : this.queue.list().filter((j) => !j.restored || j.status === "queued" || j.status === "running");
     const deadline = Date.now() + timeout_seconds * 1000;
-    while (Date.now() < deadline && pick().some((j) => j.status === "queued" || j.status === "running")) {
+    while (Date.now() < deadline && found().some((j) => j.status === "queued" || j.status === "running")) {
       await new Promise((r) => setTimeout(r, 3000));
     }
-    const jobs = pick();
+    const jobs = job_ids
+      ? job_ids.map((id) => {
+          const j = this.queue.get(id);
+          return j
+            ? jobView(j)
+            : {
+                id,
+                status: "unknown" as const,
+                note: "No job with this id is in the queue (it may be a typo, or from a session that closed). Check flow_status and flow_assets before running it again so you do not pay twice.",
+              };
+        })
+      : found().map(jobView);
     return {
-      finished: jobs.every((j) => j.status !== "queued" && j.status !== "running"),
+      finished: jobs.every((j) => j.status !== "queued" && j.status !== "running" && j.status !== "unknown"),
       pacing: this.queue.pausedReason,
-      jobs: jobs.map(jobView),
+      jobs,
     };
   }
 

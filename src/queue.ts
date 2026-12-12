@@ -273,6 +273,7 @@ export class JobQueue {
         }
         if (job.status !== "queued") continue;
         job.status = "running";
+        job.restored = undefined;
         job.attempts++;
         saveJobs();
         try {
