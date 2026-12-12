@@ -108,10 +108,13 @@ test("a changed character is redrawn once and its new portrait replaces the name
 
 test("a character whose model ran out is redrawn on Nano Banana 2.1, and a chosen model is the one used", async () => {
   await project({ cast: [{ ...pip }], left: { "🍌 Nano Banana 3": 0 } });
-  const fell = await flow.editCharacter("Pip", "give him a blue hat");
+  await flow.editCharacter("Pip", "give him a red coat", undefined, "Nano Banana 2.1");
+  const fell = await flow.editCharacter("Pip", "give him a blue hat", undefined, "Nano Banana 3");
   assert.match(fell.note, /Fell back from Nano Banana 3/);
-  assert.equal(asked((await look()).log, "a stranger").length, 0);
-  assert.deepEqual(asked((await look()).log, "redraw").map((l) => l.slice(0, 33)), ["redraw on 🍌 Nano Banana 3: give h", "redraw on 🍌 Nano Banana 2.1: give"].map((l) => l.slice(0, 33)));
+  const { log } = await look();
+  assert.deepEqual(asked(log, "a stranger"), []);
+  assert.deepEqual(asked(log, "drawn from").map((l) => l.slice(0, 30)), ["drawn from a fox", "drawn from give him a red coat"]);
+  assert.deepEqual(asked(log, "redraw").slice(1).map((l) => l.slice(0, 33)), ["redraw on 🍌 Nano Banana 3: give h", "redraw on 🍌 Nano Banana 2.1: give"].map((l) => l.slice(0, 33)));
   await project({ cast: [{ ...pip }] });
   await flow.editCharacter("Pip", "give him a green scarf", undefined, "Nano Banana 2.1");
   assert.match(asked((await look()).log, "redraw")[0], /Nano Banana 2\.1/);

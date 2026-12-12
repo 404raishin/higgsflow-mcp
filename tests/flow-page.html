@@ -283,12 +283,12 @@ function show(node) {
   view.replaceChildren(...(node ? [node] : []));
   for (const q of [".page-container", "flow-project-page"]) $(q).classList.toggle("off", Boolean(node));
 }
-function go(path) {
+function go(path, loading = false) {
   history.pushState(0, "", ROOT + path);
   menuBox.hidden = true;
   if (path === "/characters") cast();
   else if (path === "/character") newCharacter();
-  else if (path.startsWith("/character/")) editor(state.cast.find((c) => path.endsWith(c.id)));
+  else if (path.startsWith("/character/")) editor(state.cast.find((c) => path.endsWith(c.id)), loading);
   else { show(); grid.scrollTop = 0; draw(); }
 }
 
@@ -392,8 +392,21 @@ function newCharacter() {
   };
   show(v);
 }
-function editor(c) {
-  const v = el('<input aria-label="Character name"><input aria-label="Character personality"><button>Select a voice</button><div class="voices"></div><div class="frame"><img alt="Generated character image"><button class="off">Download image</button></div><p class="percent"></p><div role="alert"></div><flow-character-prompt-box><div class="ProseMirror" contenteditable="true"></div><button aria-label="Select model family"></button><span class="models"></span><button>Start generation</button></flow-character-prompt-box><button>Done editing</button>');
+function editor(c, loading) {
+  const v = el('<input aria-label="Character name"><input aria-label="Character personality"><button>Select a voice</button><div class="voices"></div><div class="frame"><img alt="Generated character image"><button class="off">Download image</button></div><p class="percent"></p><div role="alert"></div><flow-character-prompt-box><div class="ProseMirror" contenteditable="true"></div><button aria-label="Select model family"></button><span class="models"></span><button>Start generation</button></flow-character-prompt-box><div class="steps"></div><button>Done editing</button>');
+  // Every portrait stays in the History. The newest is chosen, but the first one when the page itself is loaded.
+  c.past ??= [c.look];
+  const choose = (n) => {
+    c.look = c.past[n];
+    $(".steps", v).replaceChildren(...c.past.map((_, i) => {
+      const step = el('<div class="history-step"><flow-tile-container><img alt="Tile displaying a user\'s image"></flow-tile-container></div>').firstChild, img = $("img", step);
+      Object.assign(img, { src: PICTURE, width: 20, height: 20, onclick: () => choose(i) }).dataset.mediaId = c.id.slice(0, -1) + i;
+      step.firstChild.classList.toggle("selected", i === n);
+      return step;
+    }));
+    save();
+  };
+  choose(loading ? 0 : c.past.length - 1);
   const [name, personality] = v.querySelectorAll("input"), picture = $("img", v), family = $("[aria-label='Select model family']", v);
   const look = () => { picture.src = PICTURE + "#" + c.id + c.drawn; family.textContent = state.composer; };
   look();
@@ -431,9 +444,9 @@ function editor(c) {
       if (!$(".lost", v)) $(".frame", v).after(Object.assign(document.createElement("button"), { className: "lost", textContent: "Create portrait" }));
       return;
     }
-    if ($(".lost", v)) { $(".lost", v).remove(); $(".frame", v).prepend(picture); log("a stranger is drawn"); }
+    if ($(".lost", v)) { $(".lost", v).remove(); $(".frame", v).prepend(picture); log("a stranger is drawn"); } else log("drawn from " + c.look);
     $(".percent", v).textContent = "40%";
-    setTimeout(() => { $(".percent", v).textContent = ""; c.drawn++; c.look = ask; save(); look(); }, 4000);
+    setTimeout(() => { $(".percent", v).textContent = ""; c.drawn++; c.past.push(ask); choose(c.past.length - 1); look(); }, 4000);
   };
   // Flow puts the character into the composer on the way out.
   v.lastChild.onclick = () => { go(""); $("#chips").append(Object.assign(document.createElement("button"), { ariaLabel: "Ingredient", textContent: "chip" })); };
@@ -505,7 +518,7 @@ window.fake = {
   },
   generate,
 };
-go(location.pathname.slice(ROOT.length).replace(/\/edit.*/, ""));
+go(location.pathname.slice(ROOT.length).replace(/\/edit.*/, ""), true);
 </script>
 </body>
 </html>
