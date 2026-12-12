@@ -163,7 +163,8 @@ export async function editCharacter(name: string, change?: string, job?: Job, mo
         const deadline = Date.now() + 4 * 60_000;
         for (;;) {
           await pause(page, 3000);
-          const now = await portraitImg.getAttribute("src").catch(() => null);
+          // A refusal takes the picture away: without a limit of its own, this waited 30 s for it each time round.
+          const now = await portraitImg.getAttribute("src", { timeout: 1000 }).catch(() => null);
           const mainText = (await page.locator("main").first().innerText().catch(() => "")).replaceAll(told, "");
           const toastText = (await page.locator('[role="alert"], .mat-mdc-snack-bar-label, .cdk-overlay-container').allInnerTexts().catch(() => [])).join("\n");
           const combined = `${mainText}\n${toastText}`;
