@@ -142,3 +142,14 @@ test("two narrations recorded at once keep their own files", async (t) => {
   await assert.rejects(narrateHere({ project: "Lines", text: "one", engine: "gemini" }));
   assert.equal(readdirSync(projectDir("Lines")).length, 2, "a take that failed leaves nothing behind");
 });
+
+test("people talking in the clips are heard beside the narration, and sounds are not words", async () => {
+  const { besideNarration, withoutSounds } = await import("../dist/captions.js");
+  // Mira talks at 0.6-6.3 s, the narration runs from 11.7 to 16 s and again from 17 s, and she answers at 16.2-16.9 s.
+  const heard = [[0.4, 6.6, 0.6], [11.5, 22, 11.8]];
+  assert.deepEqual(besideNarration(heard, [[11.65, 16], [17, 21.8]]), [[0.4, 6.6, 0.6], [16, 17, 16]]);
+  assert.deepEqual(besideNarration([[1, 5, 1.2]], [[0, 6]]), []);
+  const say = (text) => withoutSounds(text.split(" ").map((t) => ({ text: t }))).map((w) => w.text).join(" ");
+  assert.equal(say("(birds chirping) It will get there. [MUSIC] ♪ (laughs)"), "It will get there.");
+  assert.equal(say("the lamp (the old one was broken long before any of us came) works"), "the lamp (the old one was broken long before any of us came) works");
+});

@@ -271,8 +271,24 @@ function wordsFromTokens(json: WhisperJson, lang: string): Word[] {
       }
     }
   }
-  // Drop what whisper writes for non-speech: [MUSIC], (laughs), ♪.
-  return words.filter((w) => !/^[[(♪*（].*[\])♪*）]$|^♪+$/.test(w.text));
+  return withoutSounds(words);
+}
+
+// Drops what whisper writes for non-speech: [MUSIC], (laughs), ♪, and the longer ones spread over words: (birds chirping).
+export function withoutSounds<W extends { text: string }>(words: W[]): W[] {
+  const kept: W[] = [];
+  for (let i = 0; i < words.length; i++) {
+    if (/^♪+$/.test(words[i].text)) continue;
+    if (/^[[(♪*（]/.test(words[i].text)) {
+      const end = words.slice(i, i + 8).findIndex((w, k) => /[\])♪*）][.,!?]*$/.test(k ? w.text : w.text.slice(1)));
+      if (end >= 0) {
+        i += end;
+        continue;
+      }
+    }
+    kept.push(words[i]);
+  }
+  return kept;
 }
 
 // Splits text written without spaces into words (Intl.Segmenter knows each language's dictionary), keeping punctuation
@@ -380,6 +396,22 @@ async function speechSpans(wav: string): Promise<[number, number][]> {
   return spans.length ? spans : [[0, total]];
 }
 
+// The parts of `heard` (speech in the film's own mix) that the narration does not cover: people talking in the clips.
+export function besideNarration(heard: [number, number, number][], narration: [number, number][]): [number, number, number][] {
+  const out: [number, number, number][] = [];
+  for (const [from, to, onset] of heard) {
+    let at = from;
+    for (const [a, b] of [...narration, [to, to] as [number, number]]) {
+      if (b <= at) continue;
+      const end = Math.min(a, to);
+      if (end - Math.max(at, onset) >= 0.4) out.push([at, end, Math.max(at, onset)]);
+      at = Math.max(at, b);
+      if (at >= to) break;
+    }
+  }
+  return out;
+}
+
 export async function transcribe(video: string, language = "auto"): Promise<Transcript> {
   const info = await probe(video, false);
   if (!info.audio) throw new Error(`"${basename(video)}" has no sound, so there are no words to caption.`);
@@ -395,7 +427,7 @@ export async function transcribe(video: string, language = "auto"): Promise<Tran
   const clean = voiceLength > 0 && voiceLength <= info.duration + 1 ? voice : undefined;
   const vst = clean ? statSync(clean) : undefined;
   const cacheFile = (...parts: string[]) =>
-    join(CACHE_DIR, `${createHash("sha1").update([video, st.size, st.mtimeMs, ...(vst ? [clean!, vst.size, vst.mtimeMs] : []), "spans-v7", ...parts].join("|")).digest("hex").slice(0, 16)}.json`);
+    join(CACHE_DIR, `${createHash("sha1").update([video, st.size, st.mtimeMs, ...(vst ? [clean!, vst.size, vst.mtimeMs] : []), "spans-v8", ...parts].join("|")).digest("hex").slice(0, 16)}.json`);
   const keep = (t: Transcript, ...files: (string | undefined)[]) => {
     mkdirSync(CACHE_DIR, { recursive: true });
     for (const f of files) if (f) writeFileSync(f, JSON.stringify(t));
@@ -407,7 +439,7 @@ export async function transcribe(video: string, language = "auto"): Promise<Tran
 
   const work = mkdtempSync(join(tmpdir(), "flow-captions-"));
   const wav = join(work, "audio.wav");
-  const extract = () => run(FFMPEG, ["-v", "error", "-y", "-i", clean ?? video, "-vn", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", wav], BIG);
+  const extract = (from = clean ?? video, to = wav) => run(FFMPEG, ["-v", "error", "-y", "-i", from, "-vn", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", to], BIG);
   try {
     let lang = asked;
     if (lang === "auto" && !process.env.FLOW_MCP_WHISPER_MODEL) {
@@ -432,11 +464,19 @@ export async function transcribe(video: string, language = "auto"): Promise<Tran
     // stretch is therefore heard on its own, starting on speech, where token times land within ~50 ms, and shifted back
     // onto the film's timeline. The clean narration track finds its stretches by silence; a mixed track asks whisper's
     // voice-activity detection. If neither works, the whole track is heard at once, as before.
-    const spans = clean ? await speechSpans(wav) : await voiceSpans(wav).catch(() => undefined);
+    let spans: { from: number; to: number; onset?: number; track: string }[] | undefined;
+    if (clean) {
+      const narration = await speechSpans(wav);
+      // A film can also have people talking in its clips, before or after the narration: those lines are only in the
+      // film's own sound. Read from the narration alone, they got no subtitle at all (2026-12-13).
+      const film = join(work, "film.wav");
+      const beside = await extract(video, film).then(() => voiceSpans(film)).then((heard) => besideNarration(heard, narration), () => []);
+      spans = [...narration.map(([from, to]) => ({ from, to, track: wav })), ...beside.map(([from, to, onset]) => ({ from, to, onset, track: film }))].sort((a, b) => a.from - b.from);
+    } else spans = (await voiceSpans(wav).catch(() => undefined))?.map(([from, to, onset]) => ({ from, to, onset, track: wav }));
     if (spans?.length) {
-      for (const [i, [from, to, onset]] of spans.entries()) {
+      for (const [i, { from, to, onset, track }] of spans.entries()) {
         const part = join(work, `part-${i}.wav`);
-        await run(FFMPEG, ["-v", "error", "-y", "-ss", from.toFixed(3), "-t", (to - from).toFixed(3), "-i", wav, "-c:a", "pcm_s16le", part], BIG);
+        await run(FFMPEG, ["-v", "error", "-y", "-ss", from.toFixed(3), "-t", (to - from).toFixed(3), "-i", track, "-c:a", "pcm_s16le", part], BIG);
         const json = await listen(part, join(work, `part-${i}`));
         heard = json.result?.language ?? heard;
         // whisper tends to start the first word right at the window's edge, in the air before the speech; the detector
