@@ -431,7 +431,7 @@ audio{width:100%;margin-top:8px;filter:invert(1) hue-rotate(180deg)}
 </div></div>
 
 <dialog id="picker"><h2 style="font-size:34px">Pick from Flow</h2><p class="empty">Media already in the open Flow project.</p><div class="lib" id="pickList"></div><div style="margin-top:16px"><button class="btn small ghost" onclick="picker.close()">Close</button></div></dialog>
-<dialog id="viewer"><div class="viewbar"><button type="button" class="btn small ghost" id="viewerTrash" style="border-color:var(--bad);color:var(--bad)">Move to <span data-place="bin">the Mac's Trash</span></button><button type="button" class="btn small" onclick="viewer.close()" autofocus>Close</button></div><div id="viewerBody"></div><p class="empty" id="viewerPath"></p></dialog>
+<dialog id="viewer"><div class="viewbar"><button type="button" class="btn small" id="viewerSendShot" hidden>Send to Shots (first frame)</button><button type="button" class="btn small ghost" id="viewerTrash" style="border-color:var(--bad);color:var(--bad)">Move to <span data-place="bin">the Mac's Trash</span></button><button type="button" class="btn small" onclick="viewer.close()" autofocus>Close</button></div><div id="viewerBody"></div><p class="empty" id="viewerPath"></p></dialog>
 <input type="file" id="file" hidden>
 <script>
 const TOKEN = "__FLOW_TOKEN__";
@@ -454,7 +454,11 @@ const guard = () => { if (!LIVE) { toast("Not connected — start Flow Studio fi
 // then 6 a second; 360p a third of that. Quotes read from Flow's own settings popover.
 const omni12 = (res, d) => (res === "360p" ? (d <= 10 ? d : 10 + 2 * (d - 10)) : d <= 10 ? 3 * d : 30 + 6 * (d - 10));
 const VIDEO_COST = { "Omni 1.2 Flash": omni12, "Veo 3.1 - Lite": 10 };
-const blank = () => ({ prompt: "", technique: "", chain: false, match: false, first: null, last: null, refs: [] });
+const blank = () => ({ prompt: "", technique: "", angle: "", light: "", look: "", cinema_camera: "", cinema_lens: "", cinema_focal: "", cinema_aperture: "", silent: false, img_quality: "", chain: false, match: false, first: null, last: null, refs: [] });
+const CINEMA_CAMS = ["Modular 8K Digital", "Full-Frame Cine Digital", "Grand Format 70mm Film", "Studio Digital S35", "Classic 16mm Film", "Premium Large Format Digital"];
+const CINEMA_LENS_LIST = ["Creative Tilt Lens", "Compact Anamorphic", "Extreme Macro", "70s Cinema Prime", "Classic Anamorphic", "Premium Modern Prime", "Warm Cinema Prime", "Swirl Bokeh Portrait", "Vintage Prime", "Halation Diffusion", "Clinical Sharp Prime"];
+const CINEMA_FOCALS = [8, 14, 24, 35, 50, 85];
+const CINEMA_APERS = ["f/1.4", "f/4", "f/11"];
 const DEFAULTS = {
   tab: "cast",
   frames: { project: "MyFilm", aspect: "16:9", variants: 1, engine: "exact", scenes: [blank()] },
@@ -624,15 +628,37 @@ $("#castCreate").onclick = async () => {
 /* ---------- scene cards (frames + shots) ---------- */
 function sceneCards(group) {
   const video = group === "shots", list = S[group].scenes;
-  const cats = { camera: "Camera", product: "Product", transition: "Transitions (need first + last frame)", image: "Image commands" };
+  const cats = video
+    ? { recipe: "Product recipes (18)", camera: "Camera moves", product: "Product", transition: "Transitions (need first + last frame)" }
+    : { image: "Image commands", recipe: "Product recipes (18)", camera: "Camera moves", product: "Product" };
+  const angles = TECH.filter((x) => x.category === "angle");
+  const lights = TECH.filter((x) => x.category === "light");
+  const looks = TECH.filter((x) => x.category === "look");
   return list.map((sc, i) => {
     const t = TECH.find((x) => x.id === sc.technique);
+    const hasCinema = Boolean(sc.cinema_camera || sc.cinema_lens || sc.cinema_focal || sc.cinema_aperture);
     return `<div class="card scene" data-group="${group}" data-i="${i}"><div class="no">${String(i + 1).padStart(2, "0")}</div>
       <label class="f">${video ? "What happens in this shot" : "What this frame shows"}</label>
       <textarea data-k="prompt" placeholder="${video ? "The wall cracks and collapses into steps, he climbs them" : "He stands on a path facing a huge stone wall, overcast sky"}">${esc(sc.prompt)}</textarea>
-      <label class="f">Film technique</label>
+      <label class="f">Motion / recipe preset</label>
       <select data-k="technique"><option value="">None</option>${Object.entries(cats).map(([c, l]) => `<optgroup label="${l}">${TECH.filter((x) => x.category === c).map((x) => `<option value="${x.id}" ${x.id === sc.technique ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</optgroup>`).join("")}</select>
       ${t ? `<div class="phrase">${t.needs ? `<b>Needs: ${esc(t.needs)}.</b> ` : ""}Adds: “${esc(t.phrase)}”</div>` : ""}
+      <div class="grid2" style="margin-top:8px">
+        <div><label class="f">Camera angle</label><select data-k="angle"><option value="">None</option>${angles.map((x) => `<option value="${x.id}" ${x.id === sc.angle ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></div>
+        <div><label class="f">Lighting</label><select data-k="light"><option value="">None</option>${lights.map((x) => `<option value="${x.id}" ${x.id === sc.light ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></div>
+      </div>
+      <div class="grid2" style="margin-top:6px">
+        <div><label class="f">Look / palette</label><select data-k="look"><option value="">None</option>${looks.map((x) => `<option value="${x.id}" ${x.id === sc.look ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></div>
+        ${!video ? `<div><label class="f">Image tier</label><select data-k="img_quality"><option value="" ${!sc.img_quality ? "selected" : ""}>Auto (smart)</option><option value="draft" ${sc.img_quality === "draft" ? "selected" : ""}>Draft (Nano Banana 2.1)</option><option value="hero" ${sc.img_quality === "hero" ? "selected" : ""}>Hero (Nano Banana 3)</option></select></div>` : `<div style="display:flex;align-items:flex-end"><label class="check" style="margin:0"><input type="checkbox" data-k="silent" ${sc.silent ? "checked" : ""}>Silent video (no audio/BGM)</label></div>`}
+      </div>
+      <details style="margin-top:8px" ${hasCinema ? "open" : ""}><summary style="cursor:pointer;font-size:12px;color:var(--muted)">Cinema Studio optics (camera, lens, focal, aperture)</summary>
+        <div class="grid2" style="margin-top:6px">
+          <div><label class="f">Camera body</label><select data-k="cinema_camera"><option value="">Default</option>${CINEMA_CAMS.map((c) => `<option value="${esc(c)}" ${sc.cinema_camera === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
+          <div><label class="f">Lens</label><select data-k="cinema_lens"><option value="">Default</option>${CINEMA_LENS_LIST.map((l) => `<option value="${esc(l)}" ${sc.cinema_lens === l ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
+          <div><label class="f">Focal length</label><select data-k="cinema_focal"><option value="">Default</option>${CINEMA_FOCALS.map((f) => `<option value="${f}" ${String(sc.cinema_focal) === String(f) ? "selected" : ""}>${f}mm</option>`).join("")}</select></div>
+          <div><label class="f">Aperture</label><select data-k="cinema_aperture"><option value="">Default</option>${CINEMA_APERS.map((a) => `<option value="${esc(a)}" ${sc.cinema_aperture === a ? "selected" : ""}>${esc(a)}</option>`).join("")}</select></div>
+        </div>
+      </details>
       ${video ? `<label class="f">Frames (first → last)</label><div class="slots">${sc.chain ? `<div class="slot" style="cursor:default"><span class="tag">↳ last frame of shot ${i}</span></div>` : slotHtml(`first:${group}:${i}`, i, sc.first, "First frame")}${slotHtml(`last:${group}:${i}`, i, sc.last, "Last frame")}</div>` : ""}
       <label class="f">References (character, product — max 3)</label>
       <div class="slots">${sc.refs.map((r, j) => slotHtml(`ref:${group}:${i}:${j}`, `${i}:${j}`, r, "")).join("")}${sc.refs.length < 3 ? slotHtml(`ref:${group}:${i}:${sc.refs.length}`, `${i}:${sc.refs.length}`, null, "Reference") : ""}</div>
@@ -1080,17 +1106,31 @@ $("#roll").onclick = async () => {
     try { const out = await api("agent", { project: cfg.project, scenes: list.map((s) => s.prompt.trim()), aspect_ratio: cfg.aspect }); rememberFolder(out.output_dir); toast("Handed to Flow's agent."); poll(); } catch (err) { toast(err.message, true); }
     return;
   }
-  const scenes = list.map((sc, i) => ({
-    prompt: sc.prompt.trim(),
-    type: video ? "video" : "image",
-    aspect_ratio: cfg.aspect,
-    variants: cfg.variants,
-    technique: sc.technique || undefined,
-    reference_images: sc.refs.length ? sc.refs.map(ref) : undefined,
-    ...(video
-      ? { model: cfg.model, max_credits: cfg.max, download_quality: cfg.quality, ...(cfg.model.startsWith("Omni") ? { duration: cfg.duration, resolution: cfg.resolution } : {}), chain_previous: (i > 0 && sc.chain) || undefined, first_frame: sc.chain ? undefined : ref(sc.first), last_frame: ref(sc.last) }
-      : { max_credits: 0, reference_previous: (i > 0 && sc.match) || undefined }),
-  }));
+  const scenes = list.map((sc, i) => {
+    const cinema = (sc.cinema_camera || sc.cinema_lens || sc.cinema_focal || sc.cinema_aperture)
+      ? {
+          ...(sc.cinema_camera ? { camera: sc.cinema_camera } : {}),
+          ...(sc.cinema_lens ? { lens: sc.cinema_lens } : {}),
+          ...(sc.cinema_focal ? { focal_length: Number(sc.cinema_focal) } : {}),
+          ...(sc.cinema_aperture ? { aperture: sc.cinema_aperture } : {}),
+        }
+      : undefined;
+    return {
+      prompt: sc.prompt.trim(),
+      type: video ? "video" : "image",
+      aspect_ratio: cfg.aspect,
+      variants: cfg.variants,
+      technique: sc.technique || undefined,
+      angle: sc.angle || undefined,
+      light: sc.light || undefined,
+      look: sc.look || undefined,
+      cinema,
+      reference_images: sc.refs.length ? sc.refs.map(ref) : undefined,
+      ...(video
+        ? { model: cfg.model, max_credits: cfg.max, download_quality: cfg.quality, silent: sc.silent || undefined, ...(cfg.model.startsWith("Omni") ? { duration: cfg.duration, resolution: cfg.resolution } : {}), chain_previous: (i > 0 && sc.chain) || undefined, first_frame: sc.chain ? undefined : ref(sc.first), last_frame: ref(sc.last) }
+        : { max_credits: 0, quality: sc.img_quality || undefined, reference_previous: (i > 0 && sc.match) || undefined }),
+    };
+  });
   const cost = video ? list.reduce((n, s) => n + sceneCost(s), 0) : 0;
   if (cost > 0 && !confirm(`Queue ${scenes.length} shot(s) for about ${cost} credits?`)) return;
   try { const out = await api("generate", { project: cfg.project, scenes }); rememberFolder(out.output_dir); toast(video ? "Rolling." : "Rendering frames."); poll(); } catch (err) { toast(err.message, true); }
@@ -1138,8 +1178,19 @@ $("#gal").addEventListener("click", (e) => {
   const fig = e.target.closest("figure"); if (!fig) return;
   const f = GAL.find((x) => x.name === $("#galProject").value).files[+fig.dataset.n];
   $("#viewerBody").innerHTML = f.kind === "video" ? `<video controls autoplay playsinline src="${media(f.path)}"></video>` : `<img src="${media(f.path)}">`;
-  $("#viewerPath").textContent = f.path; $("#viewerPath").title = f.path; viewer.showModal();
+  $("#viewerPath").textContent = f.path; $("#viewerPath").title = f.path;
+  $("#viewerSendShot").hidden = f.kind !== "image";
+  viewer.showModal();
 });
+$("#viewerSendShot").onclick = () => {
+  const path = $("#viewerPath").textContent; if (!path) return;
+  const name = path.split(/[\\/]/).pop() || "start-frame";
+  let target = S.shots.scenes.find((x) => !x.first && !x.chain);
+  if (!target) { target = blank(); S.shots.scenes.push(target); }
+  target.first = { path, name };
+  save(); renderAll(); viewer.close(); showTab("shots");
+  toast(`Loaded "${name}" into Shots as first frame`);
+};
 $("#viewer").addEventListener("close", () => ($("#viewerBody").innerHTML = ""));
 // Files on this computer: moved to its own bin (Mac Trash, Windows Recycle Bin), so anything removed by mistake can be put back.
 async function discardLocal(path, label) {
