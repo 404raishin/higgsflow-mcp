@@ -2,11 +2,78 @@ import { ANGLES, LIGHTS, RECIPES, START_FRAME } from "./presets.js";
 
 export interface Technique {
   id: string;
-  category: "camera" | "product" | "transition" | "image" | "recipe" | "angle" | "light";
+  category: "camera" | "product" | "transition" | "image" | "recipe" | "angle" | "light" | "look";
   name: string;
   needs?: string;
   phrase: string;
 }
+
+export interface CinemaOptions {
+  camera?: keyof typeof CINEMA_CAMERAS;
+  lens?: keyof typeof CINEMA_LENSES;
+  focal_length?: 8 | 14 | 24 | 35 | 50 | 85;
+  aperture?: "f/1.4" | "f/4" | "f/11";
+}
+
+// Cinema Studio optical tables (MIT-licensed prompt mappings documented in docs/higgsfield-recipes.md §7).
+export const CINEMA_CAMERAS = {
+  "Modular 8K Digital": "modular 8K digital cinema camera",
+  "Full-Frame Cine Digital": "full-frame digital cinema camera",
+  "Grand Format 70mm Film": "grand format 70mm film camera",
+  "Studio Digital S35": "Super 35 studio digital camera",
+  "Classic 16mm Film": "classic 16mm film camera",
+  "Premium Large Format Digital": "premium large-format digital cinema camera",
+} as const;
+
+export const CINEMA_LENSES = {
+  "Creative Tilt Lens": "creative tilt lens effect",
+  "Compact Anamorphic": "compact anamorphic lens",
+  "Extreme Macro": "extreme macro lens",
+  "70s Cinema Prime": "1970s cinema prime lens",
+  "Classic Anamorphic": "classic anamorphic lens",
+  "Premium Modern Prime": "premium modern prime lens",
+  "Warm Cinema Prime": "warm-toned cinema prime lens",
+  "Swirl Bokeh Portrait": "swirl bokeh portrait lens",
+  "Vintage Prime": "vintage prime lens",
+  "Halation Diffusion": "halation diffusion filter",
+  "Clinical Sharp Prime": "ultra-sharp clinical prime lens",
+} as const;
+
+export const CINEMA_FOCAL_LENGTHS: Record<8 | 14 | 24 | 35 | 50 | 85, string> = {
+  8: "ultra-wide perspective",
+  14: "wide-angle perspective",
+  24: "wide-angle dynamic perspective",
+  35: "natural cinematic perspective",
+  50: "standard portrait perspective",
+  85: "classic portrait perspective",
+};
+
+export const CINEMA_APERTURES: Record<"f/1.4" | "f/4" | "f/11", string> = {
+  "f/1.4": "shallow depth of field, creamy bokeh",
+  "f/4": "balanced depth of field",
+  "f/11": "deep focus clarity, sharp foreground to background",
+};
+
+export function cinemaPhrase(c?: CinemaOptions): string {
+  if (!c) return "";
+  const parts: string[] = [];
+  if (c.camera) parts.push(`shot on a ${CINEMA_CAMERAS[c.camera]}`);
+  if (c.lens && c.focal_length) parts.push(`using a ${CINEMA_LENSES[c.lens]} at ${c.focal_length}mm (${CINEMA_FOCAL_LENGTHS[c.focal_length]})`);
+  else if (c.lens) parts.push(`using a ${CINEMA_LENSES[c.lens]}`);
+  else if (c.focal_length) parts.push(`at ${c.focal_length}mm (${CINEMA_FOCAL_LENGTHS[c.focal_length]})`);
+  if (c.aperture) parts.push(`aperture ${c.aperture}, ${CINEMA_APERTURES[c.aperture]}`);
+  if (!parts.length) return "";
+  return `${parts.join(", ")}, cinematic lighting, natural color science, high dynamic range.`;
+}
+
+const LOOKS: Technique[] = [
+  { id: "look-film-35mm", category: "look", name: "35mm Film", phrase: "35mm motion picture film look, subtle organic grain, gentle highlight roll-off, natural skin tones, cinematic color science." },
+  { id: "look-noir", category: "look", name: "Neo-Noir", phrase: "High-contrast neo-noir look, deep ink shadows, sculpted specular highlights, moody low-key atmosphere." },
+  { id: "look-80s-vintage", category: "look", name: "1980s Vintage", phrase: "1980s cinema aesthetic, warm tungsten tones, soft halation around practical lights, subtle vintage film grain." },
+  { id: "look-clean-commercial", category: "look", name: "Clean Commercial", phrase: "Crisp modern commercial look, clean neutral whites, true-to-life brand colors, controlled studio contrast, high dynamic range." },
+  { id: "look-editorial-fashion", category: "look", name: "Editorial Fashion", phrase: "Editorial fashion photography look, rich skin texture, muted luxury palette, soft directional contrast, magazine-grade finish." },
+  { id: "look-cyberpunk-neon", category: "look", name: "Cyberpunk Neon", phrase: "Rain-slicked nocturnal look, deep teal shadows and electric magenta and cyan practical highlights, wet reflections, high dynamic range." },
+];
 
 // Prompt fragments for common film moves. One per scene: two camera instructions fight each other.
 const BASE: Technique[] = [
@@ -25,6 +92,14 @@ const BASE: Technique[] = [
   { id: "crane-up", category: "camera", name: "Crane up", phrase: "The camera cranes smoothly upward from eye level to a high angle, opening the scene from above." },
   { id: "top-down", category: "camera", name: "Top-down", phrase: "Strict top-down overhead shot, camera pointing straight down, perfectly perpendicular to the surface." },
   { id: "zoom-out-to-space", category: "camera", name: "Zoom out to space", phrase: "One continuous pull-back that starts on the subject and rises through the clouds until the whole Earth is visible from space." },
+  { id: "dolly-in", category: "camera", name: "Dolly in", phrase: "The camera dollies smoothly forward toward the subject, building intimacy and spatial depth." },
+  { id: "dolly-out", category: "camera", name: "Dolly out", phrase: "The camera dollies smoothly backward away from the subject, revealing more of the surrounding space." },
+  { id: "crane-down", category: "camera", name: "Crane down", phrase: "The camera cranes smoothly downward while tilting up to keep the subject framed." },
+  { id: "orbit-left", category: "camera", name: "Orbit left", phrase: "The camera arcs smoothly around the subject toward frame-left at steady height." },
+  { id: "orbit-right", category: "camera", name: "Orbit right", phrase: "The camera arcs smoothly around the subject toward frame-right at steady height." },
+  { id: "dutch-push", category: "camera", name: "Dutch angle push", phrase: "The camera pushes steadily toward the subject while the horizon rolls into a tilted Dutch angle." },
+  { id: "rack-focus", category: "camera", name: "Rack focus", phrase: "The camera holds steady while focus shifts smoothly from a foreground element to the sharp main subject." },
+  { id: "snorricam", category: "camera", name: "Snorricam", phrase: "Camera rigged to the subject so they stay locked in the center of the frame while the background shifts and tilts around them." },
   // product
   { id: "hero-rotation", category: "product", name: "Hero rotation", needs: "one product photo as reference_images", phrase: "The exact product from the reference image rotates slowly on a dark studio pedestal, rim light tracing its edges, shape and label unchanged." },
   { id: "levitation", category: "product", name: "Levitation", needs: "one product photo as reference_images", phrase: "The exact product from the reference image floats in mid-air and turns slowly, soft shadow beneath it, premium studio look." },
@@ -55,7 +130,50 @@ const BASE: Technique[] = [
   { id: "img-insert-person", category: "image", name: "Person into scene", needs: "two reference_images: the person and the scene", phrase: "Place the person from the first image into the scene from the second image with matching light and perspective; keep the face unchanged." },
 ];
 
-// Base moves first, then the presets distilled from Higgsfield (see presets.ts).
-export const TECHNIQUES: Technique[] = [...BASE, ...RECIPES, START_FRAME, ...ANGLES, ...LIGHTS];
+// Base moves first, then the presets distilled from Higgsfield (see presets.ts), then look/palette presets.
+export const TECHNIQUES: Technique[] = [...BASE, ...RECIPES, START_FRAME, ...ANGLES, ...LIGHTS, ...LOOKS];
 
 export const techniqueById = (id: string) => TECHNIQUES.find((t) => t.id === id);
+
+const MOTION_CATEGORIES = new Set<Technique["category"]>(["camera", "recipe", "transition", "product"]);
+
+function prefixedId(prefix: string, value?: string): string | undefined {
+  if (!value?.trim()) return undefined;
+  const v = value.trim();
+  return v.startsWith(`${prefix}-`) ? v : `${prefix}-${v}`;
+}
+
+// Resolves and validates stacked presets for one scene. Orthogonal categories (motion/recipe + angle + light + look)
+// combine cleanly; conflicting presets in the same category (e.g. two camera moves) are rejected with a clear error.
+export function resolveTechniques(opts: {
+  technique?: string;
+  techniques?: string[];
+  angle?: string;
+  light?: string;
+  look?: string;
+}): { ids: string[]; phrase: string } {
+  const rawIds = [
+    ...(opts.technique ? [opts.technique] : []),
+    ...(opts.techniques ?? []),
+    ...(opts.angle ? [prefixedId("angle", opts.angle)!] : []),
+    ...(opts.light ? [prefixedId("light", opts.light)!] : []),
+    ...(opts.look ? [prefixedId("look", opts.look)!] : []),
+  ];
+  const ids = [...new Set(rawIds.map((s) => s.trim()).filter(Boolean))];
+  if (!ids.length) return { ids: [], phrase: "" };
+
+  const resolved: Technique[] = [];
+  const seenBuckets = new Map<string, string>();
+  for (const id of ids) {
+    const t = techniqueById(id);
+    if (!t) throw new Error(`Unknown technique "${id}". Call flow_techniques for valid ids.`);
+    const bucket = MOTION_CATEGORIES.has(t.category) ? "motion" : t.category;
+    const prev = seenBuckets.get(bucket);
+    if (prev) {
+      throw new Error(`Conflicting techniques "${prev}" and "${id}" both set ${bucket}. Combine orthogonal categories instead (e.g. one recipe/camera move + angle + light + look).`);
+    }
+    seenBuckets.set(bucket, id);
+    resolved.push(t);
+  }
+  return { ids, phrase: resolved.map((t) => t.phrase).join(" ") };
+}

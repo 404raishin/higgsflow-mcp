@@ -15,7 +15,7 @@ import { HOME_DIR, openProject, projectRoot } from "./chrome.js";
 import { safeName } from "./files.js";
 import { JobQueue, saveJobs, type Job, type SceneParams } from "./queue.js";
 import { BIN, COMPUTER, moveToBin } from "./platform.js";
-import { TECHNIQUES, techniqueById } from "./techniques.js";
+import { CINEMA_APERTURES, CINEMA_CAMERAS, CINEMA_FOCAL_LENGTHS, CINEMA_LENSES, cinemaPhrase, resolveTechniques, TECHNIQUES } from "./techniques.js";
 import { getImageUsage, resolveImageModel } from "./usage.js";
 
 export const OUTPUT_ROOT = process.env.FLOW_MCP_OUTPUT ?? join(homedir(), "flow-mcp-out");
@@ -63,7 +63,29 @@ const sceneSchema = z
     ),
   download_quality: z.enum(["original", "upscaled"]).optional().describe("'upscaled' fetches 1080p video / 2K image (free, slower). Default original."),
   retries: z.number().int().min(0).max(3).default(1).describe("Automatic retries when Flow itself reports the generation failed."),
-  technique: z.string().optional().describe("Id from flow_techniques (e.g. 'orbit-360'); its exact phrase is appended to the prompt. One per scene."),
+  technique: z.string().optional().describe("Single preset id from flow_techniques (e.g. 'orbit-360', 'recipe-push-in'). Can be combined with angle, light, look, and cinema."),
+  techniques: z
+    .array(z.string())
+    .max(5)
+    .optional()
+    .describe("Stack multiple orthogonal presets from flow_techniques on one scene (e.g. ['recipe-push-in', 'angle-low', 'light-rembrandt', 'look-clean-commercial']). Conflicting moves in the same category are rejected."),
+  angle: z.string().optional().describe("Camera angle preset from flow_techniques (e.g. 'low', 'angle-low', 'q3l', 'top'). Stacks with technique/light/look/cinema."),
+  light: z.string().optional().describe("Lighting preset from flow_techniques (e.g. 'rembrandt', 'light-rembrandt', 'golden', 'neon-split'). Stacks with technique/angle/look/cinema."),
+  look: z.string().optional().describe("Style/color look preset from flow_techniques (e.g. 'film-35mm', 'noir', 'clean-commercial'). Stacks with technique/angle/light/cinema."),
+  cinema: z
+    .object({
+      camera: z.enum(Object.keys(CINEMA_CAMERAS) as [keyof typeof CINEMA_CAMERAS, ...(keyof typeof CINEMA_CAMERAS)[]]).optional(),
+      lens: z.enum(Object.keys(CINEMA_LENSES) as [keyof typeof CINEMA_LENSES, ...(keyof typeof CINEMA_LENSES)[]]).optional(),
+      focal_length: z.union([z.literal(8), z.literal(14), z.literal(24), z.literal(35), z.literal(50), z.literal(85)]).optional(),
+      aperture: z.enum(Object.keys(CINEMA_APERTURES) as [keyof typeof CINEMA_APERTURES, ...(keyof typeof CINEMA_APERTURES)[]]).optional(),
+    })
+    .strict()
+    .optional()
+    .describe("Cinema Studio optical controls: camera body, lens, focal length (8/14/24/35/50/85 mm), and aperture (f/1.4, f/4, f/11)."),
+  silent: z
+    .boolean()
+    .optional()
+    .describe("Video only: true requests a completely silent clip (no generated music, ambient noise, or speech) — ideal for product ads and clips meant for external voice-over or music."),
   on_screen_text: z
     .boolean()
     .optional()
@@ -483,7 +505,7 @@ export const shapes = {
     personality: z.string().max(500).optional().describe("How the character acts; Flow uses it when crafting scenes."),
     voice: z.string().optional().describe("Flow voice name, e.g. 'Charon' (male, informative) or 'Aoede' (female, breezy)."),
   },
-  techniques: { category: z.enum(["camera", "product", "transition", "image", "recipe", "angle", "light"]).optional() },
+  techniques: { category: z.enum(["camera", "product", "transition", "image", "recipe", "angle", "light", "look"]).optional() },
   contact_sheet: {
     video: z.string().min(1).describe("Absolute path of a local video clip (.mp4, .mov, .webm) to inspect."),
     start_seconds: z.number().min(0).optional().describe("Where to start sampling, seconds. Default 0."),
@@ -668,16 +690,18 @@ export class LocalCore implements Core {
     if (onlyNew >= 0) {
       throw new Error(`Scene ${onlyNew + 1}: ${scenes[onlyNew].aspect_ratio} images come only from Nano Banana 3 (the default: leave model out) or 2.1. ${scenes[onlyNew].model} makes 16:9, 9:16, 4:3, 3:4 and 1:1.`);
     }
-    const unknown = scenes.find((s) => s.technique && !techniqueById(s.technique));
-    if (unknown) throw new Error(`Unknown technique "${unknown.technique}". Call flow_techniques for valid ids.`);
+    const resolvedTechs = scenes.map((s) => resolveTechniques({ technique: s.technique, techniques: s.techniques, angle: s.angle, light: s.light, look: s.look }));
 
     const output_dir = projectDir(project);
     // Continue numbering after whatever is already on disk or queued, so reruns never overwrite earlier scenes.
     const offset = this.highestNumber(output_dir, "scene");
     const jobs: Job[] = [];
-    for (const [i, { chain_previous, reference_previous, technique, outfit, on_screen_text, quality, ...scene }] of scenes.entries()) {
-      const phrase = technique ? techniqueById(technique)!.phrase : "";
-      const resolvedImage = scene.type === "image" ? resolveImageModel({ model: scene.model, quality, techniques: technique ? [technique] : [] }) : undefined;
+    for (const [i, { chain_previous, reference_previous, technique, techniques, angle, light, look, cinema, silent, outfit, on_screen_text, quality, ...scene }] of scenes.entries()) {
+      const { ids: techIds, phrase: techPhrase } = resolvedTechs[i];
+      const optics = cinemaPhrase(cinema);
+      const silence = scene.type !== "image" && silent ? " Silent video: no audio, no background music, no sound effects, no dialogue." : "";
+      const phrase = [techPhrase, optics].filter(Boolean).join(" ");
+      const resolvedImage = scene.type === "image" ? resolveImageModel({ model: scene.model, quality, techniques: techIds }) : undefined;
       if (resolvedImage) scene.model = resolvedImage.model;
       // A referenced character must come out identical, not merely similar, so the scene says so explicitly. The
       // wording stays medium-neutral: the same lock has to serve a flat cartoon character and a photoreal avatar.
@@ -705,7 +729,7 @@ export class LocalCore implements Core {
         : "";
       const job = this.enqueue({
         ...scene,
-        prompt: `${textFirst}${scene.prompt.trim().replace(/\.?$/, ".")}${phrase ? ` ${phrase}` : ""}${lock}${inherit}${textLast}`,
+        prompt: `${textFirst}${scene.prompt.trim().replace(/\.?$/, ".")}${phrase ? ` ${phrase}` : ""}${silence}${lock}${inherit}${textLast}`,
         chain_from: chain_previous ? jobs[i - 1].id : undefined,
         reference_from: reference_previous ? jobs[i - 1].id : undefined,
         output_dir,
