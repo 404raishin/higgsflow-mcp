@@ -615,7 +615,12 @@ export class LocalCore implements Core {
   }
 
   async status({ detailed }: Args<"status">) {
-    const flow = await this.driver.getFlowState(detailed && !this.windowUsers && !this.queue.busy);
+    // Never wait for the Flow window: take it only when completely free so `detailed` cannot collide with a job or tool
+    // starting right after the check.
+    const flow =
+      detailed && !this.windowUsers && !this.queue.busy
+        ? await this.withWindow(() => this.driver.getFlowState(true))
+        : await this.driver.getFlowState(false);
     return { flow, pacing: this.queue.pausedReason, output_root: OUTPUT_ROOT, jobs: this.queue.list().map(jobView) };
   }
 
@@ -939,8 +944,8 @@ export class LocalCore implements Core {
 
   async new_project({ title }: Args<"new_project">) {
     return this.withWindow(async () => {
-      // Pin any waiting jobs that have no project yet to the currently open one before moving the window.
-      const unpinned = this.queue.list().filter((j) => j.status === "queued" && !j.project);
+      // Pin any waiting (or pre-window running) jobs that have no project yet to the currently open one before moving the window.
+      const unpinned = this.queue.list().filter((j) => (j.status === "queued" || j.status === "running") && !j.project);
       if (unpinned.length) {
         const current =
           this.driver.openProject() ??

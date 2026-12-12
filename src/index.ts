@@ -8,16 +8,15 @@ import { RemoteCore } from "./remote.js";
 import { PORT, startServer } from "./server.js";
 
 const local = new LocalCore();
-const role = await startServer(local);
+let role: "owner" | "client" | "none" = "none";
 let refusedReason: string | undefined;
-if (role === "none") {
-  refusedReason = `Port ${PORT} is used by another program, so flow-mcp cannot coordinate access to Flow safely. Set FLOW_MCP_PORT to a free port and restart.`;
-} else if (role === "owner") {
-  try {
-    await local.keepJobs(PORT);
-  } catch (err) {
-    refusedReason = err instanceof Error ? err.message : String(err);
+try {
+  role = await startServer(local, undefined, { onOwner: () => local.keepJobs(PORT) });
+  if (role === "none") {
+    refusedReason = `Port ${PORT} is used by another program, so flow-mcp cannot coordinate access to Flow safely. Set FLOW_MCP_PORT to a free port and restart.`;
   }
+} catch (err) {
+  refusedReason = err instanceof Error ? err.message : String(err);
 }
 
 // When another program owns the port (or another flow-mcp owns jobs.json on another port), refuse Flow tools rather

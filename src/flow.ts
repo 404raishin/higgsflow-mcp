@@ -293,16 +293,19 @@ const scrollDown = (page: Page): Promise<boolean> =>
 // anything that has to find the same tile again should go through here.
 // An image with a real media id is found by it, because Flow gives several images the same title.
 const MEDIA_UUID = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
+const cssEscape = (s: string) => s.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r?\n/g, "\\a ");
+
 // In Flow's recycling grid, DOM order is not screen order: the newest matching tile sits highest on screen, not
-// necessarily first in the DOM.
+// necessarily first in the DOM. Skip 0x0 / hidden elements so collapsed nodes at (0,0) never beat visible tiles.
 async function topmost(locator: Locator): Promise<Locator> {
   if ((await locator.count()) <= 1) return locator.first();
   const index = await locator.evaluateAll((els) => {
-    let best = 0;
+    let best = -1;
     let bestTop = Infinity;
     let bestLeft = Infinity;
     for (let i = 0; i < els.length; i++) {
       const box = els[i].getBoundingClientRect();
+      if (box.width === 0 && box.height === 0) continue;
       const top = Math.round(box.top);
       if (top < bestTop || (top === bestTop && box.left < bestLeft)) {
         best = i;
@@ -312,20 +315,20 @@ async function topmost(locator: Locator): Promise<Locator> {
     }
     return best;
   });
-  return locator.nth(index);
+  return index >= 0 ? locator.nth(index) : locator.first();
 }
 
 const matchingTiles = (page: Page, id: string) =>
   page.locator(
     id.startsWith("title:")
-      ? `flow-grid-tile-container[aria-label="${id.slice(6).replace(/"/g, '\\"')}"]`
-      : `flow-grid-tile-container:has([data-media-id="${id}"]), flow-grid-tile-container:has([src*="${id}"])`,
+      ? `flow-grid-tile-container[aria-label="${cssEscape(id.slice(6))}"]`
+      : `flow-grid-tile-container:has([data-media-id="${cssEscape(id)}"]), flow-grid-tile-container:has([src*="${cssEscape(id)}"])`,
   );
 
 const tileOf = (page: Page, asset: FlowAsset): Promise<Locator> =>
   topmost(
     asset.name && !(asset.kind === "image" && MEDIA_UUID.test(asset.id ?? ""))
-      ? page.locator(`flow-grid-tile-container[aria-label="${asset.name.replace(/"/g, '\\"')}"]`)
+      ? page.locator(`flow-grid-tile-container[aria-label="${cssEscape(asset.name)}"]`)
       : matchingTiles(page, asset.id!),
   );
 
@@ -354,7 +357,7 @@ async function topTiles(page: Page): Promise<Tile[]> {
       const kind = t.querySelector("flow-video-tile") ? "video" : t.querySelector("flow-image-tile") ? "image" : "other";
       const error = t.querySelector("flow-error-tile") as HTMLElement | null;
       // A title such as "50% off" is not progress.
-      const percent = (t as HTMLElement).innerText.replace(label, "").match(/\d+%/)?.[0];
+      const percent = (label ? (t as HTMLElement).innerText.replaceAll(label, "") : (t as HTMLElement).innerText).match(/\d+%/)?.[0];
       return {
         at,
         top: Math.round(box.top),
@@ -465,9 +468,11 @@ async function waitForNewMedia(
     if (prompt && (added.unsure || mine.length > count)) {
       const unsure = ready.find((t) => !checked.has(t.id!));
       if (unsure) {
-        checked.add(unsure.id!);
         const stored = lettersOnly(await promptOf(page, page.locator("flow-grid-tile-container").nth(unsure.at)).catch(() => ""));
-        if (stored && stored !== lettersOnly(prompt)) others.add(unsure.id!);
+        if (stored) {
+          checked.add(unsure.id!);
+          if (stored !== lettersOnly(prompt)) others.add(unsure.id!);
+        }
         await clearPrompt(page);
         continue;
       }
@@ -488,6 +493,10 @@ async function waitForNewMedia(
     failures += failed.length;
     const reason = failed[0].failed!;
     if (POLICY.test(reason)) {
+      if (ready.length) {
+        if (job) job.note = [job.note, `another variant was refused on policy grounds ("${reason}")`].filter(Boolean).join(" · ");
+        return ready.map((t) => t.id!);
+      }
       if (job) job.sent = undefined;
       const hint = /prominent|public figure|celebrit/i.test(reason)
         ? " Flow thinks a face in this scene looks like a real, well-known person, usually one from an uploaded photo or a character made from one. Retrying will not change that: use a character drawn from a description (flow_character with `describe`) instead."
@@ -853,7 +862,7 @@ function tileByIdOrTitle(page: Page, id: string, title?: string): TileResolver {
     const byId = matchingTiles(page, id);
     if (await byId.count()) return topmost(byId);
     if (title) {
-      const byTitle = page.locator(`flow-grid-tile-container[aria-label="${title.replace(/"/g, '\\"')}"]:has([src])`);
+      const byTitle = page.locator(`flow-grid-tile-container[aria-label="${cssEscape(title)}"]:has([src])`);
       if (await byTitle.count()) return topmost(byTitle);
     }
     throw new Error(
@@ -2585,7 +2594,7 @@ async function runContinue(job: Job): Promise<string[]> {
     // 2. Animate the frame we just saved. Flow names it after the source and puts the newest copy at the top, and
     //    the click also flips Agent on, which is what lets a character ride along.
     job.progress = "loading the frame into the composer";
-    const frames = page.locator(`flow-grid-tile-container[aria-label="${`Saved frame from ${source.name}`.replace(/"/g, '\\"')}"]`);
+    const frames = page.locator(`flow-grid-tile-container[aria-label="${cssEscape(`Saved frame from ${source.name}`)}"]`);
     await frames.first().waitFor({ state: "visible", timeout: 30_000 });
     const frame = await topmost(frames);
     await hoverTile(page, frame);

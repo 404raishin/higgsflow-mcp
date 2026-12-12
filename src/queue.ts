@@ -131,27 +131,44 @@ export class JobQueue {
     let loaded: { saved: number; port?: number; jobs: Job[] } = { saved: 0, jobs: [] };
     if (existsSync(file)) {
       let parsed: { saved: number; port?: number; jobs: Job[] } | undefined;
-      for (let attempt = 0; attempt < 4; attempt++) {
+      let corrupt = false;
+      let lastReadError: unknown;
+      for (let attempt = 0; attempt < 6; attempt++) {
+        let text: string;
         try {
-          const raw = JSON.parse(readFileSync(file, "utf8")) as { saved?: unknown; port?: unknown; jobs?: unknown };
+          text = readFileSync(file, "utf8");
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code === "ENOENT") break;
+          lastReadError = err;
+          if (attempt < 5) await new Promise((r) => setTimeout(r, 50 * (attempt + 1)));
+          continue;
+        }
+        try {
+          const raw = JSON.parse(text) as { saved?: unknown; port?: unknown; jobs?: unknown };
           if (raw && typeof raw === "object" && Array.isArray(raw.jobs)) {
             parsed = {
               saved: typeof raw.saved === "number" ? raw.saved : 0,
               port: typeof raw.port === "number" ? raw.port : undefined,
               jobs: raw.jobs as Job[],
             };
+            corrupt = false;
             break;
           }
-        } catch {}
-        if (attempt < 3) await new Promise((r) => setTimeout(r, 50 * (attempt + 1)));
+          corrupt = true;
+        } catch {
+          corrupt = true;
+        }
+        if (attempt < 5) await new Promise((r) => setTimeout(r, 50 * (attempt + 1)));
       }
       if (parsed) loaded = parsed;
-      else if (existsSync(file)) {
+      else if (corrupt && existsSync(file)) {
         try {
           renameSync(file, freeName(`${file}.bad`));
         } catch (err) {
           console.error(`[flow-mcp] could not move unreadable job list aside: ${(err as Error).message}`);
         }
+      } else if (lastReadError) {
+        throw new Error(`Could not read ${file}: ${lastReadError instanceof Error ? lastReadError.message : String(lastReadError)}`);
       }
     }
     if (loaded.port && port && loaded.port !== port && (await otherOwnerAlive(loaded.port))) {

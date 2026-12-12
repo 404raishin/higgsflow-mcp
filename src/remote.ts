@@ -176,10 +176,11 @@ export class RemoteCore implements Core {
 
   private takeOver(): Promise<void> {
     this.taking ??= (async () => {
-      const role = await startServer(this.local, existsSync(TOKEN_FILE) ? readToken() : undefined);
+      const role = await startServer(this.local, existsSync(TOKEN_FILE) ? readToken() : undefined, {
+        onOwner: () => this.local.keepJobs(PORT),
+      });
       if (role === "none") throw new Error(`Port ${PORT} is now used by another program. Restart this app, or set FLOW_MCP_PORT to a free port.`);
       if (role === "client") return;
-      await this.local.keepJobs(PORT);
       this.owner = true;
     })().finally(() => (this.taking = undefined));
     return this.taking;

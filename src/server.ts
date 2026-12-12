@@ -92,12 +92,21 @@ export type ServerRole = "owner" | "client" | "none";
 // Serves the Studio panel and a JSON API on localhost. Returns "client" when another flow-mcp process already
 // owns the port (that process owns the Flow tab and the queue), "none" when the port is taken by something else.
 // `token` is passed on by a process that takes over, so a Studio page that is already open keeps working.
-export async function startServer(core: Core, token = randomBytes(24).toString("hex")): Promise<ServerRole> {
+export async function startServer(
+  core: Core,
+  token = randomBytes(24).toString("hex"),
+  { onOwner }: { onOwner?: () => Promise<void> } = {},
+): Promise<ServerRole> {
   mkdirSync(UPLOAD_DIR, { recursive: true });
   const allowedHosts = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
+  // Hold incoming requests until owner setup (keepJobs + token write) finishes, so racing clients never see 401 or an
+  // empty un-restored queue.
+  let markReady!: () => void;
+  const ready = new Promise<void>((r) => (markReady = r));
 
   const server = createServer(async (req, res) => {
     try {
+      await ready;
       // The Host check blocks DNS-rebinding; the token blocks other local pages from driving the queue.
       if (!allowedHosts.has(req.headers.host ?? "")) return json(res, 403, { error: "Bad host." });
       const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
@@ -144,8 +153,16 @@ export async function startServer(core: Core, token = randomBytes(24).toString("
     server.listen(PORT, "127.0.0.1", () => ok(true));
   });
   if (listening) {
+    try {
+      await onOwner?.();
+    } catch (err) {
+      await new Promise<void>((r) => server.close(() => r()));
+      markReady();
+      throw err;
+    }
     mkdirSync(HOME_DIR, { recursive: true });
     writeFileSync(TOKEN_FILE, token, { mode: 0o600 });
+    markReady();
     return "owner";
   }
   // The port is taken. Who has it matters enormously: becoming a second LOCAL core means two processes drive the same

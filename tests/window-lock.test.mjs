@@ -95,9 +95,40 @@ test("direct tools and queued jobs share the Flow window one at a time, first co
     "start:assets", "end:assets",
   ]);
 
-  // Once idle, status({ detailed: true }) runs the detailed reading.
-  await core.status({ detailed: true });
-  assert.deepEqual(detailedSeen, [false, true]);
+  // Once idle, status({ detailed: true }) runs the detailed reading and still serializes with direct tools.
+  let releaseStatus;
+  const statusHold = new Promise((r) => (releaseStatus = r));
+  let statusIn;
+  const statusStarted = new Promise((r) => (statusIn = r));
+  let overlap = 0;
+  let maxOverlap = 0;
+  const core2 = new LocalCore({
+    getFlowState: async (detailed) => {
+      if (!detailed) return { url: P1, signedIn: true, inProject: true };
+      overlap++;
+      maxOverlap = Math.max(maxOverlap, overlap);
+      statusIn();
+      await statusHold;
+      overlap--;
+      return { url: P1, signedIn: true, inProject: true };
+    },
+    listAssets: async () => {
+      overlap++;
+      maxOverlap = Math.max(maxOverlap, overlap);
+      await sleep(20);
+      overlap--;
+      return [];
+    },
+  });
+  const pStatus = core2.status({ detailed: true });
+  await statusStarted;
+  const pNext = core2.assets({});
+  // A second status while detailed status holds the window skips detailed without waiting.
+  const fastStatus = await core2.status({ detailed: true });
+  assert.equal(fastStatus.flow.inProject, true);
+  releaseStatus();
+  await Promise.all([pStatus, pNext]);
+  assert.equal(maxOverlap, 1, "detailed status never overlaps with a direct tool");
 });
 
 test("waiting jobs keep their project when flow_new_project opens another one", async () => {

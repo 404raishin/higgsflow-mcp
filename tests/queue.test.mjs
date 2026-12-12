@@ -102,6 +102,29 @@ test("refuses to take over a job list whose owner still answers on another port"
   assert.equal(JSON.parse(readFileSync(file, "utf8")).port, ownerPort + 1);
 });
 
+test("cross-port owner refusal via startClient leaves TOKEN_FILE untouched and closes its port", async (t) => {
+  const other = createServer((req, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end('{"name":"flow-mcp"}');
+  });
+  await new Promise((r) => other.listen(0, "127.0.0.1", r));
+  t.after(() => other.close());
+  const ownerPort = other.address().port;
+
+  const home = scratch(t);
+  writeFileSync(join(home, "token"), "original-owner-token");
+  writeFileSync(join(home, "jobs.json"), JSON.stringify({ saved: Date.now(), port: ownerPort, jobs: [] }));
+
+  const roguePort = ownerPort + 1;
+  const rogue = await startClient(t, { home, port: roguePort });
+  const st = await rogue.call("flow_status", {});
+  assert.equal(st.error, true);
+  assert.match(st.text, new RegExp(String(ownerPort)));
+  assert.equal(readFileSync(join(home, "token"), "utf8"), "original-owner-token", "must not overwrite live owner's token");
+  const rogueAlive = await fetch(`http://127.0.0.1:${roguePort}/api/health`).then(() => true, () => false);
+  assert.equal(rogueAlive, false, "must close rogue HTTP server when keepJobs rejects");
+});
+
 test("dead agent re-queue branch is gone: errors always stop as failed", async (t) => {
   let runs = 0;
   const queue = new JobQueue(async () => {
