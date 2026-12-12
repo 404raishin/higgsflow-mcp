@@ -123,7 +123,12 @@ export async function editCharacter(name: string, change?: string, job?: Job, mo
       const chooseModel = async (wanted: string): Promise<boolean> =>
         (await page.getByRole("button", { name: "Select model family" }).isVisible().catch(() => false)) &&
         (await pickModel(page, wanted).then(() => true, () => false));
+      // A redraw that failed leaves NO portrait chosen (its place holds "Failed", and the tab says "Create portrait"), and
+      // picking one from the History does nothing then. Asked again like that, Flow drew a stranger from the words alone
+      // (2026-12-13). Loading the page again drops the failed step and brings the portrait back.
+      const missing = page.getByRole("button", { name: "Create portrait" });
       const attemptRedraw = async (): Promise<void> => {
+        if (await missing.isVisible().catch(() => false)) throw new Error(`Flow shows no portrait of ${name} to change. Nothing was drawn; open the character in Flow and choose a portrait from its History.`);
         const portraitImg = await findPortraitImage(page);
         const before = await portraitImg.getAttribute("src").catch(() => null);
 
@@ -171,6 +176,11 @@ export async function editCharacter(name: string, change?: string, job?: Job, mo
       } catch (err) {
         if (!shouldFallBack(activeModel, cleanError(err))) throw err;
         markNb3Exhausted();
+        if (await missing.isVisible().catch(() => false)) {
+          await page.reload();
+          await page.getByRole("img", { name: "Generated character image" }).first().waitFor({ state: "visible", timeout: 20_000 }).catch(() => {});
+          await pause(page, 1500);
+        }
         // Without the other model a second try would only meet the same limit.
         if (!(await chooseModel(NB21_LABEL))) throw err;
         activeModel = NB21_LABEL;

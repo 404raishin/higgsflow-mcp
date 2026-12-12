@@ -110,6 +110,7 @@ test("a character whose model ran out is redrawn on Nano Banana 2.1, and a chose
   await project({ cast: [{ ...pip }], left: { "🍌 Nano Banana 3": 0 } });
   const fell = await flow.editCharacter("Pip", "give him a blue hat");
   assert.match(fell.note, /Fell back from Nano Banana 3/);
+  assert.equal(asked((await look()).log, "a stranger").length, 0);
   assert.deepEqual(asked((await look()).log, "redraw").map((l) => l.slice(0, 33)), ["redraw on 🍌 Nano Banana 3: give h", "redraw on 🍌 Nano Banana 2.1: give"].map((l) => l.slice(0, 33)));
   await project({ cast: [{ ...pip }] });
   await flow.editCharacter("Pip", "give him a green scarf", undefined, "Nano Banana 2.1");

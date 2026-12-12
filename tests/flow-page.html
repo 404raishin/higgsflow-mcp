@@ -424,7 +424,14 @@ function editor(c) {
     const ask = $(".ProseMirror", v).innerText.trim();
     log("redraw on " + state.composer + ": " + ask);
     $("[role=alert]", v).textContent = "";
-    if (state.left[state.composer] === 0) { $("[role=alert]", v).textContent = "You have 0 images left on " + state.composer + " in its 24-hour window."; return; }
+    // A refusal takes the portrait's place, and the next drawing knows nothing of it until the page is loaded again.
+    if (state.left[state.composer] === 0) {
+      picture.remove();
+      $("[role=alert]", v).textContent = "Failed\nYou've reached your usage limit. Please try again later, or upgrade for higher limits.\nYou have not been charged for this generation.";
+      if (!$(".lost", v)) $(".frame", v).after(Object.assign(document.createElement("button"), { className: "lost", textContent: "Create portrait" }));
+      return;
+    }
+    if ($(".lost", v)) { $(".lost", v).remove(); $(".frame", v).prepend(picture); log("a stranger is drawn"); }
     $(".percent", v).textContent = "40%";
     setTimeout(() => { $(".percent", v).textContent = ""; c.drawn++; c.look = ask; save(); look(); }, 4000);
   };
