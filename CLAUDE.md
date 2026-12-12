@@ -7,19 +7,20 @@ OmniFlow (lingoflow.pro/omniflow), using subscription credits instead of the API
 ## Architecture
 
 - `src/chrome.ts` launch/attach Chrome, `?hl=en` enforcement, minimised-window handling, `openProject`
-- `src/flow.ts` UI driver (single generation, agent batch, edit, extend, continue, characters, assets, collections, CDP downloads)
+- `src/flow.ts` `runJob` and the driver's public names; the UI driver itself is `src/flow/`: `page` (tab, overlays, menus, account), `grid` (tiles),
+  `composer` (settings, uploads, prompt), `downloads`, `collections`, `generate`, `characters`, `clips` (edit, extend, continue), `agent` (batches)
 - `src/queue.ts` paced job queue with `jobs.json` persistence, owner-port guard, `.bad` preservation
 - `src/core.ts` all tool logic, strict Zod schemas (`schemas`), FIFO Flow window lock (`LocalCore`)
 - `src/server.ts` localhost HTTP API + Studio page + range-safe `/media`
 - `src/remote.ts` `RemoteCore` over `http.request` (used when another process owns `FLOW_MCP_PORT`)
-- `src/index.ts` stdio MCP server (26 tools), 45 s `patient()` wrapper, compact MCP job/technique replies
+- `src/index.ts` stdio MCP server (27 tools), 45 s `patient()` wrapper, compact MCP job/technique replies
 - `src/studio.ts` standalone panel launcher · `studio/index.html` Studio UI (single file, vanilla JS, mobile-first)
 - `src/files.ts` shared naming / non-overwriting file helpers · `src/media.ts` shared ffmpeg/ffprobe helpers
-- `src/chain.ts`, `src/assemble.ts`, `src/presenter.ts`, `src/captions.ts`, `src/remotion.ts` local video/audio pipelines
+- `src/chain.ts`, `src/assemble.ts`, `src/presenter.ts`, `src/captions.ts`, `src/vertical.ts`, `src/remotion.ts` local video/audio pipelines
 - `src/kokoro.ts`, `src/kokoro-worker.ts`, `src/gemini.ts` local Kokoro and Google AI Studio TTS
 - `src/techniques.ts`, `src/presets.ts`, `src/playbook.ts` 104 presets, stacking, Cinema Studio optics + prompt guidance returned by `flow_status`
 - `src/usage.ts` image model tiering, daily-limit fallback (Nano Banana 3 -> 2.1 only), `usage.json` · `src/errors.ts` error clean-up · `src/inspect.ts` contact sheets
-- `tests/` automated test suite (`npm test`): film, numbering, queue, takeover, window-lock, continue-guard, server, panel, headless driver stand-in.
+- `tests/` automated test suite (`npm test`): film, numbering, queue, takeover, window-lock, continue-guard, server, panel, headless driver stand-in (`driver`, `driver-views`). `npm run test:quick` needs no Chrome or ffmpeg and is what GitHub runs.
   A test that loads `dist/` in its own process imports `./isolate.mjs` FIRST, or it writes into the user's real `~/.flow-mcp`
 - Manual E2E: `node scripts/e2e.mjs <project> '<scenes json>'` (spends credits unless scenes are images)
 

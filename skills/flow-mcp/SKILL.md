@@ -78,7 +78,8 @@ Tell the user where the film is, how long it is, what it cost, and anything in i
 - A call that answers `still_working` has not failed. Collect it with `flow_wait` and its `task_id`. Calling the tool
   again can pay twice.
 - If a paid job disappears or times out, look at `flow_assets` before running it again: Flow may have finished it.
-- `flow_edit` and `flow_continue` show no price in advance. Ask the user each time.
+- Flow shows no price for `flow_edit` and `flow_continue`. Both stop above `max_credits` using an estimate (5 credits a
+  second of the clip for an edit, 30 for a continuation). Tell the user that figure and ask each time.
 - Keep `flow_agent_images` to about 10 scenes a call until a larger batch has been run from start to finish.
 - Images are free but each image model has a daily allowance (Nano Banana 3: ~150/day 1K or ~75/day 2K; Nano Banana 2.1 pool: ~400–1,000/day). `flow_status` reports today's `image_usage`, and `higgsflow-mcp` automatically falls back to `Nano Banana 2.1` when Nano Banana 3 hits its daily limit.
 - **Voice strategy:** for speaking Google Flow video films, prefer Flow's native in-video character voice (`flow_character` with a stock voice, `clip_volume: 1`, no external `flow_narrate`) + `flow_captions`. Reserve local TTS (`flow_narrate`) for silent B-roll, product montages, or Remotion cartoon/motion-graphics projects.

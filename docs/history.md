@@ -803,3 +803,13 @@
   appears in, and the rest of the batch goes to 2.1. The closing summary also no longer wipes the note that says so.
 - TESTS WROTE INTO THE REAL HOME (2026-12-13): four test files loaded dist/ without FLOW_MCP_HOME. They marked Nano Banana 3 as
   used up for the day, pointed flow_to_remotion at a deleted folder and left folders among the films. See tests/isolate.mjs.
+- V0.4 (2026-12-13):
+  1. LIMITS: the batch remembered the model only inside the agent's round. After the agent's inline "Switch to" button, and
+     for scenes made one by one, the next request went back to Nano Banana 3. stepDown() is now called in all three places,
+     and agentCollect reads the limit in the whole reply, not its first 600 characters.
+  2. NO-QUOTE JOBS: Flow's edit view shows "Total duration: 00:04:00" (seconds and frames) and no price. flow_edit takes
+     5 credits a second of it as the estimate, flow_continue a flat 30. Both also stop when the balance is below that.
+  3. DOWNLOADING A COLLECTION INTO A NEW FOLDER failed when its manifest named the files (the folder was never made).
+     flow_download always makes it first, so only a direct caller could meet this.
+  4. VERTICAL: the picture is enlarged before the slice is cut, so a slow glide moves by whole result pixels without shaking.
+  5. flow.ts (3,100 lines) was split by a script that compared every line before and after.

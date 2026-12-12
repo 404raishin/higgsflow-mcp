@@ -41,3 +41,15 @@ refreshed and the user's edits stay. If the new clip has another length, change 
 The exact words are already in the script, so `flow_to_remotion` shows them from `lines` with no speech recognition.
 When a clip's own speech needs captions, or every word must light up in time, use `flow_transcribe` (needs whisper.cpp)
 and the `remotion-captions` skill. Use `flow_captions` only on a film that is not going to Remotion, or it gets them twice.
+
+## A vertical version
+
+When the film is for phones only, make the clips in 9:16 from the start: it is sharper. When a wide film also needs a
+vertical version, use `flow_vertical` on the film **before** captions are burnt in:
+
+- `blur` (default) loses nothing and leaves room for captions below the picture. Use it when several things matter at once.
+- `center` with `x` fits a subject that stays in one place.
+- `follow`: take `flow_contact_sheet` pictures of the film, note where the subject is at two or three moments of each
+  shot, and pass them as `path`. Give the first point of every new shot `cut: true`, or the slice slides across the cut.
+
+Check the result with `flow_contact_sheet`, then run `flow_captions` on it with the `caption_position` it returned.
