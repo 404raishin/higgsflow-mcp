@@ -9,7 +9,7 @@
 **There is no website, no cloud service, and no account to sign up for.**
 
 Everything here is a small program sitting on your own computer (a Mac or a Windows PC) in the folder
-`~/flow-mcp`. When it runs, it opens a private Chrome window, signs into Google
+`~/higgsflow-mcp`. When it runs, it opens a private Chrome window, signs into Google
 Flow as you, and clicks Flow's real buttons, the same ones you'd click
 yourself. Nothing is hosted anywhere else. Nothing leaves your machine except
 the ordinary traffic between that Chrome window and Google.
@@ -208,7 +208,7 @@ The same goes for a job that seems to vanish while it is running. What Flow is h
 
 | What | Where |
 |---|---|
-| The program | `~/flow-mcp` |
+| The program | `~/higgsflow-mcp` |
 | Finished films and stills | `~/flow-mcp-out/<project name>` |
 | The private Chrome profile | `~/.flow-mcp/chrome-profile` |
 | The control panel | Started by **Flow Studio.command** (Mac) or **Flow Studio.cmd** (Windows), opens on your computer only |

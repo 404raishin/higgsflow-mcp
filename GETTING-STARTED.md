@@ -40,7 +40,7 @@ and connects the tool to itself, so there is no separate "connect" step.
 
 **1.** Open your assistant and paste this:
 
-> *Set up Flow MCP from https://github.com/GTAI-1/flow-mcp for me. Install anything it needs that I don't
+> *Set up Flow MCP from https://github.com/404raishin/higgsflow-mcp for me. Install anything it needs that I don't
 > have yet (Node.js 22 or newer, Google Chrome, FFmpeg and whisper.cpp), put it in my home folder, build
 > it, connect it to yourself, then run `npm run login`.*
 
@@ -107,11 +107,11 @@ cd ~
 ```
 
 ```bash
-git clone https://github.com/GTAI-1/flow-mcp.git
+git clone https://github.com/404raishin/higgsflow-mcp.git
 ```
 
 ```bash
-cd flow-mcp
+cd higgsflow-mcp
 ```
 
 ```bash
@@ -122,7 +122,7 @@ npm install
 npm run build
 ```
 
-> **Mac:** keep the folder in your home folder (`~/flow-mcp`), not in Desktop, Documents or Downloads.
+> **Mac:** keep the folder in your home folder (`~/higgsflow-mcp`), not in Desktop, Documents or Downloads.
 > macOS protects those, and the Claude app can be refused permission to start the tool from there.
 > **Windows:** keep it out of folders OneDrive syncs.
 
@@ -141,21 +141,21 @@ Skip this if you'll only use Flow Studio.
 
 1. In the Claude app: **Settings** → **Developer** → **Edit Config**. It shows you a file called
    `claude_desktop_config.json`. Open it in a text editor.
-2. Paste this in, using the full path to your `flow-mcp` folder. If the file already has an
+2. Paste this in, using the full path to your `higgsflow-mcp` folder. If the file already has an
    `"mcpServers"` section, add the `"flow"` part inside it rather than making a second one.
 
    ```json
-   { "mcpServers": { "flow": { "command": "node", "args": ["/Users/yourname/flow-mcp/dist/index.js"] } } }
+   { "mcpServers": { "flow": { "command": "node", "args": ["/Users/yourname/higgsflow-mcp/dist/index.js"] } } }
    ```
 
-   On Windows the path looks like `"C:\\Users\\yourname\\flow-mcp\\dist\\index.js"`, with double
+   On Windows the path looks like `"C:\\Users\\yourname\\higgsflow-mcp\\dist\\index.js"`, with double
    backslashes.
 3. Save, then **quit the Claude app completely** (Cmd+Q on a Mac; on Windows right-click its tray icon →
    Quit) and open it again. Just closing the window isn't enough.
 4. Ask: *"Check my Flow session."*
 
 To connect Claude Code, Codex or Antigravity by hand instead, see the
-[README](README.md#connect-it-to-claude-codex-or-antigravity).
+[README](README.md#connect-it-to-claude-antigravity-opencode-or-codex).
 
 ---
 
@@ -166,12 +166,12 @@ Nothing needs to run all the time.
 | | Starts | Stops |
 |---|---|---|
 | **The Flow tools in your assistant** | By themselves, when the assistant app opens | When you quit the app |
-| **Flow Studio, the control panel** | While your assistant is open: go to **http://127.0.0.1:8787** in your browser. Without one: double-click **Flow Studio.command** (Mac) or **Flow Studio.cmd** (Windows) in the `flow-mcp` folder, and it opens the panel for you | When you quit the assistant, or close the Flow Studio window you started |
+| **Flow Studio, the control panel** | While your assistant is open: go to **http://127.0.0.1:8787** in your browser. Without one: double-click **Flow Studio.command** (Mac) or **Flow Studio.cmd** (Windows) in the `higgsflow-mcp` folder, and it opens the panel for you | When you quit the assistant, or close the Flow Studio window you started |
 | **The Flow Chrome window** | `npm run login`, or by itself when the tool needs Flow | Close it any time; keep it open while something is being made |
 
 So Flow Studio is only running while your assistant is open, or while its own window is. If the panel says
 *"Not connected"*, start it again. On a Mac, if double-clicking the launcher says it *"can't be opened"*,
-right-click it → **Open**, or run `npm run studio` in the `flow-mcp` folder.
+right-click it → **Open**, or run `npm run studio` in the `higgsflow-mcp` folder.
 
 ---
 
@@ -213,8 +213,8 @@ Voice, Restyle, Cut, Captions.
 
 ## Updating
 
-Tell your assistant: *"Update Flow MCP: in my flow-mcp folder, run git pull, then npm install, then npm run
-build."* Or run them yourself in the `flow-mcp` folder:
+Tell your assistant: *"Update Flow MCP: in my higgsflow-mcp folder, run git pull, then npm install, then npm run
+build."* Or run them yourself in the `higgsflow-mcp` folder:
 
 ```bash
 git pull
