@@ -7,7 +7,7 @@ import { chromium, type Browser, type Page } from "playwright-core";
 import { chromeExecutable, HOME_DIR } from "./chrome.js";
 import { freeName, safeName } from "./files.js";
 import { FFMPEG, probe, run } from "./media.js";
-import { FFMPEG_HINT, IS_MAC, IS_WIN } from "./platform.js";
+import { IS_MAC, IS_WIN } from "./platform.js";
 
 // Captions in the style short-form apps use, burned into the picture. The words and their timings come from
 // whisper.cpp on this computer; the lettering is drawn by headless Chrome and laid over the video by ffmpeg. Chrome

@@ -16,7 +16,7 @@ import { HOME_DIR, openProject, projectRoot } from "./chrome.js";
 import { keepTake, safeName } from "./files.js";
 import { JobQueue, saveJobs, type Job, type SceneParams } from "./queue.js";
 import { BIN, COMPUTER, moveToBin } from "./platform.js";
-import { CINEMA_APERTURES, CINEMA_CAMERAS, CINEMA_FOCAL_LENGTHS, CINEMA_LENSES, cinemaPhrase, resolveTechniques, TECHNIQUES } from "./techniques.js";
+import { CINEMA_APERTURES, CINEMA_CAMERAS, CINEMA_LENSES, cinemaPhrase, resolveTechniques, TECHNIQUES } from "./techniques.js";
 import { getImageUsage, resolveImageModel } from "./usage.js";
 
 export const OUTPUT_ROOT = process.env.FLOW_MCP_OUTPUT ?? join(homedir(), "flow-mcp-out");
