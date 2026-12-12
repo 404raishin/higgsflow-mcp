@@ -188,6 +188,7 @@ audio{width:100%;margin-top:8px;filter:invert(1) hue-rotate(180deg)}
     <button data-tab="narrate">Voice<small>narration</small></button>
     <button data-tab="restyle">Restyle<small>edit a clip</small></button>
     <button data-tab="cut">Cut<small>assemble film</small></button>
+    <button data-tab="vertical">Vertical<small>wide to 9:16</small></button>
     <button data-tab="captions">Captions<small>words on screen</small></button>
     <button data-tab="library">Library<small>in Flow</small></button>
   </nav>
@@ -359,8 +360,29 @@ audio{width:100%;margin-top:8px;filter:invert(1) hue-rotate(180deg)}
       </section>
 
       <!-- CAPTIONS -->
-      <section class="panel" data-panel="captions">
+      <section class="panel" data-panel="vertical">
         <div class="step">Step 6</div>
+        <h2>Vertical <small>free · local</small></h2>
+        <p class="lede">Turn a finished wide film into a tall 9:16 one for Reels, Shorts and TikTok. Nothing is generated in Flow. Use the film without captions and add them afterwards, so the words fit the tall frame.</p>
+        <div class="card">
+          <label class="f">Video</label>
+          <div id="v_video" class="cliplist"></div>
+          <div class="rowbtns" style="margin-top:8px">
+            <button type="button" class="btn small ghost" id="v_up">Upload a video</button>
+            <button type="button" class="btn small ghost" id="v_film">From my films</button>
+          </div>
+          <label class="f">Fill the tall frame with</label><div class="seg" data-seg="v_layout"></div>
+          <p class="empty" id="v_about" style="margin-top:6px"></p>
+          <div id="v_xWrap"><label class="f" for="v_x">Which part to keep</label><input type="range" id="v_x" min="0" max="100" value="50" aria-label="Which part of the wide picture to keep, from left to right"></div>
+          <label class="f">Preview <span id="v_note" style="text-transform:none;letter-spacing:0"></span></label>
+          <div class="capprev"><img id="v_preview" alt="Your film in the tall frame" style="cursor:default" hidden><p class="empty" id="v_previewEmpty">Pick a wide video to see it in the tall frame.</p></div>
+          <div class="rowbtns"><button type="button" class="btn" id="v_go" disabled>Make it vertical</button></div>
+          <div id="v_out" style="margin-top:16px"></div>
+        </div>
+      </section>
+
+      <section class="panel" data-panel="captions">
+        <div class="step">Step 7</div>
         <h2>Captions <small>free · local</small></h2>
         <p class="lede">Put the spoken words on screen, the way short-form videos do, on wide or vertical videos. Nothing is uploaded: <span data-place="computer">this Mac</span> listens to the video and times every word itself.</p>
         <div id="cap_setup"></div>
@@ -470,6 +492,7 @@ const DEFAULTS = {
   narrate: { project: "MyFilm", engine: "kokoro", kokoroVoice: "am_michael", speed: 100, geminiVoice: "Charon", text: "", style: "" },
   cut: { project: "MyFilm", music: null, voiceover: null, hold: true, clips: [] },
   captions: { video: null, style: "bold", position: "bottom", size: 100, colors: {}, text: "" },
+  vertical: { video: null, layout: "blur", x: 50 },
 };
 const S = Object.assign(structuredClone(DEFAULTS), JSON.parse(localStorage.getItem("flow-studio-v2") || "{}"));
 const save = () => localStorage.setItem("flow-studio-v2", JSON.stringify(S));
@@ -487,6 +510,7 @@ function showTab(name) {
   $("#galCard").hidden = !GALLERY_KINDS[name];
   if (name === "captions" && LIVE && S.captions.video && capFor !== S.captions.video.path) capListen();
   else if (name === "captions" && LIVE) capReady();
+  if (name === "vertical" && LIVE && S.vertical.video && !vertShown) vertPreview();
   if (GAL.length) renderGallery();
   estimate();
   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -512,6 +536,7 @@ const SEGS = {
   s_variants: { get: () => S.shots.variants, set: (v) => (S.shots.variants = +v), opts: [1, 2, 3, 4] },
   cap_pos: { get: () => (typeof S.captions.position === "string" ? S.captions.position : ""), set: (v) => { S.captions.position = v; capPreviewSoon(); }, opts: ["bottom", "middle", "top"], labels: { bottom: "Bottom", middle: "Middle", top: "Top" } },
   cap_letters: { get: () => capLetters(S.captions.style), set: (v) => { (S.captions.letters ??= {})[S.captions.style] = v; capPreviewSoon(); }, opts: ["as_said", "capitals", "lowercase"], labels: { as_said: "Normal", capitals: "CAPS", lowercase: "lower" } },
+  v_layout: { get: () => S.vertical.layout, set: (v) => { S.vertical.layout = v; renderVertical(); vertPreviewSoon(); }, opts: ["blur", "center"], labels: { blur: "Whole picture, blurred edges", center: "One slice, full height" } },
   n_engine: { get: () => S.narrate.engine, set: (v) => (S.narrate.engine = v), opts: ["kokoro", "gemini"], labels: { kokoro: "Kokoro", gemini: "Google AI Studio" } },
 };
 function renderSegs() {
@@ -538,6 +563,7 @@ function slotHtml(kind, i, val, label) {
 }
 function setSlot(kind, idx, val) {
   if (kind === "capvideo") return void setCapVideo(val);
+  if (kind === "vertvideo") return void setVertVideo(val);
   if (kind === "cast") castImage = val;
   else if (kind === "music" || kind === "voiceover") S.cut[kind] = val;
   else if (kind === "clip") { (S.cut.clips ??= []); if (val) S.cut.clips.push(val); }
@@ -870,7 +896,7 @@ async function openFilms(target) {
   } catch (err) { $("#pickList").innerHTML = `<p class="empty" style="color:var(--bad)">${esc(err.message)}</p>`; }
 }
 $("#pickList").addEventListener("click", (e) => { const b = e.target.closest("button[data-audio]"); if (!b || !pickTarget) return; setSlot(pickTarget.kind, pickTarget.i, { path: b.dataset.audio, name: b.dataset.name }); picker.close(); });
-$("#pickList").addEventListener("click", (e) => { const b = e.target.closest("button[data-film]"); if (!b) return; if (filmFor === "captions") { picker.close(); return void setCapVideo({ path: b.dataset.film, name: b.dataset.name }); } (S.cut.clips ??= []).push({ path: b.dataset.film, name: b.dataset.name }); save(); renderClips(); picker.close(); });
+$("#pickList").addEventListener("click", (e) => { const b = e.target.closest("button[data-film]"); if (!b) return; if (filmFor !== "cut") { picker.close(); return void (filmFor === "captions" ? setCapVideo : setVertVideo)({ path: b.dataset.film, name: b.dataset.name }); } (S.cut.clips ??= []).push({ path: b.dataset.film, name: b.dataset.name }); save(); renderClips(); picker.close(); });
 $("#c_vol").oninput = (e) => ($("#c_volOut").textContent = e.target.value + "%");
 $("#c_clipvol").oninput = (e) => ($("#c_clipVolOut").textContent = e.target.value + "%");
 $("#c_hold").onchange = (e) => { S.cut.hold = e.target.checked; save(); };
@@ -881,7 +907,7 @@ $("#c_go").onclick = async () => {
     const out = await api("assemble", { project: $("#c_project").value.trim() || "MyFilm", clips: S.cut.clips?.length ? S.cut.clips.map((c) => c.path) : undefined, music: S.cut.music?.path, voiceover: S.cut.voiceover?.path, music_volume: +$("#c_vol").value / 100, clip_volume: +$("#c_clipvol").value / 100, hold_last_frame: $("#c_hold").checked, output_name: "final" });
     $("#c_out").innerHTML = `<video controls playsinline src="${media(out.output)}&t=${Date.now()}" style="width:100%;border-radius:12px;background:#000"></video>
       <p class="empty" style="margin-top:8px">${out.clips.length} clip(s) · ${out.duration.toFixed(1)}s${out.held_last_frame ? ` · last frame held ${out.held_last_frame}s for the narration` : ""}<br>${esc(out.output)}</p>
-      <div class="rowbtns"><button type="button" class="btn small" data-capthis="${esc(out.output)}">Add captions to this film</button></div>`;
+      <div class="rowbtns"><button type="button" class="btn small" data-capthis="${esc(out.output)}">Add captions to this film</button><button type="button" class="btn small ghost" data-vertthis="${esc(out.output)}">Make it vertical</button></div>`;
     loadGallery(folderOf(out.output.replace(/[\\/][^\\/]+$/, "")));
   } catch (err) { $("#c_out").innerHTML = `<p class="empty" style="color:var(--bad)">${esc(err.message)}</p>`; toast(err.message, true); }
   b.disabled = false; b.textContent = "Assemble film";
@@ -1023,7 +1049,7 @@ $("#cap_path").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#c
 $("#cap_text").addEventListener("input", () => { S.captions.text = $("#cap_text").value.trim() === capHeard.trim() ? "" : $("#cap_text").value; save(); capPreviewSoon(1200); });
 document.addEventListener("click", async (e) => {
   const take = e.target.closest("[data-capthis]");
-  if (take) { const p = take.dataset.capthis; showTab("captions"); return void setCapVideo({ path: p, name: p.split(/[\\/]/).pop() }); }
+  if (take) { const p = take.dataset.capthis; if (take.dataset.at) S.captions.position = +take.dataset.at; showTab("captions"); return void setCapVideo({ path: p, name: p.split(/[\\/]/).pop() }); }
   if (e.target.closest("#cap_recheck")) { capSetup = null; if (await capReady()) capListen(); }
 });
 $("#cap_go").onclick = async () => {
@@ -1039,6 +1065,56 @@ $("#cap_go").onclick = async () => {
   } catch (err) { $("#cap_out").innerHTML = `<p class="empty" style="color:var(--bad)">${esc(err.message)}</p>`; toast(err.message, true); }
   b.disabled = false; b.textContent = "Add captions";
 };
+
+/* ---------- vertical ---------- */
+let vertTimer = 0, vertSeq = 0, vertShown = "";
+const vertOpts = () => ({ video: S.vertical.video.path, layout: S.vertical.layout, ...(S.vertical.layout === "center" ? { x: S.vertical.x / 100 } : {}) });
+function renderVertical() {
+  const v = S.vertical;
+  $("#v_video").innerHTML = v.video ? `<div class="cliprow"><b>▶</b><span title="${esc(v.video.path)}">${esc(v.video.name)}</span><button type="button" id="v_clear" aria-label="Remove ${esc(v.video.name)}">×</button></div>` : "";
+  $("#v_about").textContent = v.layout === "blur" ? "Nothing is cut off, and the space below the picture suits captions." : "The picture fills the frame, and everything outside the slice is lost. Best when the subject stays in one place.";
+  $("#v_xWrap").hidden = v.layout !== "center";
+  $("#v_x").value = v.x;
+  $("#v_go").disabled = !v.video;
+}
+function showVertical(src, text = "Pick a wide video to see it in the tall frame.", bad = false) {
+  const img = $("#v_preview"), empty = $("#v_previewEmpty");
+  img.hidden = !src; empty.hidden = Boolean(src);
+  if (src) img.src = src; else { empty.textContent = text; empty.style.color = bad ? "var(--bad)" : ""; }
+}
+async function vertPreview() {
+  if (!S.vertical.video || !LIVE) return;
+  const seq = ++vertSeq;
+  $("#v_note").textContent = "· reading a frame…";
+  try {
+    const out = await api("vertical_preview", vertOpts());
+    if (seq !== vertSeq) return;
+    vertShown = S.vertical.video.path;
+    showVertical(`${media(out.image)}&t=${Date.now()}`);
+    $("#v_note").textContent = `· a frame at ${out.at.toFixed(1)}s`;
+  } catch (err) { if (seq === vertSeq) { showVertical(null, err.message, true); $("#v_note").textContent = ""; } }
+}
+function vertPreviewSoon() { clearTimeout(vertTimer); vertTimer = setTimeout(vertPreview, 300); }
+function setVertVideo(v) { S.vertical.video = v; save(); $("#v_out").innerHTML = ""; vertShown = ""; vertSeq++; $("#v_note").textContent = ""; showVertical(null); renderVertical(); vertPreview(); }
+$("#v_video").addEventListener("click", (e) => { if (e.target.closest("#v_clear")) setVertVideo(null); });
+$("#v_up").onclick = () => { pickTarget = { kind: "vertvideo", i: 0 }; $("#file").accept = "video/*"; $("#file").click(); };
+$("#v_film").onclick = () => openFilms("vertical");
+$("#v_x").addEventListener("input", (e) => { S.vertical.x = +e.target.value; save(); vertPreviewSoon(); });
+document.addEventListener("click", (e) => { const b = e.target.closest("[data-vertthis]"); if (!b) return; const p = b.dataset.vertthis; vertShown = p; showTab("vertical"); setVertVideo({ path: p, name: p.split(/[\\/]/).pop() }); });
+$("#v_go").onclick = async () => {
+  if (!S.vertical.video || !guard()) return;
+  const b = $("#v_go"); b.disabled = true; b.textContent = "Making it…";
+  $("#v_out").innerHTML = `<p class="empty">Redrawing the film in the tall frame. A one-minute film takes about half a minute.</p>`;
+  try {
+    const out = await api("vertical", vertOpts());
+    $("#v_out").innerHTML = `<video controls playsinline src="${media(out.output)}&t=${Date.now()}" style="width:100%;max-height:72vh;border-radius:12px;background:#000"></video>
+      <p class="empty" style="margin-top:8px">${out.duration.toFixed(1)}s<br>${esc(out.output)}${out.note ? `<br>${esc(out.note)}` : ""}</p>
+      <div class="rowbtns"><button type="button" class="btn small" data-capthis="${esc(out.output)}" data-at="${out.caption_position}">Add captions to it</button></div>`;
+    loadGallery(folderOf(out.output.replace(/[\\/][^\\/]+$/, "")));
+  } catch (err) { $("#v_out").innerHTML = `<p class="empty" style="color:var(--bad)">${esc(err.message)}</p>`; toast(err.message, true); }
+  b.disabled = false; b.textContent = "Make it vertical";
+};
+renderVertical();
 
 /* ---------- library ---------- */
 const chosen = new Set();
@@ -1093,8 +1169,8 @@ function estimate() {
     btn.disabled = busy || !ready.length;
   } else {
     const narrateCost = "Free";
-    $("#estNum").textContent = { cast: "Free", narrate: narrateCost, restyle: "≈ 20 credits", cut: "Free", library: "Free" }[tab] ?? "";
-    $("#estSub").textContent = { cast: "characters cost nothing", narrate: S.narrate.engine === "gemini" ? "Google AI Studio, free" : `Kokoro, on ${PLACE.computer}`, restyle: "use Restyle clip", cut: "use Assemble film", library: "downloads cost nothing" }[tab] ?? "";
+    $("#estNum").textContent = { cast: "Free", narrate: narrateCost, restyle: "≈ 20 credits", cut: "Free", vertical: "Free", library: "Free" }[tab] ?? "";
+    $("#estSub").textContent = { cast: "characters cost nothing", narrate: S.narrate.engine === "gemini" ? "Google AI Studio, free" : `Kokoro, on ${PLACE.computer}`, restyle: "use Restyle clip", cut: "use Assemble film", vertical: "use Make it vertical", library: "downloads cost nothing" }[tab] ?? "";
     btn.disabled = true;
   }
 }
@@ -1155,7 +1231,7 @@ async function loadGallery(prefer) {
   renderGallery(); renderTakes();
 }
 // Which saved files each tab's gallery shows. Shots uses stills as first and last frames as well as clips.
-const GALLERY_KINDS = { cast: ["image"], frames: ["image"], shots: ["video", "image"], restyle: ["video"], cut: ["video"], captions: ["video"] };
+const GALLERY_KINDS = { cast: ["image"], frames: ["image"], shots: ["video", "image"], restyle: ["video"], cut: ["video"], vertical: ["video"], captions: ["video"] };
 // How to name this computer and its bin. Starts with the Mac wording and is replaced by what the server reports, so a
 // PC says "this PC" and "the Recycle Bin".
 let PLACE = { computer: "this Mac", bin: "the Mac's Trash", binShort: "Mac Trash", platform: "darwin" };

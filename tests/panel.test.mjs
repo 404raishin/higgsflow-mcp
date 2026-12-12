@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
+import { FFMPEG, run } from "../dist/media.js";
 import { scratch } from "./helpers.mjs";
 
 const home = scratch();
@@ -107,4 +108,30 @@ test("Studio panel: #s_max persists, broken chain/match stops, Cast offers 15 Fl
   await page.waitForFunction(() => !document.querySelector("#jobs .job"));
   assert.equal(await page.locator("#tidy").isHidden(), true);
   assert.equal(existsSync(join(home, "红狐狸", "scene-01.jpeg")), true);
+
+  // 7. A wide film becomes a tall one, with a preview first, and goes on to Captions at a height that suits it.
+  const film = join(home, "红狐狸", "film.mp4");
+  await run(FFMPEG, ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=640x360:d=1:r=24", "-c:v", "libx264", "-pix_fmt", "yuv420p", film]);
+  await page.click('button[data-tab="vertical"]');
+  assert.equal(await page.locator("#v_go").isDisabled(), true);
+  await page.click("#v_film");
+  await page.click("#pickList button[data-film]");
+  const shown = () => page.evaluate(() => { const i = document.querySelector("#v_preview"); return !i.hidden && i.complete && i.naturalHeight > i.naturalWidth && i.src; });
+  await page.waitForFunction(() => { const i = document.querySelector("#v_preview"); return !i.hidden && i.naturalHeight > i.naturalWidth; });
+  const first = await shown();
+  await page.click('[data-seg="v_layout"] button[data-v="center"]');
+  await page.waitForFunction((was) => { const i = document.querySelector("#v_preview"); return i.src !== was && i.complete; }, first);
+  assert.equal(await page.locator("#v_xWrap").isVisible(), true);
+  if (process.env.FLOW_MCP_SHOTS) await page.screenshot({ path: join(process.env.FLOW_MCP_SHOTS, "vertical.png"), fullPage: true });
+  await page.click("#v_go");
+  await page.waitForSelector("#v_out video");
+  assert.equal(existsSync(join(home, "红狐狸", "film-vertical.mp4")), true);
+  await page.click("#v_out [data-capthis]");
+  assert.equal(await page.evaluate(() => S.captions.position), 72);
+  assert.match(await page.locator("#cap_video").textContent(), /film-vertical\.mp4/);
+  if (process.env.FLOW_MCP_SHOTS) {
+    await page.click('button[data-tab="cast"]');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: join(process.env.FLOW_MCP_SHOTS, "phone.png") });
+  }
 });

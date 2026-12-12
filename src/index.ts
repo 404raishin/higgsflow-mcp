@@ -55,6 +55,8 @@ function refuseFlow(base: Core, reason: string): Core {
     caption_preview: base.caption_preview,
     captions: base.captions,
     presenter: base.presenter,
+    vertical_preview: base.vertical_preview,
+    vertical: base.vertical,
     remotion: base.remotion,
     caption_setup: base.caption_setup,
     contact_sheet: base.contact_sheet,
@@ -64,7 +66,7 @@ function refuseFlow(base: Core, reason: string): Core {
 const core: Core = refusedReason ? refuseFlow(local, refusedReason) : role === "client" ? new RemoteCore(local) : local;
 const studio = role === "none" || refusedReason ? undefined : `http://127.0.0.1:${PORT}`;
 
-const server = new McpServer({ name: "flow-mcp", version: "0.2.0" });
+const server = new McpServer({ name: "flow-mcp", version: "0.3.0" });
 
 const shortPrompt = (prompt: string) => {
   const clean = prompt.replace(/^NO SUBTITLES, NO CAPTIONS, NO TEXT OF ANY KIND ON SCREEN\.\s*/i, "").replace(/\s+/g, " ").trim();
@@ -432,6 +434,18 @@ server.registerTool(
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
   (args) => reply(patient("flow_captions", core.captions(args))),
+);
+
+server.registerTool(
+  "flow_vertical",
+  {
+    title: "Turn a wide film into a vertical one",
+    description:
+      "Make a 9:16 version (1080x1920) of a finished wide video for Reels, Shorts and TikTok, without generating anything in Flow (local ffmpeg, no credits). layout 'blur' (default) keeps the whole picture over a blurred copy of itself; 'center' cuts one slice of the full height; 'follow' moves the slice with the subject: look at flow_contact_sheet pictures of the film first and pass where the subject is as `path`. Saves <name>-vertical.mp4 next to the film. Start from the film WITHOUT captions (burnt-in words get cut or shrunk), then run flow_captions on the result with the `caption_position` returned here. When a film is planned as vertical from the start, generate its clips in 9:16 instead: that is sharper than cutting a wide one.",
+    inputSchema: schemas.vertical,
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  (args) => reply(patient("flow_vertical", core.vertical(args))),
 );
 
 server.registerTool(

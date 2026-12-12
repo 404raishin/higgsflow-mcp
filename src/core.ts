@@ -8,6 +8,7 @@ import { KOKORO_DEFAULT_VOICE, KOKORO_MB, KOKORO_VOICES, kokoroReady, speakWithK
 import { extractFirstFrame, extractFrameAt, extractLastFrame } from "./chain.js";
 import { burnCaptions, captionedName, captionSetup, previewCaptions, transcribe } from "./captions.js";
 import { presenter } from "./presenter.js";
+import { previewVertical, vertical } from "./vertical.js";
 import { toRemotion } from "./remotion.js";
 import { contactSheet, isContactSheet } from "./inspect.js";
 import { CLASSIC_ASPECTS, IMAGE_ASPECTS, characterLook, createCharacter, createProject, downloadAsset, downloadCollection, trashAsset, editCharacter, getFlowState, listAssets, forgetCharacter, listCharacters, rememberCharacter, runJob } from "./flow.js";
@@ -107,6 +108,31 @@ const sceneSchema = z
   .strict();
 
 // Raw shapes double as MCP input schemas and, wrapped in z.object, as HTTP body validators.
+const verticalFields = {
+  video: z.string().min(1).describe("Absolute path of a wide video on this computer, such as a film made with flow_assemble."),
+  layout: z
+    .enum(["blur", "center", "follow"])
+    .default("blur")
+    .describe(
+      "blur: the whole wide picture in the middle over a blurred copy of itself, nothing cut off, room for captions below. center: one slice of the full height, the rest is lost. follow: a slice that moves with the subject along `path`.",
+    ),
+  x: z.number().min(0).max(1).default(0.5).describe("center only: where the middle of the slice sits across the picture, 0 = left edge, 1 = right edge."),
+  path: z
+    .array(
+      z
+        .object({
+          at: z.number().min(0).describe("Seconds into the film."),
+          x: z.number().min(0).max(1).describe("Where the subject's middle is then, 0 = left edge, 1 = right edge."),
+          cut: z.boolean().optional().describe("Jump to this place instead of gliding there. Use it for the first point of every new shot."),
+        })
+        .strict(),
+    )
+    .min(1)
+    .max(60)
+    .optional()
+    .describe("follow only: the subject's place over time, read from flow_contact_sheet pictures of the film. Two or three points a shot are enough; between them the slice glides."),
+};
+
 const captionFields = {
   video: z.string().min(1).describe("Absolute path of the video to caption: any MP4 or MOV on this computer, such as a film made with flow_assemble."),
   style: z
@@ -294,6 +320,11 @@ export const shapes = {
     words: z.boolean().default(true).describe("Include every word with its start and end time in seconds."),
   },
   caption_preview: captionFields,
+  vertical_preview: { ...verticalFields, at: z.number().min(0).optional().describe("Second of the film to show.") },
+  vertical: {
+    ...verticalFields,
+    project: z.string().optional().describe("Films folder to save into. Default: the video's own folder when it is already in the films folder, otherwise 'Vertical'."),
+  },
   presenter: {
     project: z.string().min(1).describe("Films folder to save into."),
     presenter: z.string().min(1).describe("Absolute path of the talking recording (an avatar video, say). Its sound plays throughout."),
@@ -574,6 +605,8 @@ export interface Core {
   transcribe(a: Args<"transcribe">): Promise<unknown>;
   caption_preview(a: Args<"caption_preview">): Promise<unknown>;
   captions(a: Args<"captions">): Promise<unknown>;
+  vertical_preview(a: Args<"vertical_preview">): Promise<unknown>;
+  vertical(a: Args<"vertical">): Promise<unknown>;
   presenter(a: Args<"presenter">): Promise<unknown>;
   remotion(a: Args<"remotion">): Promise<unknown>;
   caption_setup(): Promise<unknown>;
@@ -869,6 +902,8 @@ export class LocalCore implements Core {
   caption_preview = captionPreviewHere;
   captions = captionsHere;
   presenter = presenterHere;
+  vertical_preview = previewVertical;
+  vertical = verticalHere;
   remotion = remotionHere;
   caption_setup = captionSetupHere;
   contact_sheet = contactSheetHere;
@@ -1183,11 +1218,19 @@ export async function captionPreviewHere(a: Args<"caption_preview">) {
   return previewCaptions(a.video, a);
 }
 
-export async function captionsHere({ project, ...a }: Args<"captions">) {
-  // Save next to the video when it is already one of the user's films, otherwise in a Captions folder.
-  const rel = relative(OUTPUT_ROOT, dirname(a.video));
+// Next to the video when it is already one of the user's films, otherwise in a folder of its own.
+function folderFor(video: string, project: string | undefined, otherwise: string): string {
+  const rel = relative(OUTPUT_ROOT, dirname(video));
   const inFilms = rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
-  const dir = project ? projectDir(project) : inFilms ? dirname(a.video) : projectDir("Captions");
+  return project ? projectDir(project) : inFilms ? dirname(video) : projectDir(otherwise);
+}
+
+export async function verticalHere({ project, ...a }: Args<"vertical">) {
+  return vertical(a, folderFor(a.video, project, "Vertical"));
+}
+
+export async function captionsHere({ project, ...a }: Args<"captions">) {
+  const dir = folderFor(a.video, project, "Captions");
   mkdirSync(dir, { recursive: true });
   return burnCaptions(a.video, a, captionedName(dir, a.video));
 }

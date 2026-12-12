@@ -207,7 +207,7 @@ export function defaultClips(dir: string, film = "final"): { clips: string[]; le
   if (!existsSync(dir)) {
     throw new Error(`There's no "${basename(dir)}" folder in your films yet. Add clips with "Upload a video" or "From my films", or type the name of a folder that already has clips in it.`);
   }
-  const files = readdirSync(dir).filter((f) => /\.mp4$/i.test(f) && !/^narration-|-(endcard|captions(-\d+)?)\.mp4$/i.test(f) && f.toLowerCase() !== `${film}.mp4`.toLowerCase());
+  const files = readdirSync(dir).filter((f) => /\.mp4$/i.test(f) && !/^narration-|-(endcard|(captions|vertical)(-\d+)?)\.mp4$/i.test(f) && f.toLowerCase() !== `${film}.mp4`.toLowerCase());
   const takes = files.flatMap((f) => {
     const m = f.match(/^(scene|clip|edit)-(\d+)(?:-v(\d+))?\.mp4$/i);
     return m ? [{ f, kind: m[1].toLowerCase(), n: Number(m[2]), take: Number(m[3] ?? 1) }] : [];

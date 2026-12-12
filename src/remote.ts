@@ -3,9 +3,10 @@ import { request as httpRequest } from "node:http";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { HOME_DIR } from "./chrome.js";
-import { assembleHere, captionPreviewHere, captionSetupHere, captionsHere, contactSheetHere, narrateHere, presenterHere, remotionHere, techniquesHere, transcribeHere, voicesHere, type Core, type LocalCore } from "./core.js";
+import { assembleHere, captionPreviewHere, captionSetupHere, captionsHere, contactSheetHere, narrateHere, presenterHere, remotionHere, verticalHere, techniquesHere, transcribeHere, voicesHere, type Core, type LocalCore } from "./core.js";
 import { stageCopy } from "./flow.js";
 import { PORT, TOKEN_FILE, startServer } from "./server.js";
+import { previewVertical } from "./vertical.js";
 
 // The owner process may not be allowed to read the folders macOS protects per app (Claude Desktop's own flow-mcp got
 // EPERM on a reference under ~/Desktop), while this process can. So files there are copied into HOME_DIR/uploads
@@ -230,6 +231,8 @@ export class RemoteCore implements Core {
   caption_preview = captionPreviewHere;
   captions = captionsHere;
   presenter = presenterHere;
+  vertical_preview = previewVertical;
+  vertical = verticalHere;
   remotion = remotionHere;
   caption_setup = captionSetupHere;
   contact_sheet = contactSheetHere;
