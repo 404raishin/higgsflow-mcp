@@ -176,6 +176,28 @@ test("a limit the agent mentions after a long introduction is still seen", async
   assert.match(job.note, /Fell back from Nano Banana 3/);
 });
 
+test("a model choice that Flow undoes a moment later is made again before the agent is asked", async () => {
+  const scenes = ["a wooden toy train", "a glass of lemonade"];
+  await project({ tiles: [{ title: "Old picture", kind: "image" }], left: spent, offer: true, outputs: "x2", slowSave: 1 });
+  const { error, saved } = await run({ ...batchOf(scenes, 65), model: "Nano Banana 2.1" });
+  assert.equal(error, undefined);
+  assert.deepEqual(saved, drawn(scenes, 65));
+  const { log, outputs } = await look();
+  assert.equal(outputs, "x1");
+  assert.equal(log.filter((l) => l.startsWith("agent asked")).length, 1);
+  assert.equal(count(log, "switch button"), 0);
+});
+
+test("an agent that keeps to Nano Banana 3 although 2.1 was chosen is moved on with its own button", async () => {
+  const scenes = ["a brass door bell", "a woollen scarf"];
+  await project({ tiles: [{ title: "Old picture", kind: "image" }], left: spent, offer: true, slowSave: 99 });
+  const { error, saved, job } = await run({ ...batchOf(scenes, 67), model: "Nano Banana 2.1" });
+  assert.equal(error, undefined);
+  assert.deepEqual(saved, drawn(scenes, 67));
+  assert.equal(count((await look()).log, "switch button"), 1);
+  assert.match(job.note, /Fell back from Nano Banana 3/);
+});
+
 test("after the agent's own Switch button, the next request is asked on Nano Banana 2.1 too", async () => {
   const scenes = ["a brass compass on a map", "a blue bicycle by a wall", "a bowl of ripe figs"];
   await project({ tiles: [{ title: "Old picture", kind: "image" }], left: spent, offer: true, plan: { figs: { drop: 1 } } });

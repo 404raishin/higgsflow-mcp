@@ -48,7 +48,7 @@ const $ = (q, el = document) => el.querySelector(q);
 const ROW = 142;
 const grid = $(".page-container"), list = $(".list"), box = $(".ProseMirror"), menuBox = $("#menu"), agent = $("#agent");
 // plan: what Flow does with a prompt (matched by the words it contains): { ms, title, fail: {times, reason}, download: ms, stored, kind }
-const fresh = () => ({ tiles: [], log: [], type: "Video", mode: "Ingredients", takes: "x1", confirm: "Always", plan: {}, question: "", model: "🍌 Nano Banana 3", composer: "🍌 Nano Banana 3", left: {}, intro: "", offer: false, credits: 1000, cast: [], collections: [], zipShort: 0 });
+const fresh = () => ({ tiles: [], log: [], type: "Video", mode: "Ingredients", takes: "x1", confirm: "Always", plan: {}, question: "", model: "🍌 Nano Banana 3", composer: "🍌 Nano Banana 3", left: {}, intro: "", offer: false, outputs: "x1", slowSave: 0, credits: 1000, cast: [], collections: [], zipShort: 0 });
 const state = JSON.parse(localStorage.getItem("fake") ?? "null") ?? fresh();
 const save = () => localStorage.setItem("fake", JSON.stringify(state));
 const planFor = (prompt) => Object.entries(state.plan).find(([words]) => prompt.includes(words))?.[1] ?? {};
@@ -192,7 +192,7 @@ const askAgent = () => {
   const left = scenes.length ? state.left[state.model] ?? Infinity : Infinity;
   if (left < Infinity) state.left[state.model] = Math.max(0, left - scenes.length);
   if (left < scenes.length) {
-    $("#chat").append(Object.assign(document.createElement("p"), { textContent: `${state.intro}You have 0 images left on ${state.model} in its 24-hour window.` }));
+    $("#chat").append(Object.assign(document.createElement("p"), { textContent: state.offer ? `You requested ${scenes.length} images, but ${state.model} has 0 images left and resets in about 10 hours. You can wait for the reset, upgrade to raise your limit, or switch to another model.` : `${state.intro}You have 0 images left on ${state.model} in its 24-hour window.` }));
     // The button answers this request only: the model in the agent's settings stays as it was.
     if (state.offer) $("#chat").append(Object.assign(document.createElement("button"), { textContent: "Switch to 🍌 Nano Banana 2.1", onclick: (e) => { e.target.remove(); log("switch button"); draw(scenes.slice(left)); } }));
   }
@@ -228,13 +228,30 @@ function settings() {
 $("#settings").onclick = () => (menuBox.hidden ? settings() : (menuBox.hidden = true));
 addEventListener("keydown", (e) => { if (e.key === "Escape") { menuBox.hidden = true; $("#picker")?.remove(); if ($("#view .pop")) $("#view .pop").hidden = true; } });
 
+// Two levels, like the real one: a button sums up the image defaults and opens them. slowSave: how many times a choice of
+// model is put back a moment later, as on a new project, where an earlier save that arrives late undoes it.
 $("#agentSettings").onclick = () => {
   const panel = document.createElement("flow-agent-panel");
-  panel.innerHTML = `<h2>Agent settings</h2>${radio("Always", false)}${radio("Never", false)}<div role="radiogroup" aria-label="Model">${["🍌 Nano Banana 2.1", "🍌 Nano Banana 3"].map((m) => `<label><input type="radio" name="model" ${m === state.model ? "checked" : ""}>${m}</label>`).join("")}</div><button aria-label="Aspect ratio: 16:9">16:9</button>${radio("x1", true)}<button>Back</button>`;
   document.body.append(panel);
-  for (const b of panel.querySelectorAll("[role=radio]")) b.onclick = () => { if (/Always|Never/.test(b.textContent)) { state.confirm = b.textContent; save(); } };
-  for (const i of panel.querySelectorAll("input")) i.onchange = () => { state.model = i.parentElement.textContent; save(); };
-  $("button:last-child", panel).onclick = () => panel.remove();
+  const choose = (key) => (e) => { state[key] = e.currentTarget.textContent; save(); };
+  const main = () => {
+    panel.innerHTML = `<button aria-label="Back">b</button><h2>Agent settings</h2>${radio("Always", state.confirm === "Always")}${radio("Never", state.confirm === "Never")}<button>Image defaults <span>${state.model}, 16:9, ${state.outputs === "x1" ? "1 output" : "2 outputs"}</span></button>`;
+    $("button", panel).onclick = () => panel.remove();
+    for (const r of panel.querySelectorAll("[role=radio]")) r.onclick = (e) => { choose("confirm")(e); main(); };
+    $("button:last-child", panel).onclick = defaults;
+  };
+  const defaults = () => {
+    panel.innerHTML = `<button aria-label="Back">b</button><h2>Image defaults</h2><div role="radiogroup" aria-label="Model">${["🍌 Nano Banana 2.1", "🍌 Nano Banana 3"].map((m) => `<label><input type="radio" name="model" ${m === state.model ? "checked" : ""}>${m}</label>`).join("")}</div><button aria-label="Aspect ratio: 16:9">16:9</button>${radio("x1", state.outputs === "x1")}${radio("x2", state.outputs === "x2")}`;
+    $("button", panel).onclick = main;
+    for (const r of panel.querySelectorAll("[role=radio]")) r.onclick = (e) => { choose("outputs")(e); defaults(); };
+    for (const i of panel.querySelectorAll("input")) i.onchange = () => {
+      const was = state.model;
+      state.model = i.parentElement.textContent;
+      log(`agent model: ${state.model}`);
+      if (state.slowSave) { state.slowSave--; setTimeout(() => { state.model = was; save(); if (panel.isConnected) ($("h2", panel).textContent === "Agent settings" ? main : defaults)(); }, 600); }
+    };
+  };
+  main();
 };
 
 // ---- the media picker

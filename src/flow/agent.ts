@@ -17,10 +17,11 @@ const agentToggle = (page: Page) => page.getByRole("button", { name: /^(Flow )?A
 
 // The agent's own image model, set to the newest Nano Banana like single images. Best effort: a batch never fails over it.
 // Since 2026-11-21 it is a radio group "Model" inside the "Image defaults" sub-panel (radios "🍌 Nano Banana 2.1" ...).
-async function pickAgentImageModel(page: Page, wanted?: string): Promise<void> {
+// Answers with the name of the model that should now be on, or undefined when the panel shows no choice.
+async function pickAgentImageModel(page: Page, wanted?: string): Promise<string | undefined> {
   const group = page.locator("flow-agent-panel").getByRole("radiogroup", { name: "Model" });
   const radios = group.getByRole("radio");
-  if (!(await radios.first().isVisible().catch(() => false))) return;
+  if (!(await radios.first().isVisible().catch(() => false))) return undefined;
   // The radios are bare <input>s named by their <label>: no aria-label, no text of their own, so reading attributes gave
   // empty names and the agent silently stayed on its old model (found 2026-12-08 when Nano Banana 3 arrived). The
   // accessibility snapshot carries the computed names, in the same order as the radios.
@@ -33,7 +34,7 @@ async function pickAgentImageModel(page: Page, wanted?: string): Promise<void> {
       ? names.findIndex((n) => normalizeModelName(n).includes(wantedNorm))
       : newestNanoBanana(names);
   if (index < 0 && wanted) throw new Error(`Model "${wanted}" not found in the agent's settings. Available here: ${names.join(", ")}`);
-  if (index < 0 || (await radios.nth(index).isChecked().catch(() => true))) return;
+  if (index < 0 || (await radios.nth(index).isChecked().catch(() => true))) return names[index];
   // A click on the <input> itself times out (its label takes the pointer); try the enclosing label or label text first.
   const radio = radios.nth(index);
   const label = radio.locator("xpath=ancestor::label[1]");
@@ -49,6 +50,7 @@ async function pickAgentImageModel(page: Page, wanted?: string): Promise<void> {
       .catch(() => radio.click({ timeout: 2000, force: true }).catch(() => {}));
   }
   await pause(page, 400);
+  return names[index];
 }
 
 // The agent settings panel replaces the composer, hiding the Agent button. Back leaves it; since 2026-11-21 the defaults
@@ -112,18 +114,31 @@ export async function setAgentSettings(page: Page, confirm: "Always" | "Never", 
     const panel = page.locator("flow-agent-panel");
     await page.getByRole("heading", { name: "Agent settings" }).waitFor({ state: "visible", timeout: 8000 });
     if (confirm === "Never") writeFileSync(UNATTENDED, projectRoot(page.url()) ?? "");
-    await panel.getByRole("radio", { name: new RegExp(`^${confirm}`) }).click();
-    if (imageAspect) {
-      // Aspect, outputs and model now live in the "Image defaults" sub-panel, and every change saves by itself.
+    // Every change saves ALL the settings, and an earlier save that comes back late puts an old value back: on a new
+    // project the model just picked was Nano Banana 3 again by the time the outputs were set (2026-12-13, a batch then
+    // ran into 3's empty allowance). So what the panel shows is read again once it is quiet, and set again if needed.
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const choice = panel.getByRole("radio", { name: new RegExp(`^${confirm}`) });
+      if (!(await choice.isChecked().catch(() => false))) await choice.click();
+      if (!imageAspect) break;
+      // Aspect, outputs and model live in the "Image defaults" sub-panel, whose button sums them up.
       const defaults = panel.getByRole("button", { name: /^Image defaults/ });
-      if (await defaults.isVisible().catch(() => false)) {
+      const grouped = await defaults.isVisible().catch(() => false);
+      if (grouped) {
         await defaults.click();
         await page.getByRole("heading", { name: "Image defaults" }).waitFor({ state: "visible", timeout: 8000 });
       }
       // Model first: on 2.1 a new shape could hide the model choice, as it does in the composer.
-      await pickAgentImageModel(page, imageModel);
+      const model = await pickAgentImageModel(page, imageModel);
       await pickAspect(page, imageAspect, panel);
-      await panel.getByRole("radio", { name: "x1", exact: true }).first().click();
+      const single = panel.getByRole("radio", { name: "x1", exact: true }).first();
+      if (!(await single.isChecked().catch(() => false))) await single.click();
+      if (!grouped) break;
+      await panel.getByRole("button", { name: "Back", exact: true }).click({ timeout: 5000 });
+      await pause(page, 1500);
+      const shown = normalizeModelName(await defaults.innerText().catch(() => ""));
+      const kept = (!model || shown.includes(`${normalizeModelName(model)},`)) && shown.includes(`${imageAspect},`) && /\b1 output\b/.test(shown);
+      if (kept && (await choice.isChecked().catch(() => true))) break;
     }
     await pause(page, 300);
     // The old panel had a Save button; the new one saves as you go.
@@ -201,6 +216,10 @@ function matchScenes(scenes: string[], prompts: string[]): number[][] {
   }
   return out;
 }
+
+// Also when the batch asked for 2.1 and the agent used 3 all the same: its own button and a second request both help then.
+const ranOut = (model: string | undefined, said: string): boolean =>
+  shouldFallBack(model, said) || (normalizeModelName(model ?? "").includes("2.1") && /nano banana 3 has 0 images left/i.test(said));
 
 interface RoundOutcome {
   produced: number;
@@ -340,13 +359,13 @@ async function agentCollect(page: Page, job: Job, scenes: string[], files: strin
     .filter((l) => l.length > 12 && !textBefore?.has(l) && !/^\d+%/.test(l) && !l.startsWith("Generate exactly") && !l.includes("Scene 1"))
     .join(" ");
   // Read now: the next round takes this line for old text. After an interruption (no textBefore) its age is unknown.
-  const limit = fresh.length > 0 && fresh.length < indexes.length && Boolean(textBefore) && shouldFallBack(s.model, said);
+  const limit = fresh.length > 0 && fresh.length < indexes.length && Boolean(textBefore) && ranOut(s.model, said);
   if (!fresh.length) {
     // Nothing drawn: keep what the agent wrote instead, so the reason reaches the user rather than a silent retry.
     const reply = said.slice(0, 600);
     // When Nano Banana 3 hits its daily allowance, Flow's Agent UI renders an inline "Switch to 🍌 Nano Banana 2.1" button.
     // Click it automatically so the batch continues in-place instead of failing.
-    if (shouldFallBack(s.model, said)) {
+    if (ranOut(s.model, said)) {
       const switchBtn = page.getByRole("button", { name: /Switch to.*Nano Banana 2\.1/i }).first();
       if (await switchBtn.isVisible().catch(() => false)) {
         step(job, `switching to ${NB21_LABEL} (Nano Banana 3 daily limit reached)`);
@@ -378,7 +397,7 @@ async function agentCollect(page: Page, job: Job, scenes: string[], files: strin
       await closeAgentSession(page);
       job.sent = undefined;
       // Judged on everything it said: the line about the limit can come after a long introduction.
-      const limit = Boolean(textBefore) && shouldFallBack(s.model, said);
+      const limit = Boolean(textBefore) && ranOut(s.model, said);
       return { produced: 0, timedOut, limit, problem: `it drew nothing${reply ? `; it said: "${reply}"` : ""}.` };
     }
   }
@@ -529,7 +548,7 @@ export async function runAgentBatch(job: Job): Promise<string[]> {
         agentTimedOut ||= out.timedOut;
         if (out.limit) stepDown(job);
         // Also after the agent's own "Switch to ..." button: that one answers a single request, not the ones after it.
-        if (s.model !== asked) {
+        if (s.model !== asked || out.limit) {
           step(job, `switching agent to ${s.model} for the rest`);
           await setAgentSettings(page, "Never", s.aspect_ratio ?? "16:9", s.model);
         }
