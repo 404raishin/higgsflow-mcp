@@ -438,12 +438,14 @@ async function countTitled(page: Page, name: string): Promise<number> {
 export async function trashAsset(name: string): Promise<{ trashed: string }> {
   const page = await projectPage();
   await ensureProjectGrid(page);
-  const same = (await scanGrid(page)).filter((a) => a.name === name);
+  const byId = MEDIA_UUID.test(name);
+  const means = (a: FlowAsset) => (byId ? a.kind === "image" && a.id === name : a.name === name);
+  const same = (await scanGrid(page)).filter(means);
   if (!same.length) throw new Error(`Nothing in the open project is called "${name}".`);
-  const copies = await countTitled(page, name);
-  if (copies > 1) throw new Error(`${copies} items are called "${name}", so it isn't clear which one to trash. Rename one in Flow first.`);
+  const copies = byId ? 1 : await countTitled(page, name);
+  if (copies > 1) throw new Error(`${copies} items are called "${name}", so it isn't clear which one to trash. Give an image's id from flow_assets instead, or rename one in Flow first.`);
   // Scan again, stopping on the tile so it stays mounted in the virtual grid (no scrollToTop before acting on it).
-  await scanGrid(page, (seen) => seen.some((a) => a.name === name));
+  await scanGrid(page, (seen) => seen.some(means));
   const tile = await tileOf(page, same[0]);
   await hoverTile(page, tile);
   await tile.getByRole("button", { name: "More options" }).click();
@@ -451,5 +453,5 @@ export async function trashAsset(name: string): Promise<{ trashed: string }> {
   await pause(page, 2000);
   if (await tile.count()) throw new Error(`"${name}" is still in the project - Flow did not move it to Trash.`);
   await scrollToTop(page);
-  return { trashed: name };
+  return { trashed: same[0].name };
 }

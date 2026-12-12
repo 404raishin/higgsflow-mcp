@@ -93,6 +93,15 @@ test("a saved take is never replaced", async () => {
   assert.ok(onDisk().includes("scene-10.mp4"));
 });
 
+test("two images that share a title: the title is refused, the id trashes that one", async () => {
+  const id = (n) => `${n}`.repeat(8) + "-1111-4111-8111-111111111111";
+  await project({ tiles: [{ title: "Red fox", prompt: "first", kind: "image", id: id(3) }, { title: "Red fox", prompt: "second", kind: "image", id: id(4) }, { title: "Boat", prompt: "boat" }] });
+  await assert.rejects(() => flow.trashAsset("Red fox"), /2 items are called "Red fox".*id/);
+  assert.deepEqual(await flow.trashAsset(id(4)), { trashed: "Red fox" });
+  assert.deepEqual((await look()).log, ["trashed: second"]);
+  await assert.rejects(() => flow.trashAsset(id(4)), /Nothing in the open project/);
+});
+
 test("titles: the whole one wins, one longer one will do, several are refused", async () => {
   await project({ tiles: [{ title: "Kite at dawn", prompt: "longer" }, { title: "Kite", prompt: "exact" }, { title: "Boat one", prompt: "b1" }, { title: "Boat two", prompt: "b2" }] });
   const fetch = (name, stem) => flow.downloadAsset(name, `${process.env.FLOW_MCP_OUTPUT}/${stem}`, "original");

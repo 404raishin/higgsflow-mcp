@@ -252,7 +252,8 @@ export class JobQueue {
   }
 
   // Puts a failed or cancelled job back in line with the same settings and file name.
-  retry(id: string): Job | undefined {
+  // `maxCredits` is a new cap for a clip refused over its price. Images never cost anything, so theirs stays as it is.
+  retry(id: string, maxCredits?: number): Job | undefined {
     const job = this.jobs.get(id);
     if (job && (job.status === "failed" || job.status === "cancelled")) {
       job.status = "queued";
@@ -260,6 +261,7 @@ export class JobQueue {
       job.note = undefined;
       job.finishedAt = undefined;
       job.restored = undefined;
+      if (maxCredits !== undefined && job.params.type === "video") job.params.max_credits = maxCredits;
       saveJobs();
       void this.work();
     }

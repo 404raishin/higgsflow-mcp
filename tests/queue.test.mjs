@@ -45,6 +45,14 @@ test("jobs left hours ago wait for the user, and a retry keeps the sent mark", a
   assert.deepEqual(ran, [{ id: "cut", sent: true }]);
 });
 
+test("a clip refused over its price is retried with a higher cap, an image's cap never moves", async (t) => {
+  const { queue } = await open(t, 0, [saved("clip", "failed", { finishedAt: now }), saved("still", "failed", { finishedAt: now })]);
+  queue.get("clip").params = { ...queue.get("clip").params, type: "video", max_credits: 1 };
+  queue.get("still").params = { ...queue.get("still").params, type: "image", max_credits: 0 };
+  assert.equal(queue.retry("clip", 12).params.max_credits, 12);
+  assert.equal(queue.retry("still", 12).params.max_credits, 0);
+});
+
 test("a finished job survives a restart", async (t) => {
   const first = await open(t, 0, []);
   const { id } = first.queue.add(saved("", "").params);

@@ -141,6 +141,7 @@ function tileMenu(t) {
       name.onkeydown = (e) => { if (e.key === "Enter") { t.title = name.value; menuBox.hidden = true; save(); draw(); } };
     },
     Download: () => menu({ "720p Original size": () => download(t, "original"), "1080p Upscaled": () => download(t, "upscaled") }),
+    "Move to trash": () => { log(`trashed: ${t.prompt}`); state.tiles.splice(state.tiles.indexOf(t), 1); save(); draw(); },
     ...(t.kind === "image" ? { Animate: () => agent.setAttribute("aria-pressed", "true") } : {}),
   });
 }

@@ -193,7 +193,10 @@ export const shapes = {
     timeout_seconds: z.number().int().min(5).max(900).default(40).describe("An MCP call returns after at most 40 s whatever this says, so call again until finished is true."),
   },
   cancel: { job_id: z.string() },
-  retry: { job_ids: z.array(z.string()).optional().describe("Jobs to re-queue. Default: every failed job.") },
+  retry: {
+    job_ids: z.array(z.string()).optional().describe("Jobs to re-queue. Default: every failed job."),
+    max_credits: z.number().int().min(1).optional().describe("A new safety cap for the retried clips, for jobs refused because the price was above their old one. Needs job_ids, and the user's OK for that price."),
+  },
   clear_jobs: {
     include_failed: z.boolean().default(false).describe("Also drop failed jobs and batches with images still to retry; flow_retry can then no longer redo them."),
   },
@@ -483,7 +486,7 @@ export const shapes = {
       .optional()
       .describe("Skip the guard that refuses to run when Flow already holds a fresh-looking continuation of this clip. Only pass it when you have checked the grid and genuinely want another paid take."),
   },
-  trash: { name: z.string().min(1).describe("Exact title of the item to move to Flow's Trash, as listed by flow_assets.") },
+  trash: { name: z.string().min(1).describe("Exact title of the item to move to Flow's Trash, as listed by flow_assets. For an image that shares its title, the id flow_assets shows.") },
   set_key: { key: z.string().min(1).max(200) },
   discard: { path: z.string().min(1).describe("A saved film, still, narration or whole project folder inside the films folder, to move to this computer's bin (Mac Trash, Windows Recycle Bin).") },
   outputs: {},
@@ -818,7 +821,8 @@ export class LocalCore implements Core {
     return this.queue.clear(include_failed);
   }
 
-  async retry({ job_ids }: Args<"retry">) {
+  async retry({ job_ids, max_credits }: Args<"retry">) {
+    if (max_credits !== undefined && !job_ids?.length) throw new Error("Name the jobs (job_ids) that max_credits is for, so the cap is not raised for every failed job at once.");
     const currentProject = this.driver.openProject();
     const ids =
       job_ids ??
@@ -852,7 +856,7 @@ export class LocalCore implements Core {
         );
         continue;
       }
-      const again = this.queue.retry(id);
+      const again = this.queue.retry(id, max_credits);
       if (again) jobs.push(again);
     }
     if (!jobs.length) throw new Error("Nothing to retry: no failed jobs, and no batch with failed images. A job from before a restart is retried only by its own id (see flow_status).");
