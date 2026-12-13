@@ -49,7 +49,13 @@ vertical version, use `flow_vertical` on the film **before** captions are burnt 
 
 - `blur` (default) loses nothing and leaves room for captions below the picture. Use it when several things matter at once.
 - `center` with `x` fits a subject that stays in one place.
-- `follow`: take `flow_contact_sheet` pictures of the film, note where the subject is at two or three moments of each
-  shot, and pass them as `path`. Give the first point of every new shot `cut: true`, or the slice slides across the cut.
+- `follow` goes with the subject. Call it without `path` first: the tool finds the shots and, in each, what stands out by
+  colour and movement. It cannot know what the story is about, so look at a `flow_contact_sheet` of the result. Where it
+  frames the wrong thing, change those points in the `path` it returned and call again with `path` and `whole`. The
+  first point of every new shot has `cut: true`, or the slice slides across the cut.
+
+With `center` and `follow`, stretches with words too wide for the slice (an end card) show the whole picture over a
+blurred copy, and so do shots where two things stand out equally when the path was worked out. They come back as `whole`;
+pass your own list to change them, or `[]` for none.
 
 Check the result with `flow_contact_sheet`, then run `flow_captions` on it with the `caption_position` it returned.

@@ -19,8 +19,8 @@ test("a clip is made once, saved and renamed", async () => {
 test("a clip asked for without sound is noted as silent, any other is not", async () => {
   const { silentFrom } = await import("../dist/files.js");
   await project({ tiles: [] });
-  const quiet = await run({ prompt: "a still lake", file_stem: "scene-81", silent: true });
-  const loud = await run({ prompt: "a busy harbour", file_stem: "scene-82" });
+  const quiet = await run({ prompt: "a still lake", file_stem: "scene-91", silent: true });
+  const loud = await run({ prompt: "a busy harbour", file_stem: "scene-92" });
   assert.equal(silentFrom(quiet.job.files[0]), 0);
   assert.equal(silentFrom(loud.job.files[0]), undefined);
 });

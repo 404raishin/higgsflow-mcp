@@ -222,8 +222,9 @@ Nine tabs, in the order you would use them:
 - **Cut**: join any videos into one film, in the order you pick. Upload one, or choose from films you've
   already made. Add a narration (from your saved ones or an upload) and music, and turn the clips' own
   sound down so the narration sits on top.
-- **Vertical**: turn a finished wide film into a tall 9:16 one for Reels, Shorts and TikTok, either the whole
-  picture over a blurred copy of itself or one slice of it. A real frame shows the result first, and one
+- **Vertical**: turn a finished wide film into a tall 9:16 one for Reels, Shorts and TikTok, as the whole
+  picture over a blurred copy of itself, a slice that follows the subject by itself, or one fixed slice. End cards stay
+  whole. A real frame shows the result first, and one
   button takes it on to Captions.
 - **Captions**: put the spoken words on screen, the way short-form videos do, on wide or vertical videos.
   Pick a video and the language spoken in it (about 100 languages, or Detect automatically), choose a
@@ -277,7 +278,7 @@ agree on what is running. That API listens on 127.0.0.1 only and needs a per-run
 | `flow_narrate` | Free narration audio, any length: `kokoro` (the default, a voice that runs on your computer, 28 voices and a `speed`), or `gemini` (Google AI Studio text-to-speech, with the same voices Flow has, plus a `style` note; falls back to Kokoro when the daily limit is used up) |
 | `flow_voices` | Narrator voices available, whether Kokoro's model is downloaded yet, and whether a Google key is set up |
 | `flow_captions` | Burn spoken-word captions into any video, landscape or vertical, in one of five styles, at any height and size, in normal, capital or lowercase letters, in about 100 languages; returns the transcript so a misheard word can be fixed and the call repeated (local whisper.cpp, Chrome and FFmpeg, no credits) |
-| `flow_vertical` | A 9:16 version of a finished wide video: `blur` (whole picture over a blurred copy, the default), `center` (one slice, placed with `x`) or `follow` (a slice that moves along `path`, read from contact sheets). Returns the height where captions fit best (local FFmpeg, no credits) |
+| `flow_vertical` | A 9:16 version of a finished wide video: `blur` (whole picture over a blurred copy, the default), `center` (one slice, placed with `x`) or `follow` (a slice that goes with the subject, found by itself or along your own `path`). End cards and other wide words stay whole. Returns the height where captions fit best (local FFmpeg, no credits) |
 | `flow_transcribe` | Hear the words in any video or audio on your computer, with each word's start and end time (local whisper.cpp, free) |
 | `flow_assemble` | Join clips into one MP4 (a project's clips, or any you list, in order) with optional music and voiceover, and separate volume for the clips' own sound. A voiceover can also be built line by line (`voice_lines`), each line cut from a take and placed at its own moment, for narration timed to on-screen titles (local FFmpeg, no credits) |
 | `flow_presenter` | Build an explainer from one talking-presenter video: full frame (with optional slow zoom) or a circle in a corner over other clips, with the presenter's sound throughout (local FFmpeg, no credits) |

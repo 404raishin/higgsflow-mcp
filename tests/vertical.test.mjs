@@ -61,5 +61,51 @@ test("an earlier version is never replaced, and a film that is already tall is r
   const two = await vertical({ video: wide }, join(work, "kept"));
   assert.deepEqual([basename(one.output), basename(two.output)], ["film-vertical.mp4", "film-vertical-2.mp4"]);
   await assert.rejects(() => vertical({ video: one.output }, work), /not a wide film/);
-  await assert.rejects(() => vertical({ video: wide, layout: "follow" }, work), /needs `path`/);
+});
+
+test("a path of many shots is still understood by ffmpeg", async () => {
+  const path = Array.from({ length: 300 }, (_, i) => ({ at: i / 100, x: i % 2, cut: true }));
+  const { output } = await vertical({ video: wide, layout: "follow", path }, work);
+  assert.equal(await colour(output, 1, 0.5, 0.5), "red");
+});
+
+// Two shots with a lit ball, left and then right, two with a ball on each side, and an end card.
+const { renderEndCard } = await import("../dist/captions.js");
+const story = join(work, "story.mp4");
+const card = await renderEndCard("The Ember Lantern", 1280, 720, undefined, join(work, "card.png"));
+const ball = (x) => `drawbox=x=${x}-70:y=300:w=140:h=140:color=orange:t=fill`;
+await run(FFMPEG, [
+  "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x203040:s=1280x720:d=2:r=24", "-f", "lavfi", "-i", "color=c=0x706050:s=1280x720:d=2:r=24", "-f", "lavfi", "-i", "color=c=0x204828:s=1280x720:d=2:r=24",
+  "-loop", "1", "-t", "2", "-r", "24", "-i", card ?? join(work, "card.png"),
+  "-filter_complex", `[0]${ball(300)}[a];[1]${ball(1000)}[b];[2]${ball(250)},${ball(1030)}[c];[3]format=yuv420p,setsar=1[d];[a][b][c][d]concat=n=4,format=yuv420p[v]`, "-map", "[v]", "-c:v", "libx264", story,
+]);
+
+test("without a path the slice finds the subject of each shot, and shows the whole picture where there is no telling", async () => {
+  const { output, path, whole, note } = await vertical({ video: story, layout: "follow" }, work);
+  const at = (t) => path.findLast((p) => p.at <= t).x;
+  assert.ok(Math.abs(at(1) - 300 / 1280) < 0.08, `first shot at ${at(1)}`);
+  assert.ok(Math.abs(at(3) - 1000 / 1280) < 0.08, `second shot at ${at(3)}`);
+  assert.equal(path.find((p) => Math.abs(p.at - 2) < 0.05).cut, true);
+  assert.deepEqual(whole.map((s) => [Math.round(s.from), /stands out/.test(s.why), /words/.test(s.why)]), [[4, true, false], [6, false, true]]);
+  assert.ok(whole[1].to > 8);
+  assert.match(note, /contact sheet/);
+  // The very first frame of the new shot already has its own slice, with no flash of the old one.
+  for (const t of [1, 2.001, 3]) assert.notEqual(await colour(output, t, 0.5, 0.515), "0,0,0");
+  // What came back can be sent again as it is.
+  const again = await vertical({ video: story, layout: "follow", path, whole }, work);
+  assert.deepEqual([again.path, again.whole], [undefined, whole]);
+});
+
+test("a fixed slice keeps an end card whole, unless told not to", async () => {
+  const card = await vertical({ video: story, layout: "center" }, work);
+  assert.deepEqual(card.whole.map((s) => Math.round(s.from)), [6]);
+  assert.equal((await vertical({ video: story, layout: "center", whole: [] }, work)).whole, undefined);
+  const { wordSpans } = await import("../dist/reframe.js");
+  for (const words of ["\u7ea2\u72d0\u72f8\u56de\u5bb6\u4e86", "THE LAST BOAT HOME"]) {
+    const png = join(work, "words.png");
+    await renderEndCard(words, 1280, 720, undefined, png);
+    const raw = join(work, "words.gray");
+    await run(FFMPEG, ["-v", "error", "-y", "-i", png, "-frames:v", "1", "-vf", "scale=640:360:flags=area,format=gray", "-f", "rawvideo", raw]);
+    assert.ok(wordSpans(readFileSync(raw)).some((s) => s.right - s.left > 0.28), words);
+  }
 });

@@ -114,7 +114,7 @@ const verticalFields = {
     .enum(["blur", "center", "follow"])
     .default("blur")
     .describe(
-      "blur: the whole wide picture in the middle over a blurred copy of itself, nothing cut off, room for captions below. center: one slice of the full height, the rest is lost. follow: a slice that moves with the subject along `path`.",
+      "blur: the whole wide picture in the middle over a blurred copy of itself, nothing cut off, room for captions below. center: one slice of the full height, the rest is lost. follow: a slice that moves with the subject, worked out from the picture or along your own `path`. Where words too wide for the slice are on screen, such as an end card, center and follow show the whole picture as blur does.",
     ),
   x: z.number().min(0).max(1).default(0.5).describe("center only: where the middle of the slice sits across the picture, 0 = left edge, 1 = right edge."),
   path: z
@@ -128,9 +128,14 @@ const verticalFields = {
         .strict(),
     )
     .min(1)
-    .max(60)
+    .max(400)
     .optional()
-    .describe("follow only: the subject's place over time, read from flow_contact_sheet pictures of the film. Two or three points a shot are enough; between them the slice glides."),
+    .describe("follow only: the subject's place over time, read from flow_contact_sheet pictures of the film. Two or three points a shot are enough; between them the slice glides. Left out, it is worked out from what stands out in each shot, and the reply has it for you to correct."),
+  whole: z
+    .array(z.object({ from: z.number().min(0), to: z.number().positive(), why: z.string().optional() }).strict())
+    .max(400)
+    .optional()
+    .describe("center and follow: stretches, in seconds, that show the whole picture over the blurred copy. Left out, they are found: shots with words wider than the slice and, when the path is worked out too, shots where it is not clear what matters. [] = none."),
 };
 
 const captionFields = {

@@ -544,7 +544,7 @@ const SEGS = {
   s_variants: { get: () => S.shots.variants, set: (v) => (S.shots.variants = +v), opts: [1, 2, 3, 4] },
   cap_pos: { get: () => (typeof S.captions.position === "string" ? S.captions.position : ""), set: (v) => { S.captions.position = v; capPreviewSoon(); }, opts: ["bottom", "middle", "top"], labels: { bottom: "Bottom", middle: "Middle", top: "Top" } },
   cap_letters: { get: () => capLetters(S.captions.style), set: (v) => { (S.captions.letters ??= {})[S.captions.style] = v; capPreviewSoon(); }, opts: ["as_said", "capitals", "lowercase"], labels: { as_said: "Normal", capitals: "CAPS", lowercase: "lower" } },
-  v_layout: { get: () => S.vertical.layout, set: (v) => { S.vertical.layout = v; renderVertical(); vertPreviewSoon(); }, opts: ["blur", "center"], labels: { blur: "Whole picture, blurred edges", center: "One slice, full height" } },
+  v_layout: { get: () => S.vertical.layout, set: (v) => { S.vertical.layout = v; renderVertical(); vertPreviewSoon(); }, opts: ["blur", "follow", "center"], labels: { blur: "Whole picture, blurred edges", follow: "Follow the subject", center: "One fixed slice" } },
   n_engine: { get: () => S.narrate.engine, set: (v) => (S.narrate.engine = v), opts: ["kokoro", "gemini"], labels: { kokoro: "Kokoro", gemini: "Google AI Studio" } },
 };
 function renderSegs() {
@@ -1084,7 +1084,11 @@ const vertOpts = () => ({ video: S.vertical.video.path, layout: S.vertical.layou
 function renderVertical() {
   const v = S.vertical;
   $("#v_video").innerHTML = v.video ? `<div class="cliprow"><b>▶</b><span title="${esc(v.video.path)}">${esc(v.video.name)}</span><button type="button" id="v_clear" aria-label="Remove ${esc(v.video.name)}">×</button></div>` : "";
-  $("#v_about").textContent = v.layout === "blur" ? "Nothing is cut off, and the space below the picture suits captions." : "The picture fills the frame, and everything outside the slice is lost. Best when the subject stays in one place.";
+  $("#v_about").textContent = {
+    blur: "Nothing is cut off, and the space below the picture suits captions.",
+    follow: "The picture fills the frame and the slice goes where something stands out, shot by shot. It is a guess, so watch the result. Where that isn't clear, or wide words are on screen, the whole picture is shown.",
+    center: "The picture fills the frame, and everything outside the slice is lost. Best when the subject stays in one place. Where wide words are on screen, such as an end card, the whole picture is shown.",
+  }[v.layout];
   $("#v_xWrap").hidden = v.layout !== "center";
   $("#v_x").value = v.x;
   $("#v_go").disabled = !v.video;
@@ -1120,7 +1124,7 @@ $("#v_go").onclick = async () => {
   try {
     const out = await api("vertical", vertOpts());
     $("#v_out").innerHTML = `<video controls playsinline src="${media(out.output)}&t=${Date.now()}" style="width:100%;max-height:72vh;border-radius:12px;background:#000"></video>
-      <p class="empty" style="margin-top:8px">${out.duration.toFixed(1)}s<br>${esc(out.output)}${out.note ? `<br>${esc(out.note)}` : ""}</p>
+      <p class="empty" style="margin-top:8px">${out.duration.toFixed(1)}s<br>${esc(out.output)}${out.whole?.length ? `<br>Whole picture shown at ${out.whole.map((s) => `${s.from.toFixed(1)}–${Math.min(s.to, out.duration).toFixed(1)}s`).join(", ")}.` : ""}${out.note && !out.path ? `<br>${esc(out.note)}` : ""}</p>
       <div class="rowbtns"><button type="button" class="btn small" data-capthis="${esc(out.output)}" data-at="${out.caption_position}">Add captions to it</button></div>`;
     loadGallery(folderOf(out.output.replace(/[\\/][^\\/]+$/, "")));
   } catch (err) { $("#v_out").innerHTML = `<p class="empty" style="color:var(--bad)">${esc(err.message)}</p>`; toast(err.message, true); }
