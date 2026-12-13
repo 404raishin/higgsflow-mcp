@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { test } from "node:test";
-import { clip, look, scratch } from "./helpers.mjs";
+import { clip, level, look, scratch } from "./helpers.mjs";
 
 const home = scratch();
 process.env.FLOW_MCP_HOME = join(home, "home");
@@ -152,4 +152,27 @@ test("people talking in the clips are heard beside the narration, and sounds are
   const say = (text) => withoutSounds(text.split(" ").map((t) => ({ text: t }))).map((w) => w.text).join(" ");
   assert.equal(say("(birds chirping) It will get there. [MUSIC] ♪ (laughs)"), "It will get there.");
   assert.equal(say("the lamp (the old one was broken long before any of us came) works"), "the lamp (the old one was broken long before any of us came) works");
+});
+
+test("a clip asked for without sound is muted in a film, from where it was meant to be silent", async () => {
+  const { markSilent, silentFrom } = await import("../dist/files.js");
+  const dir = projectDir("Hush");
+  const [talk, quiet, longer] = ["scene-01", "scene-02", "scene-03"].map((n) => clip(join(dir, `${n}.mp4`)));
+  markSilent(quiet);
+  markSilent(longer, 1);
+  const film = await cut("Hush");
+  assert.deepEqual(film.muted, ["scene-02.mp4", "scene-03.mp4 from 1.0 s"]);
+  assert.ok(level(film.output, 0.3, 1.4) > -40, "the first clip is heard");
+  assert.ok(level(film.output, 2.2, 1.6) < -70, "the silent one is not");
+  assert.ok(level(film.output, 4.2, 0.6) > -40, "nor is the start of the extended one lost");
+  assert.ok(level(film.output, 5.3, 0.6) < -70, "its new seconds are muted");
+  // Trimmed: the silence still begins at the same moment of the clip. A volume given by hand wins.
+  const again = await cut("Hush", { clips: [longer, quiet], trims: [{ from: 0.5 }, { volume: 1 }] });
+  assert.deepEqual(again.muted, ["scene-03.mp4 from 0.5 s"]);
+  assert.ok(level(again.output, 0.8, 0.6) < -70);
+  assert.ok(level(again.output, 1.8, 1.4) > -40);
+  // Another file under the same name is not the silent one.
+  clip(quiet, { seconds: 1 });
+  assert.equal(silentFrom(quiet), undefined);
+  assert.equal(silentFrom(talk), undefined);
 });

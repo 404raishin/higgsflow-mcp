@@ -1,6 +1,6 @@
 // Nothing here may reach the real Flow window or the user's files: every test gets its own home, output and ports.
 // npm test uses --test-force-exit because the Chrome that draws captions and end cards stays open for 90 s on purpose.
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -67,6 +67,12 @@ export function clip(file, { seconds = 2, size = "320x180", sound = true, fps = 
   ffmpeg(["-y", "-f", "lavfi", "-i", `testsrc2=s=${size}:r=${fps}:d=${seconds}`, ...(sound ? ["-f", "lavfi", "-i", `sine=d=${seconds}`, "-shortest"] : []),
     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", file]);
   return file;
+}
+
+// The loudest moment of part of a file's sound, in dB; about -91 is nothing at all.
+export function level(file, from, seconds) {
+  const { stderr } = spawnSync("ffmpeg", ["-ss", String(from), "-t", String(seconds), "-i", file, "-vn", "-af", "volumedetect", "-f", "null", "-"], { encoding: "utf8" });
+  return Number(stderr.match(/max_volume: (-?[\d.]+) dB/)[1]);
 }
 
 export function look(file) {

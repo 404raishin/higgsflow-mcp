@@ -1,5 +1,8 @@
 // The project grid: reading its tiles, finding one, renaming it, and waiting for new ones to appear.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Locator, Page } from "playwright-core";
+import { HOME_DIR } from "../chrome.js";
 import type { Job } from "../queue.js";
 import { clearPrompt, composerBox } from "./composer.js";
 import { checkTab, dismissOverlays, ensureProjectGrid, pause, projectPage, showAllMedia } from "./page.js";
@@ -387,8 +390,37 @@ export async function listAssets(): Promise<FlowAsset[]> {
   return [...assets, ...[...collections].map((name) => ({ name, kind: "collection" as const }))];
 }
 
-// The item a title (or an image's id) means, left on screen: the whole title first, else the one title that starts that
-// way. The newest clip that merely started the same used to win, and the wrong one was edited for credits.
+// An edit or an extension stays in the clip's own tile, which then gets the name of the new file. The old name goes on
+// working, also for a job that was waiting under it.
+const TITLES_FILE = join(HOME_DIR, "renamed-titles.json");
+function renamedTitles(): Record<string, string> {
+  try {
+    return JSON.parse(readFileSync(TITLES_FILE, "utf8")) as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+export function rememberTitle(old: string, now: string): void {
+  const all = renamedTitles();
+  // The new name is a real one again, whatever it pointed at before.
+  delete all[now.toLowerCase()];
+  all[old.toLowerCase()] = now;
+  mkdirSync(HOME_DIR, { recursive: true });
+  writeFileSync(TITLES_FILE, JSON.stringify(all, null, 2));
+}
+export function currentTitle(title: string): string {
+  const all = renamedTitles();
+  const seen = new Set<string>();
+  let now = title.trim();
+  for (let key = now.toLowerCase(); all[key] && !seen.has(key); key = now.toLowerCase()) {
+    seen.add(key);
+    now = all[key];
+  }
+  return now;
+}
+
+// The item a title (or an image's id) means, left on screen: the whole title first, then the name it was given since,
+// else the one title that starts that way. The newest clip that merely started the same used to win, and the wrong one was edited for credits.
 export async function findAsset(page: Page, name: string, kind?: FlowAsset["kind"]): Promise<FlowAsset> {
   const what = kind ?? "asset";
   const said = name.trim().toLowerCase();
@@ -397,7 +429,9 @@ export async function findAsset(page: Page, name: string, kind?: FlowAsset["kind
   const all = await scanGrid(page, (assets) => assets.some(exact));
   const found = all.find(exact);
   if (found) return found;
-  const starts = all.filter((a) => right(a) && a.name.toLowerCase().startsWith(said));
+  const now = currentTitle(name).toLowerCase();
+  const renamed = all.filter((a) => right(a) && a.kind === "video" && a.name.toLowerCase() === now);
+  const starts = renamed.length ? renamed.slice(0, 1) : all.filter((a) => right(a) && a.name.toLowerCase().startsWith(said));
   if (!starts.length) throw new Error(`No ${what} whose title starts with "${name}". Use flow_assets to list titles.`);
   if (starts.length > 1)
     throw new Error(`${starts.length} titles start with "${name}": ${starts.slice(0, 6).map((a) => `"${a.name}"`).join(", ")}. Give the whole title of the one you mean (flow_assets shows an id for images that share one).`);

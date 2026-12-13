@@ -1,10 +1,11 @@
 import "./isolate.mjs";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { assemble } from "../dist/assemble.js";
+import { markSilent } from "../dist/files.js";
 import { contactSheet } from "../dist/inspect.js";
 import { FFMPEG, run } from "../dist/media.js";
 import { presenter } from "../dist/presenter.js";
@@ -94,6 +95,14 @@ test("flow_presenter shrink keeps presenter visible inside ring (no solid yellow
     const rem = await toRemotion({ dir: outDir, name: "ShrinkCheck", remotion_dir: remotionDir, clips: [{ file: res.output }] });
     const tsx = readFileSync(rem.source, "utf8");
     assert.match(tsx, /^import type React from "react";/);
+    // Clips made as silent: muted whole, or from the second the silence was asked for.
+    const part = join(outDir, "part.mp4");
+    copyFileSync(presClip, part);
+    markSilent(presClip);
+    markSilent(part, 1);
+    const hushed = await toRemotion({ dir: outDir, name: "Hushed", remotion_dir: remotionDir, fps: 24, clips: [{ file: presClip }, { file: part }, { file: res.output }] });
+    assert.deepEqual(readFileSync(hushed.source, "utf8").match(/volume=\{[^}]*\}/g), ["volume={0}", "volume={(f) => (f < 24 ? 1 : 0)}", "volume={1}"]);
+    for (const dir of [work, outDir]) rmSync(join(dir, ".silent-clips.json"), { force: true });
 
     // 4. Test flow_assemble double-voice warning
     const film = await assemble({

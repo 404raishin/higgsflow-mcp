@@ -70,7 +70,8 @@ OmniFlow (lingoflow.pro/omniflow), using subscription credits instead of the API
   `flow_continue` uses `mode: "exact"` (I2V, exact last frame, ignores extra references) OR `mode: "likeness"` (R2V,
   locked character, approximate opening frame) — Flow does not combine both.
   An edit adds a step to the clip's own list (`.editor-history-container .history-step`), not a tile: same title, the tile
-  shows and downloads the newest step. After `Save frame` a notice (`mat-snack-bar-container`, button `Dismiss`) lies over
+  shows and downloads the newest step. The tool then renames it to its file's name and keeps old -> new in
+  `renamed-titles.json` (FLOW_MCP_HOME), so an old title still finds the clip. After `Save frame` a notice (`mat-snack-bar-container`, button `Dismiss`) lies over
   the agent panel's buttons until it is dismissed or fades.
 - **Character editor portraits:** every redraw joins the portrait list; after a reload Flow selects the FIRST one, and after a
   failed redraw none (button `Create portrait`), so a retry must pick the portrait again or it draws a stranger.

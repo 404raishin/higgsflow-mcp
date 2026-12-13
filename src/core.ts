@@ -11,7 +11,7 @@ import { presenter } from "./presenter.js";
 import { previewVertical, vertical } from "./vertical.js";
 import { toRemotion } from "./remotion.js";
 import { contactSheet, isContactSheet } from "./inspect.js";
-import { CLASSIC_ASPECTS, IMAGE_ASPECTS, characterLook, createCharacter, createProject, downloadAsset, downloadCollection, trashAsset, editCharacter, getFlowState, listAssets, forgetCharacter, listCharacters, rememberCharacter, runJob } from "./flow.js";
+import { CLASSIC_ASPECTS, IMAGE_ASPECTS, characterLook, currentTitle, createCharacter, createProject, downloadAsset, downloadCollection, trashAsset, editCharacter, getFlowState, listAssets, forgetCharacter, listCharacters, rememberCharacter, runJob } from "./flow.js";
 import { HOME_DIR, openProject, projectRoot } from "./chrome.js";
 import { keepTake, safeName } from "./files.js";
 import { JobQueue, saveJobs, type Job, type SceneParams } from "./queue.js";
@@ -86,7 +86,7 @@ const sceneSchema = z
   silent: z
     .boolean()
     .optional()
-    .describe("Video only: true asks Flow for a silent clip (no music, ambient noise or speech) — ideal for product ads and clips meant for external voice-over or music. A faint noise can remain in the file: flow_assemble with that clip's trims volume at 0 makes it truly silent."),
+    .describe("Video only: true asks Flow for a silent clip (no music, ambient noise or speech) — ideal for product ads and clips meant for external voice-over or music. A faint noise can remain in the file, so flow_assemble and flow_to_remotion mute such a clip by themselves; a trims volume of 1 lets it be heard."),
   on_screen_text: z
     .boolean()
     .optional()
@@ -251,7 +251,7 @@ export const shapes = {
           .object({
             from: z.number().min(0).optional(),
             to: z.number().min(0).optional(),
-            volume: z.number().min(0).max(2).optional().describe("This clip's own sound level, 1 = as made. Lower a take whose background noise is louder than the clip before it, so the room does not jump at the cut."),
+            volume: z.number().min(0).max(2).optional().describe("This clip's own sound level, 1 = as made (the default, but 0 for a clip made with silent: true). Lower a take whose background noise is louder than the clip before it, so the room does not jump at the cut."),
             fade_in: z.number().min(0).max(2).optional().describe("Seconds to fade this clip's sound in (trimmed edges always get 0.015 s so a cut never clicks)."),
             fade_out: z.number().min(0).max(2).optional().describe("Seconds to fade this clip's sound out."),
             soften_in: z.number().min(0).max(3).optional().describe("For a clip that continues the one before from its last frame: if it starts noticeably sharper than that clip ends (a visible 'skip' at the join), it opens equally soft and sharpens over this many seconds (1 is good). Measured automatically; does nothing when the two already match."),
@@ -451,7 +451,7 @@ export const shapes = {
   },
   extend: {
     project: z.string().min(1).describe("Local folder for the extended clip."),
-    asset: z.string().min(1).describe("Title (or title prefix) of a video already in the Flow project; see flow_assets. Flow adds the new seconds to this same clip, so extend it again for a longer shot."),
+    asset: z.string().min(1).describe("Title (or title prefix) of a video already in the Flow project; see flow_assets. Flow adds the new seconds to this same clip, so extend it again for a longer shot. The clip is then renamed to match the new file (<project>-extend-NN); its old title still finds it."),
     prompt: z
       .string()
       .min(1)
@@ -775,6 +775,7 @@ export class LocalCore implements Core {
         : "";
       const job = this.enqueue({
         ...scene,
+        ...(silence ? { silent: true } : {}),
         prompt: `${textFirst}${scene.prompt.trim().replace(/\.?$/, ".")}${phrase ? ` ${phrase}` : ""}${silence}${lock}${inherit}${textLast}`,
         chain_from: chain_previous ? jobs[i - 1].id : undefined,
         reference_from: reference_previous ? jobs[i - 1].id : undefined,
@@ -999,7 +1000,7 @@ export class LocalCore implements Core {
     const opening = /^\s*continue\b/i.test(body) ? "" : `Continue the scene seamlessly for ${seconds} seconds, picking up exactly where the clip ends. `;
     const keep = /\b(keep|maintain)\b[^.]*\b(same|style|look)\b/i.test(body) ? "" : " Keep the same characters, look, style, lighting and camera as the clip so far.";
     const text = `NO SUBTITLES, NO CAPTIONS, NO TEXT OF ANY KIND ON SCREEN. ${opening}${body}${keep}${silent ? SILENT : ""} NO TEXT ON SCREEN: never add subtitles, captions, titles, speech transcripts, words or letters anywhere in the picture, at any moment; any speech is heard only, never written.`;
-    const job = this.enqueue({ prompt: text, type: "video", max_credits, duration: seconds, extend_asset: asset, download_quality, output_dir, file_stem: this.nextStem(output_dir, "extend") });
+    const job = this.enqueue({ prompt: text, type: "video", max_credits, duration: seconds, extend_asset: asset, silent, download_quality, output_dir, file_stem: this.nextStem(output_dir, "extend") });
     return { output_dir, jobs: [jobView(job)] };
   }
 
@@ -1009,6 +1010,7 @@ export class LocalCore implements Core {
     // while Flow carries on and charges for it. Re-running then spends twice, which is exactly what happened on
     // 2026-09-20. Flow's own grid is the only honest record, so ask it before starting another paid generation.
     if (!force) {
+      // The clip may have had a new name since: an edit or extension renames it.
       const source = from_asset.trim().toLowerCase();
       const sameSource = (other?: string) => {
         const s = other?.trim().toLowerCase();
@@ -1025,6 +1027,8 @@ export class LocalCore implements Core {
       }
       const videos = await this.withWindow(async () => (await this.driver.listAssets()).filter((a) => a.kind === "video"));
       let sourceAt = videos.findIndex((a) => a.name.toLowerCase() === source);
+      const now = currentTitle(from_asset).toLowerCase();
+      if (sourceAt < 0) sourceAt = videos.findIndex((a) => a.name.toLowerCase() === now);
       if (sourceAt < 0) {
         const starts = videos.map((a, i) => ({ a, i })).filter(({ a }) => a.name.toLowerCase().startsWith(source));
         if (starts.length === 1) sourceAt = starts[0].i;
@@ -1045,6 +1049,7 @@ export class LocalCore implements Core {
       continue_from: from_asset,
       attach,
       continue_mode: mode,
+      silent,
       aspect_ratio,
       download_quality,
       output_dir,

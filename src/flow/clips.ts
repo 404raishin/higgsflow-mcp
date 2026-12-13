@@ -7,10 +7,10 @@ import { closeAgentPanel, restoreAgent, setAgentMode, setAgentSettings } from ".
 import { attachAsset, typePrompt } from "./composer.js";
 import { downloadMedia, downloadTile } from "./downloads.js";
 import {
-  couldBe, cssEscape, FAILURE_TEXT, findAsset, hoverTile, lettersOnly, marksNow, newTiles, scrollToTop, tileOf,
-  topmost, VIDEO_TIMEOUT_MS, waitForNewMedia,
+  couldBe, cssEscape, FAILURE_TEXT, findAsset, type FlowAsset, hoverTile, lettersOnly, marksNow, newTiles, rememberTitle,
+  renameTile, scrollToTop, tileOf, topMediaTile, topmost, VIDEO_TIMEOUT_MS, waitForNewMedia,
 } from "./grid.js";
-import { checkTab, ensureProjectGrid, jobPage, markSent, pause, readCredits, step, tabGone } from "./page.js";
+import { checkTab, ensureProjectGrid, jobPage, markSent, pause, readCredits, step, tabGone, titleFor } from "./page.js";
 
 const EDIT_TIMEOUT_MS = 10 * 60_000;
 
@@ -29,6 +29,32 @@ function checkEstimate(job: Job, what: string, estimate: number, balance?: numbe
     `${what} is likely to cost about ${estimate} credits (an estimate: Flow names no price beforehand), ` +
       (short ? `and only ${balance} are left. Nothing was generated.` : `above max_credits=${max_credits}. Nothing was generated. Raise max_credits if that is fine.`),
   );
+}
+
+// A video at rest loses its media id, so a new tile is remembered by its title before it is downloaded; of several with
+// that title it is the newest.
+const newHandle = async (page: Page, id: string): Promise<string> => {
+  const title = await (await topMediaTile(page, id)).getAttribute("aria-label", { timeout: 5000 }).catch(() => null);
+  return title ? `title:${title}` : id;
+};
+
+// Gives the finished clip the name of its file, as scenes get. Done after the download, and a failure changes nothing:
+// the clip is paid for and saved by then. `result` is a new tile's handle (newHandle) or the clip that was worked on.
+async function nameResult(page: Page, job: Job, result: string | FlowAsset): Promise<void> {
+  const title = titleFor(job);
+  try {
+    step(job, "naming the clip in Flow");
+    const isNew = typeof result === "string";
+    if (isNew) await scrollToTop(page);
+    const tile = isNew ? await topMediaTile(page, result) : await tileOf(page, await findAsset(page, result.name, "video"));
+    if (!(await renameTile(page, tile, title))) return;
+    if (!isNew) rememberTitle(result.name, title);
+    job.note = [job.note, isNew ? `renamed in Flow to ${title}` : `"${result.name}" is now called ${title} in Flow`].filter(Boolean).join(" · ");
+  } catch {
+    // It keeps the name it has.
+  } finally {
+    job.progress = undefined;
+  }
 }
 
 // The length the edit view shows ("Total duration: 00:04:00", minutes:seconds:frames), in seconds.
@@ -122,9 +148,12 @@ export async function runEdit(job: Job): Promise<string[]> {
   if (inPlace) {
     const edited = await findAsset(page, found.name, "video");
     saved = await downloadTile(page, () => tileOf(page, edited), target, s.download_quality ?? "original", edited, job);
+    await nameResult(page, job, edited);
   } else {
     const fresh = await waitForNewMedia(page, before, 1, 90_000, "video");
+    const handle = await newHandle(page, fresh[0]);
     saved = await downloadMedia(page, fresh[0], target, s.download_quality, job);
+    await nameResult(page, job, handle);
   }
   const after = await readCredits(page).catch(() => undefined);
   if (balance !== undefined && after !== undefined) job.credits = balance - after;
@@ -251,7 +280,9 @@ export async function runExtend(job: Job): Promise<string[]> {
   mkdirSync(s.output_dir, { recursive: true });
   await ensureProjectGrid(page);
   const longer = await findAsset(page, found.name, "video");
-  return downloadTile(page, () => tileOf(page, longer), join(s.output_dir, s.file_stem), s.download_quality ?? "original", longer, job);
+  const saved = await downloadTile(page, () => tileOf(page, longer), join(s.output_dir, s.file_stem), s.download_quality ?? "original", longer, job);
+  await nameResult(page, job, longer);
+  return saved;
 }
 
 // Hands a whole multi-scene script to Flow's own agent, which generates every image in parallel (seconds instead
@@ -365,7 +396,9 @@ export async function runContinue(job: Job): Promise<string[]> {
     const fresh = await waitForNewMedia(page, before, 1, VIDEO_TIMEOUT_MS, "video", job);
     job.progress = undefined;
     mkdirSync(s.output_dir, { recursive: true });
+    const handle = await newHandle(page, fresh[0]);
     const saved = await downloadMedia(page, fresh[0], join(s.output_dir, s.file_stem), s.download_quality, job);
+    await nameResult(page, job, handle);
     const after = await readCredits(page).catch(() => undefined);
     if (balance !== undefined && after !== undefined) job.credits = balance - after;
     return saved;

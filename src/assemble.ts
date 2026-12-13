@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 
 import { renderEndCard } from "./captions.js";
-import { filmName, freeName, putInPlace, samePath } from "./files.js";
+import { filmName, freeName, putInPlace, samePath, silentFrom } from "./files.js";
 import { FFMPEG, probe, run } from "./media.js";
 import { FFMPEG_HINT } from "./platform.js";
 
@@ -320,6 +320,8 @@ export interface Film {
   loudness?: number;
   watermark?: string;
   warning?: string;
+  // Clips muted because they were asked for without sound.
+  muted?: string[];
   voice?: Awaited<ReturnType<typeof voiceTrack>>;
 }
 
@@ -352,7 +354,7 @@ export async function assemble(o: AssembleOptions): Promise<Film> {
   }
 }
 
-async function cut(o: AssembleOptions, footage: string[], output: string, work: string, voiceLines?: { at: number; seconds: number }[]): Promise<Pick<Film, "duration" | "held_last_frame" | "loudness" | "watermark" | "warning">> {
+async function cut(o: AssembleOptions, footage: string[], output: string, work: string, voiceLines?: { at: number; seconds: number }[]): Promise<Pick<Film, "duration" | "held_last_frame" | "loudness" | "watermark" | "warning" | "muted">> {
   const clips = [...footage];
   // A clip lasts as long as its PICTURE; its sound is trimmed to that below.
   const measure = async (file: string) => {
@@ -363,11 +365,17 @@ async function cut(o: AssembleOptions, footage: string[], output: string, work: 
   // Trimming lives here, so a dead second at the start of a take or an awkward pause at its end never needs a
   // separate editor. The window is clamped to the clip, so a slightly long "to" is harmless.
   let infos = await Promise.all(clips.map(measure));
-  const windows = clips.map((_, i) => {
+  // "Silent" clips still carry a noise or birdsong, so they are muted from where they were meant to be silent. A volume
+  // given for that clip is the user's own word and wins.
+  const muted: string[] = [];
+  const windows = clips.map((clip, i) => {
     const t = o.trims?.[i];
     const from = Math.min(Math.max(0, t?.from ?? 0), Math.max(0, infos[i].duration - 0.2));
     const to = Math.min(infos[i].duration, Math.max(from + 0.2, t?.to ?? infos[i].duration));
     const trimmed = from > 0.01 || to < infos[i].duration - 0.01;
+    const quiet = t?.volume === undefined && infos[i].hasAudio ? silentFrom(clip) : undefined;
+    const hush = quiet !== undefined && quiet < to ? Math.max(0, quiet - from) : undefined;
+    if (hush !== undefined) muted.push(hush > 0.05 ? `${basename(clip)} from ${hush.toFixed(1)} s` : basename(clip));
     // A take's background noise can sit several dB above the clip before it, so the room "jumps" at the cut: volume
     // levels it, and fades ease it in. Trimmed edges always get a 15 ms fade so a cut never clicks.
     const fade = (s: number | undefined, cut: boolean) => Math.min(2, Math.max(cut ? 0.015 : 0, s ?? 0));
@@ -376,7 +384,8 @@ async function cut(o: AssembleOptions, footage: string[], output: string, work: 
     const { crop, cw, ch } = cropFilter(t?.crop);
     return {
       from, to, trimmed, crop, cw, ch,
-      volume: Math.min(2, Math.max(0, t?.volume ?? 1)),
+      volume: hush !== undefined && hush <= 0.05 ? 0 : Math.min(2, Math.max(0, t?.volume ?? 1)),
+      hush: hush !== undefined && hush > 0.05 ? hush : undefined,
       fadeIn: fade(t?.fade_in, from > 0.01), fadeOut: fade(t?.fade_out, to < infos[i].duration - 0.01),
       soften: Math.min(3, Math.max(0, t?.soften_in ?? 0)),
       // A clip animated from the one before's last frame starts on the same picture but can come back paler (Last Train,
@@ -402,7 +411,7 @@ async function cut(o: AssembleOptions, footage: string[], output: string, work: 
       const from = Math.min(Math.max(0, x.from ?? 0), Math.max(0, info.duration - 0.2));
       const at = Math.min(Math.max(0, x.at), Math.max(0, infos[k].duration - 0.2));
       const seconds = Math.min(x.seconds ?? Infinity, info.duration - from, infos[k].duration - at);
-      return { k, file: x.clip, from, at, seconds, volume: x.volume ?? 0.3, hasAudio: info.hasAudio, crop: cropFilter(x.crop).crop };
+      return { k, file: x.clip, from, at, seconds, volume: x.volume ?? (silentFrom(x.clip) === undefined ? 0.3 : 0), hasAudio: info.hasAudio, crop: cropFilter(x.crop).crop };
     }),
   );
   if (o.end_card?.text.trim()) {
@@ -419,7 +428,7 @@ async function cut(o: AssembleOptions, footage: string[], output: string, work: 
       "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", "24", "-c:a", "aac", "-shortest", card,
     ]);
     clips.push(card);
-    windows.push({ from: 0, to: seconds, trimmed: false, crop: "", cw: 1, ch: 1, volume: 1, fadeIn: 0, fadeOut: 0, soften: 0, saturation: 1 });
+    windows.push({ from: 0, to: seconds, trimmed: false, crop: "", cw: 1, ch: 1, volume: 1, hush: undefined, fadeIn: 0, fadeOut: 0, soften: 0, saturation: 1 });
     infos.push({ width: w, height: h, duration: seconds, hasAudio: true });
   }
   // A narration longer than the footage would be cut off, so the last frame is held until the voice finishes.
@@ -446,8 +455,9 @@ async function cut(o: AssembleOptions, footage: string[], output: string, work: 
   // had its own level; the clips now do too.
   const clipVolume = Math.min(1, Math.max(0, o.clip_volume ?? 1));
   const edges = (i: number) => {
-    const { fadeIn, fadeOut } = windows[i];
-    return (fadeIn > 0 ? `,afade=t=in:d=${fadeIn.toFixed(3)}` : "") +
+    const { fadeIn, fadeOut, hush } = windows[i];
+    return (hush !== undefined ? `,afade=t=out:st=${hush.toFixed(3)}:d=0.05` : "") +
+      (fadeIn > 0 ? `,afade=t=in:d=${fadeIn.toFixed(3)}` : "") +
       (fadeOut > 0 ? `,afade=t=out:st=${Math.max(0, infos[i].duration - fadeOut).toFixed(3)}:d=${fadeOut.toFixed(3)}` : "");
   };
   const blurs = await Promise.all(
@@ -606,8 +616,9 @@ async function cut(o: AssembleOptions, footage: string[], output: string, work: 
   let begins = 0;
   const under = infos.flatMap((info, i) => {
     const from = begins;
+    const heard = from + (windows[i].hush ?? info.duration);
     begins += info.duration;
-    return info.hasAudio && windows[i].volume > 0 && spoken.some((l) => Math.min(l.at + l.seconds, begins) - Math.max(l.at, from) > 0.2) ? [i + 1] : [];
+    return info.hasAudio && windows[i].volume > 0 && spoken.some((l) => Math.min(l.at + l.seconds, heard) - Math.max(l.at, from) > 0.2) ? [i + 1] : [];
   });
   const doubleVoiceWarning =
     (o.clip_volume ?? 1) > 0 && under.length
@@ -617,6 +628,7 @@ async function cut(o: AssembleOptions, footage: string[], output: string, work: 
     duration: infos.reduce((sum, i) => sum + i.duration, 0) + hold, held_last_frame: Number(hold.toFixed(2)),
     ...(lufs !== undefined ? { loudness: Number(lufs.toFixed(1)) } : {}),
     ...(watermarkNote ? { watermark: watermarkNote } : {}),
+    ...(muted.length ? { muted } : {}),
     ...(doubleVoiceWarning ? { warning: doubleVoiceWarning } : {}),
   };
 }

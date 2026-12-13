@@ -3,6 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { basename, extname, join, resolve } from "node:path";
 import { defaultClips } from "./assemble.js";
 import { HOME_DIR } from "./chrome.js";
+import { silentFrom } from "./files.js";
 import { probe } from "./media.js";
 
 // Hands finished clips to a Remotion project: copies the media into its public folder and writes one composition whose
@@ -123,6 +124,12 @@ export async function toRemotion(o: RemotionOptions) {
   const src = (name: string) => `staticFile(${lit(`flow/${folder}/${name}`)})`;
   const subtitles = voice.length > 0 && (o.subtitles ?? true);
   const clipVolume = o.clip_volume ?? (voice.length ? 0.25 : 1);
+  // A clip asked for without sound still carries a noise, so it is muted from where it was meant to be silent.
+  const volume = (s: (typeof shots)[number]) => {
+    const quiet = silentFrom(s.file);
+    const frame = quiet === undefined ? s.frames : Math.round(quiet * fps) - s.trim;
+    return frame >= s.frames ? `${clipVolume}` : frame <= 1 ? "0" : `(f) => (f < ${frame} ? ${clipVolume} : 0)`;
+  };
   const code = `import type React from "react";
 import { ${voice.length || music ? "Audio, " : ""}Video } from "@remotion/media";
 import { AbsoluteFill, ${voice.length ? "Sequence, " : ""}Series, staticFile${subtitles ? ", useCurrentFrame, useVideoConfig" : ""} } from "remotion";
@@ -137,7 +144,7 @@ export const ${id}: React.FC = () => (
 ${shots
   .map(
     (s, i) => `      <Series.Sequence name=${lit(`Shot ${i + 1}`)} durationInFrames={${s.frames}}>
-        <Video src={${src(s.media)}} trimBefore={${s.trim}} volume={${clipVolume}} objectFit="cover" style={{ width: "100%", height: "100%" }} />
+        <Video src={${src(s.media)}} trimBefore={${s.trim}} volume={${volume(s)}} objectFit="cover" style={{ width: "100%", height: "100%" }} />
       </Series.Sequence>`,
   )
   .join("\n")}

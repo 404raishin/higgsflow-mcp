@@ -18,6 +18,13 @@ test("an edit is made once, saved as a new file, and its real cost is read from 
   assert.equal(job.credits, 20);
   assert.equal(job.sent, undefined);
   assert.deepEqual(asked((await look()).log, "edit of"), ["edit of Shot one: make it snow"]);
+  assert.match(job.note, /"Shot one" is now called Film-edit-01 in Flow/);
+  assert.deepEqual((await look()).tiles.map((t) => t.title), ["Newer clip", "Film-edit-01"]);
+  // A job that was waiting under the old title works on the same clip, not on one that merely starts like it.
+  const next = await run({ extend_asset: "shot one", prompt: "a boat sails in", duration: 3, file_stem: "extend-09" });
+  assert.equal(next.error, undefined);
+  assert.deepEqual((await look()).tiles.map((t) => t.title), ["Newer clip", "Film-extend-09"]);
+  assert.equal(flow.currentTitle("Shot one"), "Film-extend-09");
 });
 
 test("an edit that Flow puts in a new tile is found too, and a failed one never hands over the clip as it was", async () => {
@@ -25,6 +32,7 @@ test("an edit that Flow puts in a new tile is found too, and a failed one never 
   const made = await run({ edit_asset: "Shot one", prompt: "make it snow", file_stem: "edit-02" });
   assert.equal(made.error, undefined);
   assert.deepEqual(made.saved, { "edit-02.mp4": "original: make it snow" });
+  assert.deepEqual((await look()).tiles.map((t) => t.title), ["Film-edit-02", "Newer clip", "Shot one"]);
   const failed = await run({ edit_asset: "Shot one", prompt: "add fog", file_stem: "edit-03" });
   assert.match(failed.error, /no edited clip: Failed to generate this video/);
 });

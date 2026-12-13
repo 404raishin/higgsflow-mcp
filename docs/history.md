@@ -843,3 +843,10 @@
   Added: flow_retry max_credits, flow_trash by image id, flow_contact_sheet below 1 fps.
   Seen, not changed: with 2k chosen in the agent's settings the originals still came as 1376x768; 2k comes
   from the free upscaled download.
+- SILENT CLIPS AND NAMES (2026-12-13, live, 30 credits):
+  1. A clip made with `silent: true` is noted in `.silent-clips.json` beside it (second the silence starts, file size), and
+     flow_assemble and flow_to_remotion mute it from there. Live: two "silent" results peaked at -13 and -11 dB; -91 in the film.
+     An extension is only muted in its new seconds, since speech may come before. A `volume` in `trims` wins.
+  2. flow_edit, flow_extend and flow_continue name their clip in Flow after the file, once it is downloaded. Edits and
+     extensions rename the clip they worked on, so `renamed-titles.json` keeps old -> new and an old title still finds it:
+     a continuation asked for under the title from before an extension used the right clip.

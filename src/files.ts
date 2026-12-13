@@ -1,5 +1,5 @@
-import { copyFileSync, existsSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
-import { extname, resolve } from "node:path";
+import { copyFileSync, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, extname, join, resolve } from "node:path";
 
 // A name the user typed, as a file or folder name. Letters of every alphabet stay: when they all became "_", two
 // projects with Chinese names shared one folder and overwrote each other. Leading dots go, so ".." stays inside.
@@ -44,6 +44,26 @@ export function keepTake(made: string, file: string): string {
   const free = freeName(file);
   move(made, free);
   return free;
+}
+
+// Clips that were asked for without sound, and from which second on: Flow leaves a faint noise in them, or loud birdsong,
+// so a film mutes that part. Noted beside the clips instead of changing the files. The size goes with it, so a later
+// file of the same name is not taken for the silent one.
+type SilentNotes = Record<string, { from: number; size: number }>;
+const silentFile = (clip: string) => join(dirname(resolve(clip)), ".silent-clips.json");
+function silentNotes(clip: string): SilentNotes {
+  try {
+    return JSON.parse(readFileSync(silentFile(clip), "utf8")) as SilentNotes;
+  } catch {
+    return {};
+  }
+}
+export function markSilent(clip: string, from = 0): void {
+  writeFileSync(silentFile(clip), JSON.stringify({ ...silentNotes(clip), [basename(clip)]: { from, size: statSync(clip).size } }, null, 2));
+}
+export function silentFrom(clip: string): number | undefined {
+  const note = silentNotes(clip)[basename(clip)];
+  return note && statSync(clip).size === note.size ? note.from : undefined;
 }
 
 // Moves a finished file onto its name. Windows refuses to replace a film that is open in a player; the new one then gets

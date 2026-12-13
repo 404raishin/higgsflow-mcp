@@ -16,6 +16,15 @@ test("a clip is made once, saved and renamed", async () => {
   assert.equal((await look()).tiles[0].title, "Film-scene-01");
 });
 
+test("a clip asked for without sound is noted as silent, any other is not", async () => {
+  const { silentFrom } = await import("../dist/files.js");
+  await project({ tiles: [] });
+  const quiet = await run({ prompt: "a still lake", file_stem: "scene-81", silent: true });
+  const loud = await run({ prompt: "a busy harbour", file_stem: "scene-82" });
+  assert.equal(silentFrom(quiet.job.files[0]), 0);
+  assert.equal(silentFrom(loud.job.files[0]), undefined);
+});
+
 test("an older refusal in the grid is not this scene's", async () => {
   await project({ tiles: [{ state: "failed", reason: POLICY, prompt: "other" }, { title: "Old clip" }] });
   const { error, saved } = await run({ prompt: "a quiet lake", file_stem: "scene-02" });
@@ -127,6 +136,8 @@ test("a continuation asks Flow's agent once, and answers it when it really asks"
   await project({ tiles: [{ title: "Shot one" }] });
   const once = await run({ continue_from: "Shot one", prompt: "she waves", file_stem: "shot-01", max_credits: 30 });
   assert.equal(once.error, undefined);
+  assert.match(once.job.note, /renamed in Flow to Film-shot-01/);
+  assert.equal((await look()).tiles[0].title, "Film-shot-01");
   let { log, confirm } = await look();
   assert.equal(log.filter((l) => l.startsWith("agent asked")).length, 1);
   assert.equal(confirm, "Always");

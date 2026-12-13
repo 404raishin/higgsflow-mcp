@@ -23,6 +23,8 @@ export interface SceneParams {
   edit_asset?: string;
   // Title of a video in the Flow project to lengthen with Flow's Extend; `duration` is the seconds to add (3-10).
   extend_asset?: string;
+  // Asked for without sound (for an extension: the new seconds), so a film can mute it.
+  silent?: boolean;
   agent_scenes?: string[];
   // The scene number each agent scene is saved as. A retry of scenes 7 and 12 keeps scene-07 and scene-12; without it
   // the numbers run on from file_stem.
