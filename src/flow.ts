@@ -11,7 +11,7 @@ import { probe } from "./media.js";
 import type { Job } from "./queue.js";
 
 export { characterLook, type CharacterParams, createCharacter, editCharacter, forgetCharacter, listCharacters, rememberCharacter } from "./flow/characters.js";
-export { downloadCollection } from "./flow/collections.js";
+export { downloadCollection, listCollection } from "./flow/collections.js";
 export { CLASSIC_ASPECTS, IMAGE_ASPECTS, stageCopy } from "./flow/composer.js";
 export { downloadAsset, type DownloadQuality } from "./flow/downloads.js";
 export { currentTitle, type FlowAsset, listAssets, trashAsset } from "./flow/grid.js";

@@ -8,7 +8,7 @@ import { keepTake, safeName } from "../files.js";
 import { extractZip } from "../platform.js";
 import type { Job } from "../queue.js";
 import { downloadsNow, extensionOf, useOwnDownloadDir, waitForDownloadedFile } from "./downloads.js";
-import { mediaTile, scrollDown, scrollToTop, TILE_ID_JS, topTiles } from "./grid.js";
+import { listAssets, mediaTile, scanView, scrollDown, scrollToTop, TILE_ID_JS, topTiles } from "./grid.js";
 import { ensureProjectGrid, leaveSideMenu, pause, projectPage, step } from "./page.js";
 
 // ---- Collections: the whole batch in ONE download (mapped live 2026-11-07, the user's idea) ----------------------
@@ -138,6 +138,13 @@ async function openCollection(page: Page, name: string): Promise<void> {
   await pause(page, 2500);
 }
 
+// A collection's page lists images moved in during this visit only once it is loaded afresh.
+async function reloadCollection(page: Page): Promise<void> {
+  await page.goto(inEnglish(page.url()), { waitUntil: "domcontentloaded" });
+  await page.locator("flow-grid-tile-container").first().waitFor({ state: "visible", timeout: 20_000 }).catch(() => {});
+  await pause(page, 2000);
+}
+
 // In the collection's own view: top bar More options -> Download collection -> one ZIP.
 async function downloadOpenCollection(page: Page, timeoutMs: number): Promise<string> {
   await useOwnDownloadDir(page);
@@ -230,10 +237,7 @@ async function collectAndDownloadOnce(page: Page, job: Job | undefined, name: st
     if (job) step(job, `moving ${todo.length} image(s) into the collection "${name}"`);
     await dragSelectionTo(page, handle, entry);
     await openCollection(page, name);
-    // the collection page lists images moved in during this visit only after a fresh load (same cause as the ZIP)
-    await page.goto(inEnglish(page.url()), { waitUntil: "domcontentloaded" });
-    await page.locator("flow-grid-tile-container").first().waitFor({ state: "visible", timeout: 20_000 }).catch(() => {});
-    await pause(page, 2000);
+    await reloadCollection(page);
     inside = await idsInView(page);
   }
   if (!page.url().includes("/collection/")) {
@@ -275,12 +279,47 @@ async function collectAndDownloadOnce(page: Page, job: Job | undefined, name: st
   return saved;
 }
 
+export interface CollectionItem {
+  name: string;
+  kind: "image" | "video" | "scene" | "collection";
+  collection: string;
+  id?: string;
+  // The file a batch saved it as, e.g. scene-03: Flow's own titles do not say which scene a picture is.
+  scene?: string;
+}
+
+// What is inside a collection, or inside every one of them ("all"). Its pictures are no longer in All media.
+export async function listCollection(name: string): Promise<CollectionItem[]> {
+  const page = await projectPage();
+  await ensureProjectGrid(page);
+  // The left menu names them all at once; with the menu folded away they are still tiles in the grid.
+  const menu = await page.getByRole("list", { name: "Collections" }).getByRole("button").allInnerTexts().catch(() => []);
+  const named = menu.map((n) => n.trim()).filter(Boolean);
+  const names = named.length ? named : (await listAssets()).filter((a) => a.kind === "collection").map((a) => a.name);
+  const wanted = name.toLowerCase() === "all" ? names : names.filter((n) => n.toLowerCase() === name.trim().toLowerCase());
+  if (!wanted.length) throw new Error(names.length ? `This Flow project has no collection "${name}". It has: ${names.join(", ")}` : "This Flow project has no collections.");
+  const found: CollectionItem[] = [];
+  try {
+    for (const collection of wanted) {
+      await openCollection(page, collection);
+      await reloadCollection(page);
+      const saved = new Map(readManifest(collection)?.map((m) => [m.id, basename(m.stem)]));
+      for (const { name, kind, id } of await scanView(page)) found.push({ name, kind, collection, ...(id ? { id } : {}), ...(id && saved.has(id) ? { scene: saved.get(id) } : {}) });
+    }
+  } finally {
+    await ensureProjectGrid(page).catch(() => {});
+  }
+  return found;
+}
+
 const MANIFESTS = join(HOME_DIR, "collections");
 const manifestFile = (name: string) => join(MANIFESTS, `${safeName(name)}.json`);
 
+const readManifest = (name: string) => (existsSync(manifestFile(name)) ? (JSON.parse(readFileSync(manifestFile(name), "utf8")) as { id: string; stem: string }[]) : undefined);
+
 function writeManifest(name: string, wanted: { id: string; stem: string }[]): void {
   mkdirSync(MANIFESTS, { recursive: true });
-  const old = existsSync(manifestFile(name)) ? (JSON.parse(readFileSync(manifestFile(name), "utf8")) as { id: string; stem: string }[]) : [];
+  const old = readManifest(name) ?? [];
   const merged = [...old.filter((o) => !wanted.some((w) => w.id === o.id)), ...wanted];
   writeFileSync(manifestFile(name), JSON.stringify(merged, null, 1));
 }
@@ -294,7 +333,7 @@ export async function downloadCollection(name: string, dir: string): Promise<{ f
   await page.goto(inEnglish(page.url()), { waitUntil: "domcontentloaded" });
   await pause(page, 3000);
   const zip = await downloadOpenCollection(page, 300_000);
-  const manifest = existsSync(manifestFile(name)) ? (JSON.parse(readFileSync(manifestFile(name), "utf8")) as { id: string; stem: string }[]) : undefined;
+  const manifest = readManifest(name);
   const out = unpackCollection(zip, dir, manifest?.map((m) => ({ ...m, stem: join(dir, basename(m.stem)) })));
   await ensureProjectGrid(page).catch(() => {});
   const gone = manifest?.filter((m) => !out.saved.has(m.id)).map((m) => basename(m.stem)) ?? [];

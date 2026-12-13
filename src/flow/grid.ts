@@ -331,6 +331,11 @@ export async function scanGrid(page: Page, stopAt?: (assets: FlowAsset[]) => boo
   await dismissOverlays(page);
   await showAllMedia(page);
   await pause(page, 600);
+  return scanView(page, stopAt, collections);
+}
+
+// The same for the view that is open, whichever it is.
+export async function scanView(page: Page, stopAt?: (assets: FlowAsset[]) => boolean, collections?: Set<string>): Promise<FlowAsset[]> {
   await scrollToTop(page);
   const seen = new Map<string, FlowAsset>();
   for (let step = 0; step < 200; step++) {

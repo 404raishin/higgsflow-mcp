@@ -153,10 +153,15 @@ test("MCP replies shorten job prompts, support status playbook:false, and compac
   assert.equal(typeof panelTech[0].phrase, "string");
 
   // 3. flow_status playbook:false omits the ~10 KB playbook.
+  const stubJobs = [
+    { id: "f0", status: "failed", attempts: 2, files: [], prompt: "p" },
+    ...Array.from({ length: 30 }, (_, i) => ({ id: `d${i}`, status: "done", attempts: 1, files: ["a.mp4"], prompt: "p" })),
+    { id: "q0", status: "queued", attempts: 0, files: [], prompt: "p" },
+  ];
   const stub = createServer((req, res) => {
     res.writeHead(200, { "content-type": "application/json" });
     if (req.url === "/api/health") return res.end('{"name":"flow-mcp"}');
-    res.end(JSON.stringify({ flow: { url: "https://flow.google.com/", signedIn: true, inProject: false }, pacing: null, output_root: home, jobs: [] }));
+    res.end(JSON.stringify({ flow: { url: "https://flow.google.com/", signedIn: true, inProject: false }, pacing: null, image_usage: { date: "d", limits: { a: "long text" } }, output_root: home, jobs: stubJobs }));
   });
   await new Promise((r) => stub.listen(0, "127.0.0.1", r));
   t.after(() => stub.close());
@@ -167,4 +172,14 @@ test("MCP replies shorten job prompts, support status playbook:false, and compac
   assert.ok(withBook.playbook && typeof withBook.playbook === "object");
   const withoutBook = JSON.parse((await c2.call("flow_status", { playbook: false })).text);
   assert.equal(withoutBook.playbook, undefined);
+  assert.match(JSON.parse((await c2.call("flow_status", {})).text).playbook, /playbook: true/);
+  assert.equal(typeof JSON.parse((await c2.call("flow_status", { playbook: true })).text).playbook, "object");
+  // 4. ...and lists what is open, what failed and the last few that finished; everything on request.
+  assert.deepEqual(withoutBook.jobs.map((j) => j.id), ["f0", "d25", "d26", "d27", "d28", "d29", "q0"]);
+  assert.deepEqual(withoutBook.jobs[0], { id: "f0", status: "failed", prompt: "p", attempts: 2 });
+  assert.match(withoutBook.more_jobs, /^25 /);
+  assert.deepEqual(withoutBook.image_usage, { date: "d" });
+  const every = JSON.parse((await c2.call("flow_status", { playbook: false, all_jobs: true })).text);
+  assert.equal(every.jobs.length, 32);
+  assert.equal(every.more_jobs, undefined);
 });

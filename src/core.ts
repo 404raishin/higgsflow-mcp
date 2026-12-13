@@ -11,7 +11,7 @@ import { presenter } from "./presenter.js";
 import { previewVertical, vertical } from "./vertical.js";
 import { toRemotion } from "./remotion.js";
 import { contactSheet, isContactSheet } from "./inspect.js";
-import { CLASSIC_ASPECTS, IMAGE_ASPECTS, characterLook, currentTitle, createCharacter, createProject, downloadAsset, downloadCollection, trashAsset, editCharacter, getFlowState, listAssets, forgetCharacter, listCharacters, rememberCharacter, runJob } from "./flow.js";
+import { CLASSIC_ASPECTS, IMAGE_ASPECTS, characterLook, currentTitle, createCharacter, createProject, downloadAsset, downloadCollection, trashAsset, editCharacter, getFlowState, listCollection, listAssets, forgetCharacter, listCharacters, rememberCharacter, runJob } from "./flow.js";
 import { HOME_DIR, openProject, projectRoot } from "./chrome.js";
 import { keepTake, safeName } from "./files.js";
 import { JobQueue, saveJobs, type Job, type SceneParams } from "./queue.js";
@@ -182,7 +182,8 @@ const captionFields = {
 export const shapes = {
   status: {
     detailed: z.boolean().default(true).describe("false skips the plan/credits readout, which briefly opens Flow's account panel."),
-    playbook: z.boolean().default(true).describe("false omits the prompt playbook (~10 KB) once you already have it in this session."),
+    playbook: z.boolean().optional().describe("The prompt playbook (~10 KB) comes with the first call only. true sends it again, false leaves it out."),
+    all_jobs: z.boolean().optional().describe("true lists every job. Default: the ones still open, the last failed ones and the last five finished ones, with a count of the rest."),
   },
   generate: {
     project: z.string().min(1).describe("Folder name for the downloaded clips, e.g. 'HotelPromo'."),
@@ -200,7 +201,10 @@ export const shapes = {
   clear_jobs: {
     include_failed: z.boolean().default(false).describe("Also drop failed jobs and batches with images still to retry; flow_retry can then no longer redo them."),
   },
-  assets: { kind: z.enum(["image", "video", "scene", "collection"]).optional().describe("Only this kind. A collection is fetched with flow_download's `collection`.") },
+  assets: {
+    kind: z.enum(["image", "video", "scene", "collection"]).optional().describe("Only this kind."),
+    collection: z.string().min(1).optional().describe("List what is inside this collection (or every collection: 'all') instead of the project's All media. An image a batch made also shows the `scene` it was saved as. Opens each one, a few seconds apiece."),
+  },
   download: {
     project: z.string().min(1).describe("Local folder name under the output root."),
     assets: z.array(z.string().min(1)).max(30).default([]).describe("Titles (or title prefixes) from flow_assets, in the order they should be numbered."),
@@ -642,6 +646,7 @@ export const VOICES = [
 const defaultDriver = {
   runJob,
   listAssets,
+  listCollection,
   downloadAsset,
   downloadCollection,
   trashAsset,
@@ -868,8 +873,9 @@ export class LocalCore implements Core {
     return { jobs: jobs.map(jobView) };
   }
 
-  async assets({ kind }: Args<"assets">) {
+  async assets({ kind, collection }: Args<"assets">) {
     return this.withWindow(async () => {
+      if (collection) return (await this.driver.listCollection(collection)).filter((a) => !kind || a.kind === kind);
       const all = await this.driver.listAssets();
       // Flow reuses titles, so an image that shares one also shows its id; flow_download takes that id as the name.
       const shared = (a: { name: string }) => all.filter((b) => b.name === a.name).length > 1;

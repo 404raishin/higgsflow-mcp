@@ -88,6 +88,25 @@ const compactJobs = (data: unknown): unknown => {
   return obj;
 };
 
+// flow_status for an AI app: what is open or went wrong, and a little of what is finished. The whole list ran to
+// thousands of words after a busy day, on every single call. The panel reads the full one over HTTP.
+const SHOWN = { failed: 10, done: 5 };
+const shortStatus = (data: unknown, all: boolean): unknown => {
+  const status = data as { jobs?: { status: string; failed_scenes?: number[]; files?: string[]; attempts?: number }[]; image_usage?: { limits?: unknown } };
+  const jobs = status.jobs ?? [];
+  const groups = { open: [] as number[], failed: [] as number[], done: [] as number[] };
+  jobs.forEach((j, i) => groups[j.status === "queued" || j.status === "running" ? "open" : j.status === "failed" || j.failed_scenes?.length ? "failed" : "done"].push(i));
+  const shown = new Set(all ? jobs.keys() : [...groups.open, ...groups.failed.slice(-SHOWN.failed), ...groups.done.slice(-SHOWN.done)]);
+  const { limits, ...usage } = status.image_usage ?? {};
+  return {
+    ...status,
+    ...(status.image_usage ? { image_usage: usage } : {}),
+    jobs: jobs.flatMap(({ files, attempts, ...j }, i) => (shown.has(i) ? [{ ...j, ...(attempts && attempts > 1 ? { attempts } : {}), ...(files?.length ? { files } : {}) }] : [])),
+    ...(shown.size < jobs.length ? { more_jobs: `${jobs.length - shown.size} older finished or failed jobs are not listed; all_jobs: true shows them.` } : {}),
+  };
+};
+let playbookSent = false;
+
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
 const reply = async (work: Promise<unknown>, extra: object = {}): Promise<ToolResult> => {
   try {
@@ -178,15 +197,17 @@ server.registerTool(
   {
     title: "Flow status",
     description:
-      "Check the Flow Chrome session (signed in, project open, plan, credits left) and the generation queue. Call this first; it says what the user must fix before generating, and returns the prompt playbook (pass playbook: false on later checks once you have it).",
+      "Check the Flow Chrome session (signed in, project open, plan, credits left) and the generation queue. Call this first; it says what the user must fix before generating, and the first call returns the prompt playbook (playbook: true sends it again).",
     inputSchema: schemas.status,
     annotations: { readOnlyHint: true, openWorldHint: true },
   },
-  (args) => {
+  ({ playbook, all_jobs, ...args }) => {
+    const book = playbook ?? !playbookSent;
+    playbookSent ||= book;
     const waiting = keptTasks().filter((t) => !t.collected);
-    return reply(core.status(args), {
+    return reply(core.status(args).then((s) => shortStatus(s, all_jobs ?? false)), {
       studio,
-      ...(args.playbook ? { playbook: PLAYBOOK } : {}),
+      ...(book ? { playbook: PLAYBOOK } : playbook === undefined ? { playbook: "Sent with an earlier flow_status; playbook: true sends it again." } : {}),
       ...(waiting.length ? { slow_calls: waiting.map(({ task_id, tool, started, status }) => ({ task_id, tool, started, status })) } : {}),
     });
   },
@@ -253,7 +274,7 @@ server.registerTool(
   "flow_assets",
   {
     title: "List project media",
-    description: "List the images, videos, scenes and collections in the open Flow project (title and kind). An agent image batch moves its images into a collection, so they no longer show one by one; fetch them with flow_download's `collection`. Image and video titles can be used as 'asset:<title>' in flow_generate or with flow_download.",
+    description: "List the images, videos, scenes and collections in the open Flow project (title and kind). An agent image batch moves its images into a collection, so they no longer show one by one: pass `collection` to see them, and fetch them with flow_download's `collection`. Image and video titles can be used as 'asset:<title>' in flow_generate or with flow_download.",
     inputSchema: schemas.assets,
     annotations: { readOnlyHint: true, openWorldHint: true },
   },

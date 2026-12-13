@@ -139,6 +139,14 @@ test("a batch comes down as one collection ZIP, asked for again when a picture i
   assert.equal(asked(log, "made").length, 3);
   assert.equal(tiles.find((t) => t.title === "Old picture").in, undefined);
 
+  // What is inside can be listed, with the scene each picture was saved as; a collection is never made by asking for one.
+  const inside = await flow.listCollection(collections[0].name.toUpperCase());
+  assert.deepEqual(inside.map((i) => [i.kind, i.scene]).sort(), [["image", "scene-01"], ["image", "scene-02"], ["image", "scene-03"]]);
+  assert.ok(inside.every((i) => i.id && i.name && i.collection === collections[0].name));
+  assert.equal((await flow.listCollection("all")).length, 3);
+  await assert.rejects(() => flow.listCollection("Nothing"), /has no collection "Nothing"\. It has: /);
+  assert.equal((await look()).collections.length, 1);
+
   // Fetched again later into another folder, it still has the scenes' names.
   const other = join(folder, "..", "Elsewhere");
   const { files, note } = await flow.downloadCollection(collections[0].name, other);
