@@ -4,7 +4,8 @@ One product photo in, short product clips out. The product must never change sha
 
 ## Steps
 
-1. **Clean start frame, free.** `flow_generate` with `type: "image"`, the photo in `reference_images` and
+1. **Clean start frame, free.** Cut the photo to the product first (`flow_crop_photo`), and read "Photos of a real product"
+   in [images.md](images.md). `flow_generate` with `type: "image"`, the photo in `reference_images` and
    `technique: "img-product-start-frame"`. Use the film's aspect ratio. Compare it with the photo, label text included,
    and redo it until it matches.
 2. **Pick recipes.** `flow_techniques` with `category: "recipe"` lists all 18. Choose by what the product has to show:

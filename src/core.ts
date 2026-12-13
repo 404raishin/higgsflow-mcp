@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { z } from "zod";
 import { assemble } from "./assemble.js";
 import { GEMINI_VOICES, geminiKey, saveGeminiKey, speakWithGemini } from "./gemini.js";
@@ -14,6 +14,7 @@ import { contactSheet, isContactSheet } from "./inspect.js";
 import { CLASSIC_ASPECTS, IMAGE_ASPECTS, characterLook, currentTitle, createCharacter, createProject, downloadAsset, downloadCollection, trashAsset, editCharacter, getFlowState, listCollection, listAssets, forgetCharacter, listCharacters, rememberCharacter, runJob } from "./flow.js";
 import { HOME_DIR, openProject, projectRoot } from "./chrome.js";
 import { keepTake, safeName } from "./files.js";
+import { cropPhoto } from "./photo.js";
 import { JobQueue, saveJobs, type Job, type SceneParams } from "./queue.js";
 import { BIN, COMPUTER, moveToBin } from "./platform.js";
 import { CINEMA_APERTURES, CINEMA_CAMERAS, CINEMA_LENSES, cinemaPhrase, resolveTechniques, TECHNIQUES } from "./techniques.js";
@@ -24,6 +25,14 @@ export const OUTPUT_ROOT = process.env.FLOW_MCP_OUTPUT ?? join(homedir(), "flow-
 const OUR_TITLE = /-(?:scene|clip|edit|shot|extend)-\d+(?:-v\d+)?$/i;
 
 export const projectDir = (project: string) => resolve(OUTPUT_ROOT, safeName(project));
+
+// Crops of the user's own photos. Everything else in the films folder was drawn by Flow.
+const PHOTOS_DIR = join(OUTPUT_ROOT, "_photos");
+const insideOf = (dir: string, file: string) => {
+  const rel = relative(dir, file);
+  return isAbsolute(file) && !rel.startsWith("..") && !isAbsolute(rel);
+};
+const drawnByFlow = (file: string) => insideOf(OUTPUT_ROOT, file) && !insideOf(PHOTOS_DIR, file);
 
 const imageDetail = {
   image_resolution: z.enum(["1k", "2k"]).optional().describe("Images: the size Nano Banana 3 draws in. Default 2k (a 16:9 image is about 2720x1530). 1k (1344x756) takes half as much of the day's allowance. Nano Banana 2.1 always draws in 1k, so asking for '2k' picks Nano Banana 3 unless `model` says otherwise; on 2.1 use download_quality 'upscaled'."),
@@ -563,6 +572,14 @@ export const shapes = {
     voice: z.string().optional().describe("Flow voice name, e.g. 'Charon' (male, informative) or 'Aoede' (female, breezy)."),
   },
   techniques: { category: z.enum(["camera", "product", "transition", "image", "recipe", "angle", "light", "look"]).optional() },
+  crop_photo: {
+    image: z.string().min(1).describe("Absolute path of the photo (.jpg, .png, .webp). It is left as it is."),
+    turn: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional().describe("Degrees clockwise, so that the print on the product reads upright. Default 0."),
+    left: z.number().min(0).max(0.95).optional().describe("Left edge of the box to keep, as a fraction (0 to 1) of the width of the picture AFTER the turn. Default 0."),
+    top: z.number().min(0).max(0.95).optional().describe("Top edge, as a fraction of the height after the turn. Default 0."),
+    width: z.number().min(0.05).max(1).optional().describe("Width of the box as a fraction. Default: to the right edge."),
+    height: z.number().min(0.05).max(1).optional().describe("Height of the box as a fraction. Default: to the bottom edge."),
+  },
   contact_sheet: {
     video: z.string().min(1).describe("Absolute path of a local video clip (.mp4, .mov, .webm) to inspect."),
     start_seconds: z.number().min(0).optional().describe("Where to start sampling, seconds. Default 0."),
@@ -634,6 +651,7 @@ export interface Core {
   remotion(a: Args<"remotion">): Promise<unknown>;
   caption_setup(): Promise<unknown>;
   contact_sheet(a: Args<"contact_sheet">): Promise<unknown>;
+  crop_photo(a: Args<"crop_photo">): Promise<unknown>;
 }
 
 // Flow's own voices: still offered when giving a character a voice, but narration no longer goes through Flow.
@@ -801,7 +819,12 @@ export class LocalCore implements Core {
         output_dir,
         file_stem: `scene-${String(offset + i + 1).padStart(2, "0")}`,
       });
-      if (resolvedImage?.note) job.note = resolvedImage.note;
+      const drawn = scene.type === "image" ? (scene.reference_images ?? []).filter(drawnByFlow) : [];
+      const copied = drawn.length
+        ? `${drawn.map((f) => basename(f)).join(", ")} ${drawn.length > 1 ? "were" : "was"} drawn by Flow, and its mistakes are copied into this image. Fine for a drawn character; for a real product give only the user's own photos, cut with flow_crop_photo.`
+        : "";
+      const note = [resolvedImage?.note, copied].filter(Boolean).join(" · ");
+      if (note) job.note = note;
       jobs.push(job);
     }
     return { output_dir, jobs: jobs.map(jobView) };
@@ -936,6 +959,7 @@ export class LocalCore implements Core {
   remotion = remotionHere;
   caption_setup = captionSetupHere;
   contact_sheet = contactSheetHere;
+  crop_photo = cropPhotoHere;
 
   // Everything already downloaded, newest project first, so the panel can show past work after a restart.
   async outputs() {
@@ -1276,4 +1300,8 @@ export async function captionSetupHere() {
 
 export async function contactSheetHere(a: Args<"contact_sheet">) {
   return contactSheet(a);
+}
+
+export async function cropPhotoHere(a: Args<"crop_photo">) {
+  return cropPhoto(a, PHOTOS_DIR);
 }

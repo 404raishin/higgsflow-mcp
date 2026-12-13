@@ -3,7 +3,7 @@ import { request as httpRequest } from "node:http";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { HOME_DIR } from "./chrome.js";
-import { assembleHere, captionPreviewHere, captionSetupHere, captionsHere, contactSheetHere, narrateHere, presenterHere, remotionHere, verticalHere, techniquesHere, transcribeHere, voicesHere, type Core, type LocalCore } from "./core.js";
+import { assembleHere, captionPreviewHere, captionSetupHere, captionsHere, contactSheetHere, cropPhotoHere, narrateHere, presenterHere, remotionHere, verticalHere, techniquesHere, transcribeHere, voicesHere, type Core, type LocalCore } from "./core.js";
 import { stageCopy } from "./flow.js";
 import { PORT, TOKEN_FILE, startServer } from "./server.js";
 import { currentTask } from "./tasks.js";
@@ -242,6 +242,7 @@ export class RemoteCore implements Core {
   remotion = remotionHere;
   caption_setup = captionSetupHere;
   contact_sheet = contactSheetHere;
+  crop_photo = cropPhotoHere;
 
   // Long waits are split up so no single HTTP request outlives a single call window.
   async wait(a: { job_ids?: string[]; timeout_seconds: number }): Promise<unknown> {

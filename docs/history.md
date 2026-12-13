@@ -877,3 +877,10 @@
   A driver test failed in the full run only: two tests saved under the same scene numbers.
 - COMMAND RENAMED (2026-12-13): the skill is /higgsflow-mcp, in skills/higgsflow-mcp. The server name in app settings, the
   ~/.flow-mcp and ~/flow-mcp-out folders and the flow_* tools keep their names.
+- PRODUCT PHOTOS (2026-12-13): later pictures of a real product drifted. Uploads were fine; the causes were earlier Flow
+  pictures used as references (they pass on their mistakes), prompts that placed the parts differently from the photo,
+  and whole photos with a small or tilted label. Same prompt, 2 images each at 2K: Flow pictures as references gave a
+  label in a wrong colour and an invented tick; whole photos one hole too many; photos cut close and upright were right.
+  Retouching one real photo per angle kept shape and angle in all 19 pictures drawn. A small certificate sticker came out
+  with invented numbers until its close-up and exact text were given, and 1 of 10 in the second round changed a label colour.
+  New: `flow_crop_photo`, preset `img-product-retouch`, and a job note when a reference is one of Flow's own pictures.

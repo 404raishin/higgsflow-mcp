@@ -61,6 +61,7 @@ function refuseFlow(base: Core, reason: string): Core {
     remotion: base.remotion,
     caption_setup: base.caption_setup,
     contact_sheet: base.contact_sheet,
+    crop_photo: base.crop_photo,
   };
 }
 
@@ -521,6 +522,18 @@ server.registerTool(
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   (args) => reply(core.contact_sheet(args)),
+);
+
+server.registerTool(
+  "flow_crop_photo",
+  {
+    title: "Cut a product photo to the product",
+    description:
+      "Cut one of the user's own photos down to the product and turn it so its label reads upright, before giving it to flow_generate as a reference. Flow copies a label, its colours and the number of holes or screws far better from a close, upright photo than from one where the product is small or sideways. Look at the photo first, give the box as fractions of the turned picture with a little room around the product, then look at the result. The photo itself is not changed. Local, 0 credits.",
+    inputSchema: schemas.crop_photo,
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  (args) => reply(core.crop_photo(args)),
 );
 
 await server.connect(new StdioServerTransport());

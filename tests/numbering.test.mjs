@@ -52,3 +52,15 @@ test("retry batches with agent_numbers reserve their highest scene number", asyn
   const batch = await client.call("flow_agent_images", { project: "Film", scenes: ["x"] });
   assert.deepEqual(stems(batch), ["scene-14"]);
 });
+
+test("an image whose reference was drawn by Flow says that mistakes are copied; the user's own photo and a crop do not", async (t) => {
+  const home = scratch(t);
+  const client = await startClient(t, { home, port: 8797 });
+  const photo = join(scratch(t), "photo.jpg"); // startClient keeps the films in `home`
+  const note = async (...reference_images) => {
+    const { text } = await client.call("flow_generate", { project: "Lamp", scenes: [{ prompt: "the lamp on a wall", type: "image", reference_images }] });
+    return JSON.parse(text).jobs[0].note ?? "";
+  };
+  assert.match(await note(photo, join(home, "Lamp", "scene-01.jpeg")), /^scene-01\.jpeg was drawn by Flow/);
+  assert.equal(await note(photo, join(home, "_photos", "photo-crop.jpg"), "asset:Lamp"), "");
+});

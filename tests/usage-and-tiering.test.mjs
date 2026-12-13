@@ -51,6 +51,7 @@ test("resolveImageModel routes draft/batch/exploration to NB2.1 and hero/product
   assert.equal(resolveImageModel({ isAgentBatch: true, quality: "hero" }).model, undefined);
   // Product start frame defaults to NB3; angle/light exploration defaults to 2.1
   assert.equal(resolveImageModel({ techniques: ["img-product-start-frame"] }).model, undefined);
+  assert.equal(resolveImageModel({ techniques: ["img-product-retouch"] }).model, undefined);
   assert.equal(resolveImageModel({ techniques: ["angle-low", "light-rembrandt"] }).model, NB21_LABEL);
   // Character portrait defaults to NB3
   assert.equal(resolveImageModel({ isCharacter: true }).model, undefined);

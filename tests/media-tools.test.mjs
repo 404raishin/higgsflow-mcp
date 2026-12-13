@@ -8,6 +8,7 @@ import { assemble } from "../dist/assemble.js";
 import { markSilent } from "../dist/files.js";
 import { contactSheet } from "../dist/inspect.js";
 import { FFMPEG, run } from "../dist/media.js";
+import { cropPhoto } from "../dist/photo.js";
 import { presenter } from "../dist/presenter.js";
 import { toRemotion } from "../dist/remotion.js";
 
@@ -138,6 +139,28 @@ test("flow_presenter shrink keeps presenter visible inside ring (no solid yellow
     // A line that starts after the talking clip has ended lies over nothing.
     const after = await assemble({ dir: outDir, clips: [presClip, presClip], trims: [null, { volume: 0 }], voice_lines: [{ file: voFile, at: 3.3 }], output_name: "voice-after", hold_last_frame: false });
     assert.equal(after.warning, undefined);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
+test("flow_crop_photo turns the photo first, then keeps the box, and never writes over an earlier crop", async () => {
+  const work = mkdtempSync(join(tmpdir(), "flow-crop-"));
+  try {
+    // Lying on its side: a red top half and a blue lower half become left and right once it is turned.
+    const photo = join(work, "desk photo.png");
+    await run(FFMPEG, ["-v", "error", "-f", "lavfi", "-i", "color=c=red:s=800x1600", "-vf", "drawbox=y=800:w=800:h=800:color=blue:t=fill", "-frames:v", "1", photo]);
+    const colour = async (file) => {
+      const { stdout } = await run(FFMPEG, ["-v", "error", "-i", file, "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], { encoding: "buffer" });
+      return stdout[0] > stdout[2] ? "red" : "blue";
+    };
+    const left = await cropPhoto({ image: photo, turn: 270, width: 0.4 }, join(work, "out"));
+    assert.deepEqual([left.width, left.height, await colour(left.photo)], [640, 800, "red"]);
+    const other = await cropPhoto({ image: photo, turn: 90, width: 0.25 }, join(work, "out"));
+    assert.equal(await colour(other.photo), "blue");
+    assert.notEqual(other.photo, left.photo);
+    assert.match(other.warning, /400x800/);
+    await assert.rejects(cropPhoto({ image: photo, left: 0.5, width: 0.6 }, work), /leaves the picture/);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
