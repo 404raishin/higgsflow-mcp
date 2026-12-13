@@ -235,7 +235,7 @@ audio{width:100%;margin-top:8px;filter:invert(1) hue-rotate(180deg)}
             <div><label class="f">Picture size</label><div class="seg" data-seg="f_detail"></div></div>
             <div><label class="f">Thinking before drawing</label><div class="seg" data-seg="f_thinking"></div></div>
           </div>
-          <p class="empty" style="margin-top:6px">2K comes from Nano Banana 3 only; 1K uses half as much of its daily allowance.</p>
+          <p class="empty" style="margin-top:6px">2K comes from Nano Banana 3 only; 1K uses half as much of its daily allowance. Same keeps the thinking level used last.</p>
           <label class="f">Engine</label><div class="seg" data-seg="f_engine"></div>
           <div class="phrase" id="f_engineNote"></div>
         </div>
@@ -477,6 +477,8 @@ const LIVE = location.protocol.startsWith("http") && TOKEN !== "__FLOW_" + "TOKE
 const api = async (method, body = {}) => {
   const res = await fetch(`/api/${method}`, { method: "POST", headers: { "content-type": "application/json", "x-flow-token": TOKEN }, body: JSON.stringify(body) });
   const data = await res.json();
+  // The page is read from disk, the program behind it is not: an option it does not know means it was started before an update.
+  if (/Unrecognized key/.test(data.error)) throw new Error("The program behind this page is older than the page. Restart the app that started it, or set the new option back to Auto or Same.");
   if (!res.ok) throw new Error(data.error || res.statusText);
   return data;
 };
@@ -542,7 +544,7 @@ const FRAME_SHAPES = [["16:9", "Widescreen"], ["9:16", "Stories"], ["1:1", "Prof
 const SEGS = {
   f_variants: { get: () => S.frames.variants, set: (v) => (S.frames.variants = +v), opts: [1, 2, 3, 4] },
   f_detail: { get: () => S.frames.detail ?? "", set: (v) => (S.frames.detail = v), opts: ["", "1k", "2k"], labels: { "": "Auto", "1k": "1K", "2k": "2K" } },
-  f_thinking: { get: () => S.frames.thinking ?? "", set: (v) => (S.frames.thinking = v), opts: ["", "low", "medium", "high"], labels: { "": "Auto", low: "Low", medium: "Mid", high: "High" } },
+  f_thinking: { get: () => S.frames.thinking ?? "", set: (v) => (S.frames.thinking = v), opts: ["", "low", "medium", "high"], labels: { "": "Same", low: "Low", medium: "Mid", high: "High" } },
   f_engine: { get: () => S.frames.engine, set: (v) => (S.frames.engine = v), opts: ["exact", "agent"], labels: { exact: "One by one", agent: "Flow agent · all at once" } },
   s_aspect: { get: () => S.shots.aspect, set: (v) => (S.shots.aspect = v), opts: ["16:9", "9:16"] },
   s_duration: { get: () => S.shots.duration, set: (v) => (S.shots.duration = +v), opts: DURATIONS },

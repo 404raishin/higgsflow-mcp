@@ -49,6 +49,21 @@ test("a call cut off on its way is sent once and reported, never repeated", asyn
   assert.equal(answer.error, true);
 });
 
+test("an owner from before an update refuses a new option, and the answer says to restart it", async (t) => {
+  const owner = createServer((req, res) => {
+    if (req.url === "/api/health") return res.end('{"name":"flow-mcp"}');
+    res.writeHead(400).end(JSON.stringify({ error: 'scenes.0: Unrecognized key: "image_resolution"' }));
+  });
+  await new Promise((r) => owner.listen(0, "127.0.0.1", r));
+  t.after(() => owner.close());
+  const home = scratch(t);
+  writeFileSync(join(home, "token"), "t");
+  const client = await startClient(t, { home, port: owner.address().port });
+  const answer = await client.call("flow_generate", { project: "T", scenes: [{ prompt: "a", type: "image", image_resolution: "1k" }] });
+  assert.equal(answer.error, true);
+  assert.match(answer.text, /image_resolution.*older version.*Restart that app/s);
+});
+
 test("a port that accepts connections but never answers gives a clear health error and never takes over", async (t) => {
   let healthy = true;
   const silent = createServer((req, res) => {

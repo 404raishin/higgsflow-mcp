@@ -865,7 +865,9 @@
      cards and nothing else in 23 shots without captions. Weighing sharpness, or colour against the whole frame, picked the ship and the rocks.
   6. IMAGE RESOLUTION AND THINKING (mapped live): Nano Banana 3 has radios "1k" | "2k", 3 and 2.1 have "Low" | "Medium" |
      "High", 2 Lite neither; Pro is gone. The same in the agent's Image defaults. Flow keeps the last choice, so an image
-     that asks for nothing is put back on 2k. CORRECTION: the batch that came as 1376x768 with 2k chosen had fallen back
-     to 2.1, which has no 2k; a batch really drawn by 3 came as 1817x2272 (4:5). Not measured: the size of a 1k image of
-     Nano Banana 3, whose allowance was used up that day.
+     that asks for nothing is put back on 2k. CORRECTION: the batch that came as 1376x768 with 2k chosen was drawn by 2.1,
+     which has no 2k (its job record says so); a batch really drawn by 3 came as 1817x2272 (4:5). Not measured, since the allowance of Nano
+     Banana 3 was used up that day: the size of its 1k images, and what the thinking level changes in a picture.
+     Flow's own first thinking level is not known, so it is left as it was used last.
+     A program started before an update refuses the new options; the error now says to restart it.
   A driver test failed in the full run only: two tests saved under the same scene numbers.

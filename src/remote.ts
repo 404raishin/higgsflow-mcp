@@ -148,7 +148,11 @@ async function post(method: string, args: unknown): Promise<unknown> {
   } catch {
     throw new Error(`flow-mcp owner process answered ${status} with an unreadable body.`);
   }
-  if (status < 200 || status >= 300) throw new Error(data.error ?? `flow-mcp owner process answered ${status}`);
+  if (status < 200 || status >= 300) {
+    // This process checked the arguments before it sent them, so an option the owner does not know is newer than the owner.
+    const older = /Unrecognized key/.test(data.error ?? "") ? " Another app on this PC started higgsflow-mcp earlier and still runs an older version without this option. Restart that app, or leave the option out. Nothing was started." : "";
+    throw new Error((data.error ?? `flow-mcp owner process answered ${status}`) + older);
+  }
   return data;
 }
 
