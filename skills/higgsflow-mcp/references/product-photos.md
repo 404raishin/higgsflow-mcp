@@ -67,6 +67,8 @@ Write down:
 - **Parts:** what comes off, what moves, what connects to what.
 - **Materials and colour:** matt or gloss plastic, metal, glass, mesh, fabric, paper. Is it close to the backdrop colour?
 - **Print:** every word, logo, serial number, date and certificate mark, with its colours.
+- **Stickers of this one unit**: calibration or test certificates, serial numbers, dates, stock or price stickers. They are
+  not part of the product as sold. Propose in the plan to leave them out, and keep them only if the user wants them.
 - **Dirt and damage** in the photos: dust, stains, scratches. They get copied unless the prompt names them as dirt.
 - **Selling points** the user stated, and which picture shows them.
 
@@ -100,7 +102,8 @@ Ask once. One yes covers the list and its redos; more pictures than listed need 
    1. The how-it-is-held sentence from the plan.
    2. The camera line from the table, plus what is seen there on this product.
    3. Light and backdrop (section 5).
-   4. Counts, the exact text of small stickers seen at that angle, and named dirt to leave out.
+   4. Counts, the exact text of small stickers that stay, and what to leave out: named dirt, and stickers of this one unit
+      ("no sticker on the left end: plain clean plastic there").
 5. **Front first.** Draw it, check it (section 7), correct the shared words, then draw the rest in one call. A mistake in the
    shared words then costs one picture instead of eight.
 6. **One angle requested:** make that one, two or three versions at most, and stop.
@@ -157,7 +160,8 @@ size; equal gaps; the whole group centred as one block, not only its biggest par
    - every line of text, and serial numbers and dates digit by digit;
    - small marks: anything readable in the result must be readable in a photo;
    - nothing added, no dirt copied, same support and backdrop as the others.
-2. Redo only what fails, and change the prompt first: the same words fail the same way.
+2. Redo only what fails, and change the prompt first: the same words fail the same way. If the only fault is a sticker,
+   stain or speck on plain plastic, retouch that spot in a copy instead: a new drawing can break what was already right.
 3. **Marks nobody can read** come out as invented letters. Give a close-up. Moulded marks in the part's own colour, barely
    visible in real life, stay faint when the prompt says "tiny faint moulded marks, black on black, that can hardly be
    seen: no readable letters there". Without one, tell the user, and leave the marks
