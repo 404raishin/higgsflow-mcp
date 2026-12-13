@@ -67,6 +67,19 @@ test("resolveImageModel routes draft/batch/exploration to NB2.1 and hero/product
   const usage = getImageUsage();
   assert.ok((usage.models["Nano Banana 2.1"] ?? 0) >= 3);
   assert.equal(usage.nb3_exhausted, true);
+
+  // The allowance comes back during the day: an image drawn by 3 ends the detour, and so does an hour without a refusal.
+  recordImageUsage("Nano Banana 3", 1);
+  assert.equal(isNb3Exhausted(), false);
+  assert.equal(resolveImageModel({ quality: "hero" }).model, undefined);
+  markNb3Exhausted();
+  const now = Date.now;
+  try {
+    Date.now = () => now() + 61 * 60_000;
+    assert.equal(isNb3Exhausted(), false);
+  } finally {
+    Date.now = now;
+  }
 });
 
 test("flow_download names single images image-NN instead of clip-NN", async () => {

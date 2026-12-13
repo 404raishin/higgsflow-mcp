@@ -26,7 +26,7 @@ const OUR_TITLE = /-(?:scene|clip|edit|shot|extend)-\d+(?:-v\d+)?$/i;
 export const projectDir = (project: string) => resolve(OUTPUT_ROOT, safeName(project));
 
 const imageDetail = {
-  image_resolution: z.enum(["1k", "2k"]).optional().describe("Images: the size Nano Banana 3 draws in. Default 2k (a 16:9 image is about 2720x1530). 1k is smaller and takes half as much of the day's allowance. Nano Banana 2.1 always draws in 1k, so asking for '2k' picks Nano Banana 3 unless `model` says otherwise; on 2.1 use download_quality 'upscaled'."),
+  image_resolution: z.enum(["1k", "2k"]).optional().describe("Images: the size Nano Banana 3 draws in. Default 2k (a 16:9 image is about 2720x1530). 1k (1344x756) takes half as much of the day's allowance. Nano Banana 2.1 always draws in 1k, so asking for '2k' picks Nano Banana 3 unless `model` says otherwise; on 2.1 use download_quality 'upscaled'."),
   thinking: z.enum(["low", "medium", "high"]).optional().describe("Images: how long Nano Banana 3 or 2.1 thinks before drawing. 'high' is meant for a crowded scene, exact text or many conditions at once. Flow keeps the level for every later image until another one is asked for."),
 };
 

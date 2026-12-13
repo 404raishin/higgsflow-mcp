@@ -135,7 +135,7 @@ export async function setAgentSettings(page: Page, confirm: "Always" | "Never", 
       const model = await pickAgentImageModel(page, imageModel);
       await pickAspect(page, imageAspect, panel);
       // The button that sums up the defaults leaves these two out, so they only count as kept once they are found unchanged.
-      const detail = job ? await pickImageDetail(page, panel, job.params) : { changed: false, missing: [] };
+      const detail = job ? await pickImageDetail(page, panel, job.params, 1500) : { changed: false, missing: [] };
       if (job) noteMissingDetail(job, detail.missing);
       const single = panel.getByRole("radio", { name: "x1", exact: true }).first();
       if (!(await single.isChecked().catch(() => false))) await single.click();

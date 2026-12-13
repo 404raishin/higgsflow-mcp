@@ -158,9 +158,12 @@ async function closeSettings(page: Page): Promise<void> {
 // agent's "Image defaults": "1k" | "2k" on Nano Banana 3, and "Low" | "Medium" | "High" on 3 and 2.1. 2 Lite has neither.
 // Flow starts on 2k and keeps what was picked for every later image, so an image that asks for nothing is put back on 2k:
 // one draft in 1k must not shrink the pictures after it. Answers with what had to be changed and what this model does not offer.
-export async function pickImageDetail(page: Page, scope: Locator, s: Pick<SceneParams, "image_resolution" | "thinking">): Promise<{ changed: boolean; missing: string[] }> {
+// `quietMs` is for the agent's panel, where a click right after another is undone when the earlier save comes back (up to
+// 0.9 s later): wait around every click, and leave it to the caller to look again instead of calling it refused.
+export async function pickImageDetail(page: Page, scope: Locator, s: Pick<SceneParams, "image_resolution" | "thinking">, quietMs = 0): Promise<{ changed: boolean; missing: string[] }> {
   const missing: string[] = [];
   let changed = false;
+  if (quietMs) await pause(page, quietMs);
   const wanted: [string, string, boolean][] = [[s.image_resolution ?? "2k", s.image_resolution ?? "", s.image_resolution === "2k"]];
   if (s.thinking) wanted.push([s.thinking, `thinking level "${s.thinking}"`, true]);
   for (const [name, label, needed] of wanted) {
@@ -171,10 +174,9 @@ export async function pickImageDetail(page: Page, scope: Locator, s: Pick<SceneP
     }
     if (await radio.isChecked()) continue;
     changed = true;
-    // In the agent's panel a radio is a bare <input> under its label, which takes the click.
-    await radio.click({ timeout: 3000 }).catch(() => radio.locator("xpath=ancestor::label[1]").click({ timeout: 3000 }));
-    await pause(page, 500);
-    if (!(await radio.isChecked())) throw new Error(`Flow did not take "${name}" for this image.`);
+    await radio.click({ timeout: 3000 });
+    await pause(page, quietMs || 500);
+    if (!quietMs && !(await radio.isChecked())) throw new Error(`Flow did not take "${name}" for this image.`);
   }
   return { changed, missing };
 }

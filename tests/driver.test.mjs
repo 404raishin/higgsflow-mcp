@@ -261,7 +261,7 @@ test("resolution and thinking level are set for an image, and a smaller one does
 
 test("a batch sets resolution and thinking level in the agent's own settings", async () => {
   const scenes = ["a glass marble", "a wooden spinning top"];
-  await project({ tiles: [], agentDetail: "2k", agentThinking: "Medium" });
+  await project({ tiles: [], agentDetail: "2k", agentThinking: "Medium", slowDetail: 1 }); // the first choice is undone a moment later
   const { error, saved, job } = await run({ ...batchOf(scenes, 97), image_resolution: "1k", thinking: "low" });
   assert.equal(error, undefined);
   assert.deepEqual(saved, drawn(scenes, 97));

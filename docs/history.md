@@ -866,8 +866,12 @@
   6. IMAGE RESOLUTION AND THINKING (mapped live): Nano Banana 3 has radios "1k" | "2k", 3 and 2.1 have "Low" | "Medium" |
      "High", 2 Lite neither; Pro is gone. The same in the agent's Image defaults. Flow keeps the last choice, so an image
      that asks for nothing is put back on 2k. CORRECTION: the batch that came as 1376x768 with 2k chosen was drawn by 2.1,
-     which has no 2k (its job record says so); a batch really drawn by 3 came as 1817x2272 (4:5). Not measured, since the allowance of Nano
-     Banana 3 was used up that day: the size of its 1k images, and what the thinking level changes in a picture.
-     Flow's own first thinking level is not known, so it is left as it was used last.
+     which has no 2k (its job record says so); a batch really drawn by 3 came as 1817x2272 (4:5). Measured later that
+     day, one by one and in batches: 2k is 2720x1530, 1k is 1344x756. One prompt drawn with "high" and with "low" showed no
+     clear difference. Flow's own first thinking level is not known, so it is left as it was used last.
      A program started before an update refuses the new options; the error now says to restart it.
+  7. FOUND BY THOSE MEASUREMENTS: a batch asked for 1k failed. In the agent's panel every click saves all settings, and the
+     save from the click before came back up to 0.9 s later and undid it. The clicks now wait for each other and are read
+     again. And Nano Banana 3, refused at 13:50, drew again at 14:43 while batches were still sent to 2.1 until midnight:
+     the allowance covers the last 24 hours. A refusal now counts for one hour, or until 3 draws an image.
   A driver test failed in the full run only: two tests saved under the same scene numbers.

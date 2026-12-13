@@ -10,8 +10,13 @@ export const NB21_LABEL = "Nano Banana 2.1";
 interface UsageStore {
   date: string;
   models: Record<string, number>;
-  nb3_exhausted: boolean;
+  /** When Flow last refused Nano Banana 3 for its limit. */
+  nb3_refused_at?: number;
 }
+
+// Flow counts the images of the last 24 hours, so the allowance comes back bit by bit rather than at midnight: refused at
+// 13:50, drawing again at 14:45. One more try an hour costs a single refusal.
+const REFUSAL_LASTS_MS = 60 * 60_000;
 
 const today = (): string => {
   const d = new Date();
@@ -30,7 +35,7 @@ function loadStore(): UsageStore {
         memoryStore = {
           date: day,
           models: { ...parsed.models },
-          nb3_exhausted: Boolean(parsed.nb3_exhausted),
+          nb3_refused_at: Number(parsed.nb3_refused_at) || undefined,
         };
         return memoryStore;
       }
@@ -38,7 +43,7 @@ function loadStore(): UsageStore {
       // ignore unreadable usage file and start fresh for today
     }
   }
-  memoryStore = { date: day, models: {}, nb3_exhausted: false };
+  memoryStore = { date: day, models: {} };
   return memoryStore;
 }
 
@@ -82,12 +87,12 @@ export function shouldFallBack(model: string | undefined, text: string): boolean
 
 export function markNb3Exhausted(): void {
   const store = loadStore();
-  store.nb3_exhausted = true;
+  store.nb3_refused_at = Date.now();
   persistStore(store);
 }
 
 export function isNb3Exhausted(): boolean {
-  return loadStore().nb3_exhausted;
+  return Date.now() - (loadStore().nb3_refused_at ?? 0) < REFUSAL_LASTS_MS;
 }
 
 export function resetUsageMemoryForTest(): void {
@@ -99,6 +104,7 @@ export function recordImageUsage(model?: string, count = 1): void {
   const store = loadStore();
   const key = canonicalImageModel(model);
   store.models[key] = (store.models[key] ?? 0) + count;
+  if (key === NB3_LABEL) store.nb3_refused_at = undefined; // it draws again
   persistStore(store);
 }
 
@@ -107,7 +113,7 @@ export function getImageUsage() {
   return {
     date: store.date,
     models: { ...store.models },
-    nb3_exhausted: store.nb3_exhausted,
+    nb3_exhausted: isNb3Exhausted(),
     limits: {
       nano_banana_3: "~150/day (1K) or ~75/day (native 2K); background removal and object extraction share this pool",
       nano_banana_2_1_pool: "~400/day (Free) or ~450-1,000/day (Pro), shared with Nano Banana 2 Lite",
@@ -136,7 +142,7 @@ export function resolveImageModel(opts: {
   if (isNb3Exhausted()) {
     return {
       model: NB21_LABEL,
-      note: `Nano Banana 3 daily limit was already reached today; using ${NB21_LABEL}.`,
+      note: `Nano Banana 3 reached its limit within the last hour; using ${NB21_LABEL}. Name model: "${NB3_LABEL}" to try it anyway.`,
     };
   }
 

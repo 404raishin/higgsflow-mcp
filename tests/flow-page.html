@@ -247,7 +247,7 @@ $("#agentSettings").onclick = () => {
   const defaults = () => {
     panel.innerHTML = `<button aria-label="Back">b</button><h2>Image defaults</h2><div role="radiogroup" aria-label="Model">${["🍌 Nano Banana 2.1", "🍌 Nano Banana 3"].map((m) => `<label><input type="radio" name="model" ${m === state.model ? "checked" : ""}>${m}</label>`).join("")}</div><button aria-label="Aspect ratio: 16:9">16:9</button>${radio("x1", state.outputs === "x1")}${radio("x2", state.outputs === "x2")}${details(state.model, state.agentDetail, state.agentThinking)}`;
     $("button", panel).onclick = main;
-    for (const r of panel.querySelectorAll("[role=radio]")) r.onclick = (e) => { choose(/^x/.test(r.textContent) ? "outputs" : /k$/.test(r.textContent) ? "agentDetail" : "agentThinking")(e); defaults(); };
+    for (const r of panel.querySelectorAll("[role=radio]")) r.onclick = (e) => { choose(/^x/.test(r.textContent) ? "outputs" : /k$/.test(r.textContent) ? "agentDetail" : "agentThinking")(e); if (/k$/.test(r.textContent) && state.slowDetail) { state.slowDetail--; const was = r.textContent === "1k" ? "2k" : "1k"; setTimeout(() => { state.agentDetail = was; save(); if (panel.isConnected) ($("h2", panel).textContent === "Agent settings" ? main : defaults)(); }, 200); } defaults(); };
     for (const i of panel.querySelectorAll("input")) i.onchange = () => {
       const was = state.model;
       state.model = i.parentElement.textContent;
