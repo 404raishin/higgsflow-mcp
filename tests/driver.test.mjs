@@ -178,7 +178,7 @@ test("a batch whose model runs out half-way finishes on Nano Banana 2.1, and eve
   assert.equal((await look()).model, "🍌 Nano Banana 2.1");
   assert.match(job.note, /Fell back from Nano Banana 3/);
   const usage = JSON.parse(readFileSync(`${process.env.FLOW_MCP_HOME}/usage.json`, "utf8"));
-  assert.equal(usage.nb3_exhausted, true);
+  assert.ok(Date.now() - usage.nb3_refused_at < 10 * 60_000, "the limit is remembered");
   // Earlier batches in this file count too, so compare with what is on disk for this one: 2 from each model.
   assert.equal(usage.models["Nano Banana 2.1"], 2);
 });
