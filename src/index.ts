@@ -465,7 +465,7 @@ server.registerTool(
   {
     title: "Hand clips to a Remotion project",
     description:
-      "Copy a project's clips, voice lines and music into a Remotion project and write a composition from them, with every clip and line as its own node to move and trim in Remotion Studio. Use it when the film needs titles, motion graphics, styled captions or several layers; flow_assemble is enough for a plain join. Local and free. Running it again refreshes the media and never overwrites the composition file. Does not render.",
+      "Copy a project's clips, voice lines and music into a Remotion project and write a composition from them, with every clip and line as its own node to move and trim in Remotion Studio. Use it when the film needs titles, motion graphics, styled captions or several layers; flow_assemble is enough for a plain join. Local and free. The composition is added to the project's src/Root.tsx by itself, so it shows in Remotion Studio at once. Running it again refreshes the media and never overwrites the composition file. Does not render.",
     inputSchema: schemas.remotion,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },

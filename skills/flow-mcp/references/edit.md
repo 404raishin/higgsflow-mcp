@@ -27,7 +27,7 @@ Use one of them per film. A film already joined by `flow_assemble` can only be c
    needs `remotion_dir`, the folder of the Remotion project; look for a `package.json` that lists `remotion`, and ask if
    there is none. Later calls remember it.
 2. Read its `warnings`. "Voice runs past the last clip" means the ending would be cut off.
-3. Add the `register` line to `src/Root.tsx`. If `@remotion/media` cannot be found, run `npx remotion add @remotion/media`.
+3. The film is added to `src/Root.tsx` by itself (`registered`). Only if the answer says `not_registered`, add its `register` line by hand. If `@remotion/media` cannot be found, run `npx remotion add @remotion/media`.
 4. Build the rest in the generated file: hook title, price, logo, end card. Load the `remotion-best-practices` skill for
    this. Keep text out of the top and bottom fifth of a 9:16 film, where the phone app's own buttons sit.
 5. Open Remotion Studio for the user. Render only when they ask.

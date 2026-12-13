@@ -95,6 +95,25 @@ test("flow_presenter shrink keeps presenter visible inside ring (no solid yellow
     const rem = await toRemotion({ dir: outDir, name: "ShrinkCheck", remotion_dir: remotionDir, clips: [{ file: res.output }] });
     const tsx = readFileSync(rem.source, "utf8");
     assert.match(tsx, /^import type React from "react";/);
+    // Without a root file it says what to add; with one it adds itself, once, and leaves the rest of the file alone.
+    assert.match(rem.not_registered, /not found/);
+    assert.match(rem.register, /<Composition component=\{ShrinkCheck\}/);
+    const root = join(remotionDir, "src", "Root.tsx");
+    const before = 'import React from "react";\r\nimport {\r\n  Composition,\r\n} from "remotion";\r\n\r\nexport const RemotionRoot: React.FC = () => (\r\n  <>\r\n    {/* <Composition component={ShrinkCheck} /> */}\r\n    <Composition id="Other" component={() => null} durationInFrames={1} fps={30} width={2} height={2} />\r\n  </>\r\n);\r\n';
+    writeFileSync(root, before);
+    writeFileSync(join(remotionDir, "src", "index.ts"), 'import { registerRoot } from "remotion";\nimport { RemotionRoot } from "./Root";\nregisterRoot(RemotionRoot);\n');
+    const again = () => toRemotion({ dir: outDir, name: "ShrinkCheck", remotion_dir: remotionDir, clips: [{ file: res.output }] });
+    assert.equal((await again()).registered, root);
+    const [imported, listed] = ['import { ShrinkCheck, ShrinkCheckConfig } from "./videos/shrinkcheck/ShrinkCheck";\r\n', "    <Composition component={ShrinkCheck} {...ShrinkCheckConfig} />\r\n"];
+    const once = before.replace('from "remotion";\r\n', (m) => m + imported).replace("  </>", (m) => listed + m);
+    assert.equal(readFileSync(root, "utf8"), once);
+    assert.equal((await again()).registered, root);
+    assert.equal(readFileSync(root, "utf8"), once);
+    // A root file of another shape is left as it is.
+    const odd = 'import { Composition } from "remotion";\nexport const RemotionRoot = () => <Composition id="Other" component={Other} />;\n';
+    writeFileSync(root, odd);
+    assert.match((await again()).not_registered, /usual list/);
+    assert.equal(readFileSync(root, "utf8"), odd);
     // Clips made as silent: muted whole, or from the second the silence was asked for.
     const part = join(outDir, "part.mp4");
     copyFileSync(presClip, part);

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, extname, join, resolve } from "node:path";
+import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { defaultClips } from "./assemble.js";
 import { HOME_DIR } from "./chrome.js";
 import { silentFrom } from "./files.js";
@@ -74,6 +74,40 @@ const Subtitle: React.FC<{ text: string }> = ({ text }) => {
   );
 };
 `;
+
+// Adds the composition to the project's root file, so it shows in Remotion Studio without anybody editing code. The file
+// is the user's: it is only touched when it has the usual shape (a list of compositions inside one fragment), with one
+// import and one line added. Answers with what happened; `by_hand` says why nothing was written.
+function register(root: string, source: string, id: string): { registered?: string; by_hand?: string } {
+  const read = (...names: string[]) => names.map((n) => join(root, "src", n)).find(existsSync);
+  const entry = read("index.ts", "index.tsx", "index.js", "index.jsx");
+  const entryText = entry ? readFileSync(entry, "utf8") : "";
+  const name = entryText.match(/registerRoot\(\s*(\w+)\s*\)/)?.[1];
+  const from = name && entryText.match(new RegExp(`import\\s[^;]*\\b${name}\\b[^;]*from\\s*["']\\./([^"']+)["']`))?.[1]?.replace(/\.[jt]sx?$/, "");
+  const file = from ? read(`${from}.tsx`, `${from}.jsx`, `${from}.js`) : read("Root.tsx", "Root.jsx");
+  if (!file) return { by_hand: "The project's root file (usually src/Root.tsx) was not found." };
+  const text = readFileSync(file, "utf8");
+  // Comments are blanked, at the same length, so a commented-out composition does not count.
+  const code = text.replace(/\/\*[\s\S]*?\*\/|^[ \t]*\/\/.*$/gm, (c) => c.replace(/[^\n]/g, " "));
+  if (new RegExp(`<Composition\\b[^>]*component=\\{\\s*${id}\\s*\\}`).test(code)) return { registered: file };
+  if (new RegExp(`\\b(?:import|const|function|class)\\b[^;=(]*\\b${id}(?:Config)?\\b|id=["']${id}["']`).test(code)) return { by_hand: `${basename(file)} already uses the name ${id} for something else.` };
+  const last = Math.max(code.lastIndexOf("<Composition"), code.lastIndexOf("<Still"), code.lastIndexOf("</Folder>"));
+  const closing = /<\/(?:(?:React\.)?Fragment)?>/g;
+  closing.lastIndex = Math.max(0, last);
+  const end = last < 0 ? undefined : closing.exec(code);
+  const imports = [...code.matchAll(/^import\b(?:[^"';]*?\bfrom\s*)?\s*["'][^"'\n]+["'];?/gm)].pop();
+  if (!end || closing.exec(code) || !imports || !/\bComposition\b/.test(code.slice(0, last))) return { by_hand: `${basename(file)} does not have the usual list of compositions inside <>...</>.` };
+  const nl = text.includes("\r\n") ? "\r\n" : "\n";
+  const path = `./${relative(dirname(file), source).replace(/\\/g, "/").replace(/\.tsx$/, "")}`.replace("./../", "../");
+  const line = text.lastIndexOf("\n", end.index) + 1;
+  const indent = text.slice(line, end.index);
+  const own = indent.trim() === "";
+  const add = `<Composition component={${id}} {...${id}Config} />`;
+  const body = own ? `${text.slice(0, line)}${indent}  ${add}${nl}${text.slice(line)}` : `${text.slice(0, end.index)}${add}${text.slice(end.index)}`;
+  const after = imports.index + imports[0].length;
+  writeFileSync(file, `${body.slice(0, after)}${nl}import { ${id}, ${id}Config } from "${path}";${body.slice(after)}`, "utf8");
+  return { registered: file };
+}
 
 export async function toRemotion(o: RemotionOptions) {
   const root = remotionProject(o.remotion_dir);
@@ -165,6 +199,7 @@ ${voice
   }
   mkdirSync(HOME_DIR, { recursive: true });
   writeFileSync(REMEMBERED, root, "utf8");
+  const { registered, by_hand } = register(root, source, id);
 
   return {
     remotion_dir: root,
@@ -172,9 +207,11 @@ ${voice
     media,
     composition: { id, durationInFrames: frames, fps, width, height },
     seconds: round(frames / fps),
-    register: `import { ${id}, ${id}Config } from "./videos/${folder}/${id}";  ...  <Composition component={${id}} {...${id}Config} />`,
+    ...(registered
+      ? { registered }
+      : { not_registered: by_hand, register: `import { ${id}, ${id}Config } from "./videos/${folder}/${id}";  ...  <Composition component={${id}} {...${id}Config} />` }),
     ...(kept ? { kept: "The composition file was already there, so only the media was refreshed. If clips were added, removed or changed length, edit that file to match `composition`." } : {}),
     ...(warnings.length ? { warnings } : {}),
-    next: "Add `register` to src/Root.tsx if it is not there yet, then open it in Remotion Studio.",
+    next: registered ? `Open Remotion Studio and choose ${id}.` : "Add `register` to the project's root file, then open it in Remotion Studio.",
   };
 }
