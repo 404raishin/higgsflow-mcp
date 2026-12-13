@@ -136,7 +136,7 @@ test("MCP replies shorten job prompts, support status playbook:false, and compac
   const techShort = await client.call("flow_techniques", {});
   assert.equal(techShort.error, false);
   const shortList = JSON.parse(techShort.text);
-  assert.equal(shortList.length, 105);
+  assert.equal(shortList.length, 106);
   assert.equal(shortList[0].phrase, undefined);
   assert.ok(shortList[0].id && shortList[0].name && shortList[0].category);
 
@@ -149,7 +149,7 @@ test("MCP replies shorten job prompts, support status playbook:false, and compac
     headers: { "content-type": "application/json", "x-flow-token": token },
     body: "{}",
   }).then((r) => r.json());
-  assert.equal(panelTech.length, 105);
+  assert.equal(panelTech.length, 106);
   assert.equal(typeof panelTech[0].phrase, "string");
 
   // 3. flow_status playbook:false omits the ~10 KB playbook.

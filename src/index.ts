@@ -62,6 +62,7 @@ function refuseFlow(base: Core, reason: string): Core {
     caption_setup: base.caption_setup,
     contact_sheet: base.contact_sheet,
     crop_photo: base.crop_photo,
+    frame_photos: base.frame_photos,
   };
 }
 
@@ -534,6 +535,18 @@ server.registerTool(
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
   (args) => reply(core.crop_photo(args)),
+);
+
+server.registerTool(
+  "flow_frame_photos",
+  {
+    title: "Give product pictures one size and margin",
+    description:
+      "Put finished product pictures (plain backdrop, one per angle) on the same square, centred, with the product filling the same share of each, so a set looks like one catalogue. White backgrounds get more white where needed; any other backdrop is only cut, and a picture with too little empty space is refused. Saves them in a framed folder beside the originals. It only scales, moves and cuts, so the product cannot change. Run it last, after every picture was checked against the real photo. Local, 0 credits.",
+    inputSchema: schemas.frame_photos,
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  (args) => reply(core.frame_photos(args)),
 );
 
 await server.connect(new StdioServerTransport());

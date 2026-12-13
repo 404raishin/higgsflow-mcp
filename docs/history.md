@@ -884,3 +884,10 @@
   Retouching one real photo per angle kept shape and angle in all 19 pictures drawn. A small certificate sticker came out
   with invented numbers until its close-up and exact text were given, and 1 of 10 in the second round changed a label colour.
   New: `flow_crop_photo`, preset `img-product-retouch`, and a job note when a reference is one of Flow's own pictures.
+  SAME DAY, FIXED ANGLES: retouching also keeps a crooked photo crooked, and that was not wanted. Told to use the photos only
+  to learn the product, with the camera given in degrees, Flow drew 5 of 5 pictures from the new angle with the right
+  shape, label, four screws and four holes (one test first drew extra holes until the number was in the prompt). Still
+  wrong: moulded marks no photo shows clearly became invented letters, a stain was copied, and some hung while others
+  stood. The guide `product-photos.md` and preset `img-product-studio` come from this. `flow_frame_photos` gives a set one
+  size: on grey it only cuts, because both ways of adding backdrop showed (stretched edge: colour blocks; mirrored: a
+  second shadow).

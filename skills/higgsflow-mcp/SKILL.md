@@ -1,7 +1,7 @@
 ---
 name: higgsflow-mcp
-description: Make AI videos and images with Google Flow through the flow-mcp tools, from idea to finished film, in one of six modes - product ad, presenter (UGC) ad, cartoon, story film, image set, or editing finished clips in Remotion. Use it for /higgsflow-mcp, and whenever the user wants product photos or catalogue pictures of a real product, a product video, an ad, a cartoon or short film, a consistent character across shots, storyboard stills, or their Flow clips put together with titles, voice-over, subtitles or music, even if they never say "Flow".
-argument-hint: "[product | ugc | cartoon | story | images | edit] [what to make, or a file]"
+description: Make AI videos and images with Google Flow through the flow-mcp tools, from idea to finished film, in one of seven modes - studio photos of a real product, product video, presenter (UGC) ad, cartoon, story film, image set, or editing finished clips in Remotion. Use it for /higgsflow-mcp, and whenever the user wants product photos or catalogue pictures of a real product, a product video, an ad, a cartoon or short film, a consistent character across shots, storyboard stills, or their Flow clips put together with titles, voice-over, subtitles or music, even if they never say "Flow".
+argument-hint: "[product | product video | ugc | cartoon | story | images | edit] [what to make, or a file]"
 ---
 
 # Flow director
@@ -13,17 +13,18 @@ user's Flow credits. Plan on paper first, prove the look with free images, and o
 
 | Mode | Makes | Guide |
 |---|---|---|
-| `product` | A product clip or ad from one product photo: 18 camera and effect recipes | [references/product.md](references/product.md) |
+| `product` | Studio photos of a real product from fixed angles: the full set, one angle (`product 3/4 right`), or taken apart. The user's photos only show what it looks like, never the camera angle. Needs real photos of front, back, left, right, top, and of any other angle asked for; plan first, then approval | [references/product-photos.md](references/product-photos.md) |
+| `product video` | A product video or ad from one product photo: 18 camera and effect recipes | [references/product.md](references/product.md) |
 | `ugc` | A person talking to camera about a product | [references/ugc.md](references/ugc.md) |
 | `cartoon` | A cartoon ad or short with the same character in every shot | [references/cartoon.md](references/cartoon.md) |
 | `story` | A short film of several connected clips | [references/story.md](references/story.md) |
-| `images` | Stills only: photos of a real product, storyboards, lighting looks. Free | [references/images.md](references/images.md) |
+| `images` | Stills only: storyboards, lighting looks, a product in a scene, one photo retouched. Free | [references/images.md](references/images.md) |
 | `edit` | Clips that already exist, finished in Remotion, cut with `flow_presenter` (talking presenter over footage), or joined quickly | [references/edit.md](references/edit.md) |
 
 - The user named a mode, or the request clearly fits one: say which one you are using and start. Do not ask.
 - `/higgsflow-mcp` with nothing after it: ask, in the user's language. Question dialogs often hold only four choices, so
   ask "What are you making?" with **Ad**, **Cartoon or story**, **Images**, **Edit clips I have**, and settle
-  product/ugc or cartoon/story with a second question. Without a question tool, print the table and wait.
+  product video/ugc, cartoon/story or product photos/other images with a second question. Without a question tool, print the table and wait.
 
 Then read that mode's guide. Read another one only if the work moves into it.
 

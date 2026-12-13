@@ -8,7 +8,7 @@ import { assemble } from "../dist/assemble.js";
 import { markSilent } from "../dist/files.js";
 import { contactSheet } from "../dist/inspect.js";
 import { FFMPEG, run } from "../dist/media.js";
-import { cropPhoto } from "../dist/photo.js";
+import { cropPhoto, framePhotos } from "../dist/photo.js";
 import { presenter } from "../dist/presenter.js";
 import { toRemotion } from "../dist/remotion.js";
 
@@ -161,6 +161,50 @@ test("flow_crop_photo turns the photo first, then keeps the box, and never write
     assert.notEqual(other.photo, left.photo);
     assert.match(other.warning, /400x800/);
     await assert.rejects(cropPhoto({ image: photo, left: 0.5, width: 0.6 }, work), /leaves the picture/);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
+test("flow_frame_photos centres products of any shape at one size, and never invents a grey backdrop", async () => {
+  const work = mkdtempSync(join(tmpdir(), "flow-frame-"));
+  try {
+    const picture = async (name, size, box, back = "0xFAFAFA") => {
+      const file = join(work, name);
+      await run(FFMPEG, ["-v", "error", "-f", "lavfi", "-i", `color=c=${back}:s=${size}`, "-vf", `drawbox=${box}:color=red:t=fill`, "-frames:v", "1", file]);
+      return file;
+    };
+    const wide = await picture("wide.png", "1600x900", "x=100:y=100:w=800:h=400");
+    const tall = await picture("tall.png", "900x900", "x=500:y=200:w=200:h=600");
+    const { files } = await framePhotos({ images: [wide, tall], size: 1000, fill: 0.8 });
+    const redBox = async (file) => {
+      const { stdout } = await run(FFMPEG, ["-v", "error", "-i", file, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], { encoding: "buffer", maxBuffer: 1 << 26 });
+      const at = (x, y) => stdout.subarray((y * 1000 + x) * 3, (y * 1000 + x) * 3 + 3);
+      assert.ok(Math.min(...at(2, 2), ...at(997, 500), ...at(500, 997)) >= 253, "the margin is white");
+      const reds = (get) => Array.from({ length: 1000 }, (_, i) => i).filter((i) => get(i)[1] < 128);
+      const [across, down] = [reds((x) => at(x, 500)), reds((y) => at(500, y))];
+      return [across.length, down.length, (across[0] + across.at(-1)) / 2, (down[0] + down.at(-1)) / 2];
+    };
+    const near = (got, want) => got.forEach((v, i) => assert.ok(Math.abs(v - want[i]) <= 6, `${got} is not ${want}`));
+    near(await redBox(files[0].file), [800, 400, 500, 500]);
+    near(await redBox(files[1].file), [267, 800, 500, 500]);
+    // Grey backdrop with a soft gradient: the gradient is not product, and the tightest picture sets the margin for both.
+    const onGrey = async (name, box) => {
+      const file = await picture(name, "1000x1000", box, "0xC8C8C8");
+      const soft = join(work, `soft-${name}`);
+      await run(FFMPEG, ["-v", "error", "-i", file, "-vf", "format=rgb24,geq=r='max(0,r(X,Y)-Y/25)':g='max(0,g(X,Y)-Y/25)':b='max(0,b(X,Y)-Y/25)'", "-frames:v", "1", soft]);
+      return soft;
+    };
+    const roomy = await onGrey("roomy.png", "x=300:y=400:w=400:h=200");
+    const grey = await framePhotos({ images: [roomy, await onGrey("tight.png", "x=60:y=300:w=880:h=400")], size: 1000, fill: 0.8 });
+    assert.ok(Math.abs(grey.fill - 0.88) <= 0.02, `${grey.fill}`);
+    assert.match(grey.note, /instead of 80%/);
+    const { stdout: cut } = await run(FFMPEG, ["-v", "error", "-i", grey.files[0].file, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], { encoding: "buffer", maxBuffer: 1 << 26 });
+    assert.equal(cut.length, 3_000_000);
+    const red = Array.from({ length: 1000 }, (_, i) => i).filter((i) => cut[(500 * 1000 + i) * 3 + 1] < 90);
+    assert.ok(Math.abs(red.length - 880) <= 15 && Math.abs((red[0] + red.at(-1)) / 2 - 500) <= 6, `${red.length} from ${red[0]}`);
+    for (const i of [0, 999, 999_000, 999_999]) assert.ok(cut[i * 3] < 210 && cut[i * 3] > 140, "the margin is the picture's own backdrop");
+    await assert.rejects(framePhotos({ images: [await onGrey("full.png", "x=10:y=300:w=980:h=400")] }), /Too little background/);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

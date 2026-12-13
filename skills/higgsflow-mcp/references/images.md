@@ -17,25 +17,29 @@ Stills only. They cost 0 credits, so make options and let the user choose.
 
 ## Photos of a real product
 
-The aim is the same product in better light, not a drawing of it. Anything Flow draws from memory or from its own
-earlier picture drifts: a hole too many, a label in another colour, a changed serial number.
+Read [product-photos.md](product-photos.md) and follow it: clean studio pictures from fixed angles, with the user's photos
+used only to learn the product. The two sections below are for the cases it does not cover.
 
-1. **One photo per angle.** Ask for the original files, not copies sent through a chat. For an angle nobody photographed,
-   ask for a photo; do not make it up.
-2. **Cut each one** with `flow_crop_photo`: the product fills the picture, its label reads upright. Look at the result.
-   If the product stands so that its print is upside down in real life, leave it so: turning it changes the product.
-3. **One scene per angle**, `technique: "img-product-retouch"`, `quality: "hero"`, `image_resolution: "2k"`,
-   `thinking: "high"`, and the aspect ratio nearest to the cut photo. First reference: the photo of that angle. A close-up
-   of the label may come second when the label is small or tilted; say in the prompt that it is only for the words and
-   colours. Never mix in other angles.
-4. **Keep the prompt short**: the product's name and anything special about that angle. Do not describe where the parts
-   are. Where words and photo disagree Flow follows the words, and one wrong "on the left" spoils a whole batch.
-5. **Never use a picture Flow drew as a reference** for a real product. The tool warns when you do.
-6. **Check each result beside its photo**, enlarged: silhouette, holes and screws, which way the print runs, every line of
-   text. Serial numbers, dates and certificates above all: they come out sharp and wrong. Give a close-up of that sticker
-   as a reference and its exact text in the prompt, or have it removed if the user agrees.
+The aim is always the same product, not a drawing of it. Never use a picture Flow drew as a reference for a real product:
+a hole too many or a changed serial number is copied into everything after it. The tool warns when you do.
 
-A product in a scene (kitchen, wall, desk): same references, describe only the scene, and keep the product large. Its
-smallest print needs a label about a fifth of the picture wide at 2k; smaller than that it turns to nonsense.
+### Retouching one photo
+
+Only when the photo's own camera angle is already right and the user wants to keep it. New light and background, the
+product untouched.
+
+1. **Cut it** with `flow_crop_photo`: the product fills the picture, its label reads upright. If the product stands so that
+   its print is upside down in real life, leave it so: turning it changes the product.
+2. `technique: "img-product-retouch"`, `quality: "hero"`, `image_resolution: "2k"`, `thinking: "high"`, and the aspect ratio
+   nearest to the cut photo. First reference: that photo. A close-up of the label may come second; say in the prompt that
+   it is only for the words and colours. No other angles.
+3. **Keep the prompt short**: the product's name and anything special. Here the photo already shows where the parts are, so
+   do not describe it. Where words and photo disagree Flow follows the words.
+4. **Check the result beside the photo**, enlarged, as in section 7 of product-photos.md.
+
+### A product in a scene
+
+Kitchen, wall, desk: same references, describe only the scene, and keep the product large. Its smallest print needs a label
+about a fifth of the picture wide at 2k; smaller than that it turns to nonsense.
 
 If a batch ends with "still failed: scene ...", `flow_retry` with its job id makes only those again.

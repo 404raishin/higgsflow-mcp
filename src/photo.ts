@@ -2,7 +2,7 @@
 // photos (the product a third of the width, its label sideways in one) gave a label with a wrong colour and a hole that
 // does not exist; the same photos cut to the product and turned upright gave the label right in colour and letter case.
 import { existsSync, mkdirSync } from "node:fs";
-import { basename, extname, join } from "node:path";
+import { basename, dirname, extname, join } from "node:path";
 import { freeName, safeName } from "./files.js";
 import { FFMPEG, probe, run } from "./media.js";
 
@@ -37,5 +37,84 @@ export async function cropPhoto(o: CropOptions, dir: string) {
     height: size.height,
     ...(Math.min(size.width, size.height) < SMALL ? { warning: `Only ${size.width}x${size.height} is left, so small print may not be readable. A closer photo would be better.` } : {}),
     next: "Look at it: the whole product, its label upright and readable, little else. Then give this path in reference_images.",
+  };
+}
+
+export interface FrameOptions {
+  images: string[];
+  size?: number;
+  fill?: number;
+}
+
+const LOOK = 400;
+const WHITE = 244;
+const PRODUCT = 232;
+// Between neighbouring pixels of the small copy. Backdrops and soft shadows change by 1 to 5, product edges by 15 and more.
+const EDGE = 14;
+const FULLEST = 0.92;
+
+// Where the product is, in pixels of the full picture. On white: everything darker than its soft shadow. On any other plain
+// backdrop: everything with a hard edge, because a backdrop gradient and a soft shadow have none.
+async function productBox(image: string, width: number, height: number) {
+  const w = LOOK;
+  const h = Math.max(1, Math.round((height / width) * w));
+  const { stdout } = await run(FFMPEG, ["-v", "error", "-i", image, "-vf", `scale=${w}:${h}:flags=area`, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], { encoding: "buffer", maxBuffer: 1 << 26 });
+  const value = (x: number, y: number, c: number) => stdout[(y * w + x) * 3 + c];
+  const darkest = (x: number, y: number) => Math.min(value(x, y, 0), value(x, y, 1), value(x, y, 2));
+  const step = (x: number, y: number, x2: number, y2: number) => Math.max(...[0, 1, 2].map((c) => Math.abs(value(x, y, c) - value(x2, y2, c))));
+  const white = Math.min(darkest(1, 1), darkest(w - 2, 1), darkest(1, h - 2), darkest(w - 2, h - 2)) >= WHITE;
+  const product = (x: number, y: number) => (white ? darkest(x, y) < PRODUCT : x > 0 && y > 0 && Math.max(step(x, y, x - 1, y), step(x, y, x, y - 1)) > EDGE);
+  const columns = new Array<number>(w).fill(0);
+  const rows = new Array<number>(h).fill(0);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (product(x, y)) (columns[x]++, rows[y]++);
+  const ends = (n: number[]) => [n.findIndex((c) => c > 1), n.reduce((last, c, i) => (c > 1 ? i + 1 : last), 0)];
+  const [left, right] = ends(columns);
+  const [top, bottom] = ends(rows);
+  if (left < 0 || top < 0) throw new Error(`${basename(image)} looks empty: no product found on its background.`);
+  const scale = width / w;
+  return { white, left: left * scale, top: top * scale, width: (right - left) * scale, height: (bottom - top) * scale };
+}
+
+/**
+ * Puts each product in the middle of the same square at the same size. Only scales, moves and cuts; draws nothing.
+ * White margins can be added. A grey or coloured backdrop has its own light and shadow, so there the square is cut out of
+ * the picture, and the whole set gets the tightest margin any one of them needs.
+ */
+export async function framePhotos({ images, size = 2000, fill = 0.82 }: FrameOptions) {
+  const pictures = [];
+  for (const image of images) {
+    const { width, height } = await probe(image);
+    const box = await productBox(image, width, height);
+    const [middleX, middleY, long] = [box.left + box.width / 2, box.top + box.height / 2, Math.max(box.width, box.height)];
+    const room = 2 * Math.min(middleX, width - middleX, middleY, height - middleY);
+    pictures.push({ image, width, height, white: box.white, middleX, middleY, long, needs: box.white ? 0 : long / room });
+  }
+  const crowded = pictures.filter((p) => p.needs > Math.max(fill, FULLEST)).map((p) => basename(p.image));
+  if (crowded.length) throw new Error(`Too little background round the product in ${crowded.join(", ")}, or a background that is not plain. Draw it again with the whole product centred and more empty space round it.`);
+  const share = Math.max(fill, ...pictures.map((p) => p.needs));
+  const files = [];
+  for (const { image, width, height, white, middleX, middleY, long } of pictures) {
+    const scale = (size * share) / long;
+    const [w, h] = [Math.round(width * scale), Math.round(height * scale)];
+    const x = Math.round(size / 2 - middleX * scale);
+    const y = Math.round(size / 2 - middleY * scale);
+    const dir = join(dirname(image), "framed");
+    mkdirSync(dir, { recursive: true });
+    const wanted = join(dir, `${safeName(basename(image, extname(image)))}.jpg`);
+    const file = existsSync(wanted) ? freeName(wanted) : wanted;
+    // The near-white of the picture is lifted to full white, or its edge shows against the added margin.
+    const lift = `min(255,val*255/${WHITE})`;
+    const filter = white
+      ? `[1]format=rgb24,scale=${w}:${h}:flags=lanczos,lutrgb=r='${lift}':g='${lift}':b='${lift}'[p];[0][p]overlay=${x}:${y}:format=gbrp`
+      : `[1]format=rgb24,scale=${Math.max(w, size)}:${Math.max(h, size)}:flags=lanczos,crop=${size}:${size}:${Math.max(0, -x)}:${Math.max(0, -y)}`;
+    await run(FFMPEG, ["-v", "error", "-f", "lavfi", "-i", `color=white:s=${size}x${size},format=rgb24`, "-i", image, "-filter_complex", filter, "-frames:v", "1", "-q:v", "1", "-pix_fmt", "yuvj444p", file]);
+    files.push({ file, ...(scale > 1.15 ? { warning: `Enlarged ${scale.toFixed(1)} times, so it may look soft. Draw it at 2k.` } : {}) });
+  }
+  return {
+    files,
+    size,
+    fill: Number(share.toFixed(2)),
+    ...(share > fill ? { note: `The product fills ${Math.round(share * 100)}% instead of ${Math.round(fill * 100)}%: one picture has no more background to give.` } : {}),
+    next: "Look at them side by side: same size, same margin, nothing cut off, no visible edge round the old picture.",
   };
 }

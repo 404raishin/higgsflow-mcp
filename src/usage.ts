@@ -121,7 +121,7 @@ export function getImageUsage() {
   };
 }
 
-const HERO_IMAGE_TECHNIQUES = new Set(["img-product-start-frame", "img-hero-shot", "img-white-bg", "img-product-retouch", "img-restore", "img-figurine"]);
+const HERO_IMAGE_TECHNIQUES = new Set(["img-product-start-frame", "img-hero-shot", "img-white-bg", "img-product-retouch", "img-product-studio", "img-restore", "img-figurine"]);
 
 // Smart image tiering: preserve Nano Banana 3's smaller daily pool for hero/product/character shots,
 // while routing drafts, angle/lighting exploration, and agent batches (unless quality: "hero") to Nano Banana 2.1.

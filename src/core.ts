@@ -14,7 +14,7 @@ import { contactSheet, isContactSheet } from "./inspect.js";
 import { CLASSIC_ASPECTS, IMAGE_ASPECTS, characterLook, currentTitle, createCharacter, createProject, downloadAsset, downloadCollection, trashAsset, editCharacter, getFlowState, listCollection, listAssets, forgetCharacter, listCharacters, rememberCharacter, runJob } from "./flow.js";
 import { HOME_DIR, openProject, projectRoot } from "./chrome.js";
 import { keepTake, safeName } from "./files.js";
-import { cropPhoto } from "./photo.js";
+import { cropPhoto, framePhotos } from "./photo.js";
 import { JobQueue, saveJobs, type Job, type SceneParams } from "./queue.js";
 import { BIN, COMPUTER, moveToBin } from "./platform.js";
 import { CINEMA_APERTURES, CINEMA_CAMERAS, CINEMA_LENSES, cinemaPhrase, resolveTechniques, TECHNIQUES } from "./techniques.js";
@@ -580,6 +580,11 @@ export const shapes = {
     width: z.number().min(0.05).max(1).optional().describe("Width of the box as a fraction. Default: to the right edge."),
     height: z.number().min(0.05).max(1).optional().describe("Height of the box as a fraction. Default: to the bottom edge."),
   },
+  frame_photos: {
+    images: z.array(z.string().min(1)).min(1).max(40).describe("Absolute paths of finished product pictures on a plain backdrop, one per angle. Give the whole set in one call. They are left as they are."),
+    size: z.number().int().min(500).max(4000).optional().describe("Width and height of the square result in pixels. Default 2000."),
+    fill: z.number().min(0.4).max(0.95).optional().describe("How much of the square the longer side of the product fills. Default 0.82; more when a picture on a grey or coloured backdrop has less empty space than that, up to 0.92."),
+  },
   contact_sheet: {
     video: z.string().min(1).describe("Absolute path of a local video clip (.mp4, .mov, .webm) to inspect."),
     start_seconds: z.number().min(0).optional().describe("Where to start sampling, seconds. Default 0."),
@@ -652,6 +657,7 @@ export interface Core {
   caption_setup(): Promise<unknown>;
   contact_sheet(a: Args<"contact_sheet">): Promise<unknown>;
   crop_photo(a: Args<"crop_photo">): Promise<unknown>;
+  frame_photos(a: Args<"frame_photos">): Promise<unknown>;
 }
 
 // Flow's own voices: still offered when giving a character a voice, but narration no longer goes through Flow.
@@ -960,6 +966,7 @@ export class LocalCore implements Core {
   caption_setup = captionSetupHere;
   contact_sheet = contactSheetHere;
   crop_photo = cropPhotoHere;
+  frame_photos = framePhotosHere;
 
   // Everything already downloaded, newest project first, so the panel can show past work after a restart.
   async outputs() {
@@ -1304,4 +1311,8 @@ export async function contactSheetHere(a: Args<"contact_sheet">) {
 
 export async function cropPhotoHere(a: Args<"crop_photo">) {
   return cropPhoto(a, PHOTOS_DIR);
+}
+
+export async function framePhotosHere(a: Args<"frame_photos">) {
+  return framePhotos(a);
 }
