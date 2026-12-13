@@ -11,6 +11,8 @@ export interface SceneParams {
   max_credits: number;
   duration?: number;
   resolution?: "360p" | "720p";
+  image_resolution?: "1k" | "2k";
+  thinking?: "low" | "medium" | "high";
   model?: string;
   aspect_ratio?: string;
   variants?: number;

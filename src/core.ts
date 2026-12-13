@@ -25,6 +25,11 @@ const OUR_TITLE = /-(?:scene|clip|edit|shot|extend)-\d+(?:-v\d+)?$/i;
 
 export const projectDir = (project: string) => resolve(OUTPUT_ROOT, safeName(project));
 
+const imageDetail = {
+  image_resolution: z.enum(["1k", "2k"]).optional().describe("Images: the size Nano Banana 3 draws in. Default 2k (a 16:9 image is about 2720x1530). 1k (1376x768) takes half as much of the day's allowance. Nano Banana 2.1 always draws in 1k, so asking for '2k' picks Nano Banana 3 unless `model` says otherwise; on 2.1 use download_quality 'upscaled'."),
+  thinking: z.enum(["low", "medium", "high"]).optional().describe("Images: how long Nano Banana 3 or 2.1 thinks before drawing. 'high' helps a crowded scene, exact text or many conditions at once. Left out, Flow keeps the level chosen last."),
+};
+
 const sceneSchema = z
   .object({
   prompt: z.string().min(1).describe("Full English prompt for one clip: action, shot and camera move, location, style, light, sound."),
@@ -40,6 +45,7 @@ const sceneSchema = z
   aspect_ratio: z.enum(IMAGE_ASPECTS).optional().describe("Images: 21:9, 16:9, 4:3, 3:2, 5:4, 4:1, 8:1, 9:16, 3:4, 2:3, 4:5, 1:4, 1:8 or 1:1 (all but 16:9, 9:16, 4:3, 3:4 and 1:1 need Nano Banana 3, the default, or 2.1). Video: 16:9 or 9:16 only."),
   duration: z.number().int().min(3).max(15).optional().describe("Video length in seconds. Omni 1.2 Flash: any whole second from 3 to 15. Leave it out for Veo 3.1 - Lite."),
   resolution: z.enum(["360p", "720p"]).optional().describe("Video resolution. Omni models only."),
+  ...imageDetail,
   max_credits: z.number().int().min(0).default(25).describe("Safety cap: the scene is skipped (nothing spent) if Flow quotes more credits than this."),
   variants: z.number().int().min(1).max(4).optional().describe("Outputs per prompt (each one spends credits). Default 1."),
   first_frame: z
@@ -410,6 +416,7 @@ export const shapes = {
     aspect_ratio: z.enum(IMAGE_ASPECTS).default("16:9").describe("Any of Flow's 14 image shapes: 21:9, 16:9, 4:3, 3:2, 5:4, 4:1, 8:1, 9:16, 3:4, 2:3, 4:5, 1:4, 1:8, 1:1."),
     model: z.string().min(1).optional().describe("Image model as Flow names it, e.g. 'Nano Banana 2.1' or 'Nano Banana 3' (emoji optional). Default: smart tiering (Nano Banana 2.1 for batches unless quality: 'hero' is set), with automatic fallback to Nano Banana 2.1 if Nano Banana 3 hits its daily limit."),
     quality: z.enum(["draft", "hero"]).optional().describe("Image tier when `model` is omitted: 'draft' (default for agent batches) uses Nano Banana 2.1; 'hero' uses Nano Banana 3."),
+    ...imageDetail,
     download_quality: z.enum(["original", "upscaled"]).optional(),
     references: z
       .array(
@@ -740,6 +747,8 @@ export class LocalCore implements Core {
     if (noPrev >= 0) throw new Error("Scene 1 has no previous scene to reference.");
     const wideVideo = scenes.findIndex((s) => s.type !== "image" && s.aspect_ratio && s.aspect_ratio !== "16:9" && s.aspect_ratio !== "9:16");
     if (wideVideo >= 0) throw new Error(`Scene ${wideVideo + 1}: video comes only in 16:9 or 9:16; ${scenes[wideVideo].aspect_ratio} is for images.`);
+    const notImage = scenes.findIndex((s) => s.type !== "image" && (s.image_resolution || s.thinking));
+    if (notImage >= 0) throw new Error(`Scene ${notImage + 1}: image_resolution and thinking are for images. A video has \`resolution\`.`);
     const onlyNew = scenes.findIndex(
       (s) => s.type === "image" && s.aspect_ratio && !CLASSIC_ASPECTS.includes(s.aspect_ratio) && s.model && /\bpro\b|\blite\b/i.test(s.model),
     );
@@ -757,7 +766,7 @@ export class LocalCore implements Core {
       const optics = cinemaPhrase(cinema);
       const silence = scene.type !== "image" && silent ? SILENT : "";
       const phrase = [techPhrase, optics].filter(Boolean).join(" ");
-      const resolvedImage = scene.type === "image" ? resolveImageModel({ model: scene.model, quality, techniques: techIds }) : undefined;
+      const resolvedImage = scene.type === "image" ? resolveImageModel({ model: scene.model, quality: scene.image_resolution === "2k" ? "hero" : quality, techniques: techIds }) : undefined;
       if (resolvedImage) scene.model = resolvedImage.model;
       // A referenced character must come out identical, not merely similar, so the scene says so explicitly. The
       // wording stays medium-neutral: the same lock has to serve a flat cartoon character and a photoreal avatar.
@@ -968,7 +977,7 @@ export class LocalCore implements Core {
     return `${prefix}-${String(this.highestNumber(output_dir, prefix) + 1).padStart(2, "0")}`;
   }
 
-  async agent({ project, scenes, aspect_ratio, model, quality, download_quality, references, scene_references }: Args<"agent">) {
+  async agent({ project, scenes, aspect_ratio, model, quality, image_resolution, thinking, download_quality, references, scene_references }: Args<"agent">) {
     const output_dir = projectDir(project);
     if (scene_references && scene_references.length !== scenes.length) {
       throw new Error(`scene_references has ${scene_references.length} entries for ${scenes.length} scenes; give one list per scene (empty for none).`);
@@ -979,7 +988,7 @@ export class LocalCore implements Core {
     for (const r of references ?? []) {
       if (!r.image.startsWith("asset:") && !existsSync(r.image)) throw new Error(`Reference image not found: ${r.image}`);
     }
-    const resolved = resolveImageModel({ model, quality, isAgentBatch: true });
+    const resolved = resolveImageModel({ model, quality: image_resolution === "2k" ? "hero" : quality, isAgentBatch: true });
     const job = this.enqueue({
       agent_refs: references?.length ? references : undefined,
       agent_scene_refs: references?.length ? scene_references : undefined,
@@ -988,6 +997,8 @@ export class LocalCore implements Core {
       model: resolved.model,
       max_credits: 0,
       aspect_ratio,
+      image_resolution,
+      thinking,
       download_quality,
       agent_scenes: scenes,
       output_dir,

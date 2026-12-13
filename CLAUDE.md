@@ -9,6 +9,7 @@ OmniFlow (lingoflow.pro/omniflow), using subscription credits instead of the API
 - `src/chrome.ts` launch/attach Chrome, `?hl=en` enforcement, minimised-window handling, `openProject`
 - `src/flow.ts` `runJob` and the driver's public names; the UI driver itself is `src/flow/`: `page` (tab, overlays, menus, account), `grid` (tiles),
   `composer` (settings, uploads, prompt), `downloads`, `collections`, `generate`, `characters`, `clips` (edit, extend, continue), `agent` (batches)
+- `src/tasks.ts` results of slow calls kept on disk (`tasks/<id>.json`, 2 days), so `flow_wait` finds them after a restart
 - `src/queue.ts` paced job queue with `jobs.json` persistence, owner-port guard, `.bad` preservation
 - `src/core.ts` all tool logic, strict Zod schemas (`schemas`), FIFO Flow window lock (`LocalCore`)
 - `src/server.ts` localhost HTTP API + Studio page + range-safe `/media`
@@ -16,7 +17,7 @@ OmniFlow (lingoflow.pro/omniflow), using subscription credits instead of the API
 - `src/index.ts` stdio MCP server (27 tools), 45 s `patient()` wrapper, compact MCP job/technique replies
 - `src/studio.ts` standalone panel launcher · `studio/index.html` Studio UI (single file, vanilla JS, mobile-first)
 - `src/files.ts` shared naming / non-overwriting file helpers · `src/media.ts` shared ffmpeg/ffprobe helpers
-- `src/chain.ts`, `src/assemble.ts`, `src/presenter.ts`, `src/captions.ts`, `src/vertical.ts`, `src/remotion.ts` local video/audio pipelines
+- `src/chain.ts`, `src/assemble.ts`, `src/presenter.ts`, `src/captions.ts`, `src/vertical.ts`, `src/reframe.ts` (finds shots, their subject and wide words by itself), `src/remotion.ts` local video/audio pipelines
 - `src/kokoro.ts`, `src/kokoro-worker.ts`, `src/gemini.ts` local Kokoro and Google AI Studio TTS
 - `src/techniques.ts`, `src/presets.ts`, `src/playbook.ts` 104 presets, stacking, Cinema Studio optics + prompt guidance returned by `flow_status`
 - `src/usage.ts` image model tiering, daily-limit fallback (Nano Banana 3 -> 2.1 only), `usage.json` · `src/errors.ts` error clean-up · `src/inspect.ts` contact sheets
@@ -55,7 +56,7 @@ OmniFlow (lingoflow.pro/omniflow), using subscription credits instead of the API
   require Nano Banana 3 or 2.1); `Select model family` menu (images default to newest non-Lite Nano Banana; video:
   `Omni 1.2 Flash` with `Length` range slider 3–15 s, `Veo 3.1 - Lite`); quote link `<N> credits`.
 - **Agent settings (`flow-agent-panel`):** saves immediately (no Save button). Confirm radios `Always` | `Never`;
-  `Image defaults ...` sub-panel holds radiogroup `Model` (bare inputs named by `<label>`), aspect menu and outputs;
+  `Image defaults ...` sub-panel holds radiogroup `Model` (bare inputs named by `<label>`), aspect menu, outputs, resolution and thinking level (the button that sums them up leaves the last two out);
   `Back` exits sub-panels. Docked agent session panels have `Close` / `Start new session`.
 - **Grid:** `flow-grid-tile-container` (`aria-label` = title), virtualised inside `.page-container` with recycled DOM
   order (always sort by screen `top`, `left` rather than DOM order). Tile kinds: `flow-image-tile` (`img[data-media-id]`),

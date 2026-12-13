@@ -149,6 +149,17 @@ test("Studio panel: #s_max persists, broken chain/match stops, Cast offers 15 Fl
   await page.click("#v_out [data-capthis]");
   assert.equal(await page.evaluate(() => S.captions.position), 72);
   assert.match(await page.locator("#cap_video").textContent(), /film-vertical\.mp4/);
+  // Picture size and thinking level go along with a frame, and only when chosen.
+  await page.click('button[data-tab="frames"]');
+  await page.evaluate(() => { S.frames.scenes = [{ ...blank(), prompt: "a tin robot" }]; renderAll(); });
+  for (const choice of [undefined, ["1k", "high"]]) {
+    if (choice) { await page.click(`[data-seg="f_detail"] button[data-v="${choice[0]}"]`); await page.click(`[data-seg="f_thinking"] button[data-v="${choice[1]}"]`); }
+    const before = generated.length;
+    await page.click("#roll");
+    while (generated.length === before) await page.waitForTimeout(100);
+    assert.deepEqual([generated.at(-1).image_resolution, generated.at(-1).thinking], choice ?? [undefined, undefined]);
+  }
+  if (process.env.FLOW_MCP_SHOTS) await page.screenshot({ path: join(process.env.FLOW_MCP_SHOTS, "frames.png"), fullPage: true });
   // The film picker shows a still of each film, and so does the list of chosen clips.
   await page.click('button[data-tab="cut"]');
   await page.click("#c_addfilm");

@@ -42,14 +42,14 @@
   <div id="view" class="off"></div>
 </main>
 <div id="account"><button aria-label="Account details">me</button><div hidden><p>PRO</p><a href="#"></a><button>Switch account</button><button aria-label="Close account panel">x</button></div></div>
-<div id="menu" hidden></div>
+<div id="menu" class="cdk-overlay-pane" hidden></div>
 <div id="chat"></div>
 <script>
 const $ = (q, el = document) => el.querySelector(q);
 const ROW = 142;
 const grid = $(".page-container"), list = $(".list"), box = $(".ProseMirror"), menuBox = $("#menu"), agent = $("#agent");
 // plan: what Flow does with a prompt (matched by the words it contains): { ms, title, fail: {times, reason}, download: ms, stored, kind }
-const fresh = () => ({ tiles: [], log: [], type: "Video", mode: "Ingredients", takes: "x1", confirm: "Always", plan: {}, question: "", model: "🍌 Nano Banana 3", composer: "🍌 Nano Banana 3", left: {}, intro: "", offer: false, outputs: "x1", slowSave: 0, credits: 1000, cast: [], collections: [], zipShort: 0 });
+const fresh = () => ({ tiles: [], log: [], type: "Video", mode: "Ingredients", takes: "x1", confirm: "Always", plan: {}, question: "", detail: "2k", thinking: "Medium", agentDetail: "2k", agentThinking: "Medium", model: "🍌 Nano Banana 3", composer: "🍌 Nano Banana 3", left: {}, intro: "", offer: false, outputs: "x1", slowSave: 0, credits: 1000, cast: [], collections: [], zipShort: 0 });
 const state = JSON.parse(localStorage.getItem("fake") ?? "null") ?? fresh();
 const save = () => localStorage.setItem("fake", JSON.stringify(state));
 const planFor = (prompt) => Object.entries(state.plan).find(([words]) => prompt.includes(words))?.[1] ?? {};
@@ -208,10 +208,12 @@ agent.onclick = () => agent.setAttribute("aria-pressed", String(agent.getAttribu
 $("#all").onclick = () => go("");
 
 const radio = (name, checked) => `<button role="radio" aria-checked="${checked}">${name}</button>`;
+// Resolution only on Nano Banana 3, the thinking level on both.
+const details = (model, size, level) => (/ 3$/.test(model) ? radio("1k", size === "1k") + radio("2k", size === "2k") : "") + ["Low", "Medium", "High"].map((l) => radio(l, l === level)).join("");
 function settings() {
   menuBox.innerHTML = radio("Image", state.type === "Image") + radio("Video", state.type === "Video")
     + (state.type === "Video" ? radio("Frames", state.mode === "Frames") + radio("Ingredients", state.mode === "Ingredients") : "")
-    + (state.type === "Image" ? radio("3:4", false) + `<button aria-label="Select model family">${state.composer}</button><span id="models"></span>` : "")
+    + (state.type === "Image" ? radio("3:4", false) + `<button aria-label="Select model family">${state.composer}</button><span id="models"></span>` + details(state.composer, state.detail, state.thinking) : "")
     + radio("x1", state.takes === "x1") + '<span class="credit-cost-label"><a href="#">' + (state.type === "Video" ? 5 : 0) + " credits</a></span>";
   menuBox.hidden = false;
   const family = $("[aria-label='Select model family']", menuBox);
@@ -221,14 +223,14 @@ function settings() {
     return b;
   }));
   for (const b of menuBox.querySelectorAll("[role=radio]")) b.onclick = () => {
-    const key = { Image: "type", Video: "type", Frames: "mode", Ingredients: "mode" }[b.textContent] ?? "takes";
+    const key = { Image: "type", Video: "type", Frames: "mode", Ingredients: "mode", "1k": "detail", "2k": "detail", Low: "thinking", Medium: "thinking", High: "thinking" }[b.textContent] ?? "takes";
     state[key] = b.textContent;
     save();
     settings();
   };
 }
 $("#settings").onclick = () => (menuBox.hidden ? settings() : (menuBox.hidden = true));
-addEventListener("keydown", (e) => { if (e.key === "Escape") { menuBox.hidden = true; $("#picker")?.remove(); if ($("#view .pop")) $("#view .pop").hidden = true; } });
+addEventListener("keydown", (e) => { if (e.key === "Escape") { menuBox.hidden = true; menuBox.replaceChildren(); $("#picker")?.remove(); if ($("#view .pop")) $("#view .pop").hidden = true; } });
 
 // Two levels, like the real one: a button sums up the image defaults and opens them. slowSave: how many times a choice of
 // model is put back a moment later, as on a new project, where an earlier save that arrives late undoes it.
@@ -243,14 +245,15 @@ $("#agentSettings").onclick = () => {
     $("button:last-child", panel).onclick = defaults;
   };
   const defaults = () => {
-    panel.innerHTML = `<button aria-label="Back">b</button><h2>Image defaults</h2><div role="radiogroup" aria-label="Model">${["🍌 Nano Banana 2.1", "🍌 Nano Banana 3"].map((m) => `<label><input type="radio" name="model" ${m === state.model ? "checked" : ""}>${m}</label>`).join("")}</div><button aria-label="Aspect ratio: 16:9">16:9</button>${radio("x1", state.outputs === "x1")}${radio("x2", state.outputs === "x2")}`;
+    panel.innerHTML = `<button aria-label="Back">b</button><h2>Image defaults</h2><div role="radiogroup" aria-label="Model">${["🍌 Nano Banana 2.1", "🍌 Nano Banana 3"].map((m) => `<label><input type="radio" name="model" ${m === state.model ? "checked" : ""}>${m}</label>`).join("")}</div><button aria-label="Aspect ratio: 16:9">16:9</button>${radio("x1", state.outputs === "x1")}${radio("x2", state.outputs === "x2")}${details(state.model, state.agentDetail, state.agentThinking)}`;
     $("button", panel).onclick = main;
-    for (const r of panel.querySelectorAll("[role=radio]")) r.onclick = (e) => { choose("outputs")(e); defaults(); };
+    for (const r of panel.querySelectorAll("[role=radio]")) r.onclick = (e) => { choose(/^x/.test(r.textContent) ? "outputs" : /k$/.test(r.textContent) ? "agentDetail" : "agentThinking")(e); defaults(); };
     for (const i of panel.querySelectorAll("input")) i.onchange = () => {
       const was = state.model;
       state.model = i.parentElement.textContent;
       log(`agent model: ${state.model}`);
       if (state.slowSave) { state.slowSave--; setTimeout(() => { state.model = was; save(); if (panel.isConnected) ($("h2", panel).textContent === "Agent settings" ? main : defaults)(); }, 600); }
+      else defaults();
     };
   };
   main();

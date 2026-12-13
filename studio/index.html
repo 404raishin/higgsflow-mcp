@@ -231,6 +231,11 @@ audio{width:100%;margin-top:8px;filter:invert(1) hue-rotate(180deg)}
             <div><label class="f">Frame</label><select id="f_aspect"></select></div>
             <div><label class="f">Takes per frame</label><div class="seg" data-seg="f_variants"></div></div>
           </div>
+          <div class="grid2">
+            <div><label class="f">Picture size</label><div class="seg" data-seg="f_detail"></div></div>
+            <div><label class="f">Thinking before drawing</label><div class="seg" data-seg="f_thinking"></div></div>
+          </div>
+          <p class="empty" style="margin-top:6px">2K comes from Nano Banana 3 only; 1K uses half as much of its daily allowance.</p>
           <label class="f">Engine</label><div class="seg" data-seg="f_engine"></div>
           <div class="phrase" id="f_engineNote"></div>
         </div>
@@ -536,6 +541,8 @@ const DURATIONS = [4, 6, 8, 10, 12, 15];
 const FRAME_SHAPES = [["16:9", "Widescreen"], ["9:16", "Stories"], ["1:1", "Profile"], ["4:3", "TV"], ["3:4", "Portrait"], ["3:2", "Photo"], ["2:3", "Poster"], ["5:4", "Print"], ["4:5", "Social"], ["21:9", "Cinematic"], ["4:1", "Panoramic"], ["1:4", "Tall banner"], ["8:1", "Wide banner"], ["1:8", "Skyscraper"]];
 const SEGS = {
   f_variants: { get: () => S.frames.variants, set: (v) => (S.frames.variants = +v), opts: [1, 2, 3, 4] },
+  f_detail: { get: () => S.frames.detail ?? "", set: (v) => (S.frames.detail = v), opts: ["", "1k", "2k"], labels: { "": "Auto", "1k": "1K", "2k": "2K" } },
+  f_thinking: { get: () => S.frames.thinking ?? "", set: (v) => (S.frames.thinking = v), opts: ["", "low", "medium", "high"], labels: { "": "Auto", low: "Low", medium: "Mid", high: "High" } },
   f_engine: { get: () => S.frames.engine, set: (v) => (S.frames.engine = v), opts: ["exact", "agent"], labels: { exact: "One by one", agent: "Flow agent · all at once" } },
   s_aspect: { get: () => S.shots.aspect, set: (v) => (S.shots.aspect = v), opts: ["16:9", "9:16"] },
   s_duration: { get: () => S.shots.duration, set: (v) => (S.shots.duration = +v), opts: DURATIONS },
@@ -1204,7 +1211,7 @@ $("#roll").onclick = async () => {
   if (!list.length) return;
   const ref = (v) => (v ? (v.asset ? `asset:${v.asset}` : v.path) : undefined);
   if (!video && cfg.engine === "agent") {
-    try { const out = await api("agent", { project: cfg.project, scenes: list.map((s) => s.prompt.trim()), aspect_ratio: cfg.aspect }); rememberFolder(out.output_dir); toast("Handed to Flow's agent."); poll(); } catch (err) { toast(err.message, true); }
+    try { const out = await api("agent", { project: cfg.project, scenes: list.map((s) => s.prompt.trim()), aspect_ratio: cfg.aspect, image_resolution: cfg.detail || undefined, thinking: cfg.thinking || undefined }); rememberFolder(out.output_dir); toast("Handed to Flow's agent."); poll(); } catch (err) { toast(err.message, true); }
     return;
   }
   const scenes = list.map((sc, i) => {
@@ -1229,7 +1236,7 @@ $("#roll").onclick = async () => {
       reference_images: sc.refs.length ? sc.refs.map(ref) : undefined,
       ...(video
         ? { model: cfg.model, max_credits: cfg.max, download_quality: cfg.quality, silent: sc.silent || undefined, ...(cfg.model.startsWith("Omni") ? { duration: cfg.duration, resolution: cfg.resolution } : {}), chain_previous: (i > 0 && sc.chain) || undefined, first_frame: sc.chain ? undefined : ref(sc.first), last_frame: ref(sc.last) }
-        : { max_credits: 0, quality: sc.img_quality || undefined, reference_previous: (i > 0 && sc.match) || undefined }),
+        : { max_credits: 0, image_resolution: cfg.detail || undefined, thinking: cfg.thinking || undefined, quality: sc.img_quality || undefined, reference_previous: (i > 0 && sc.match) || undefined }),
     };
   });
   const cost = video ? list.reduce((n, s) => n + sceneCost(s), 0) : 0;

@@ -211,7 +211,8 @@ or double-click **Flow Studio.command** (Mac) or **Flow Studio.cmd** (Windows).
 Nine tabs, in the order you would use them:
 
 - **Cast**: reusable characters. Create them, edit them in place, or build one from a picture.
-- **Frames**: free stills, with *match previous frame* to keep a set on-model.
+- **Frames**: free stills, with *match previous frame* to keep a set on-model. Choose 1K or 2K and how long the model
+  thinks before it draws.
 - **Shots**: paid clips, with first/last frames, chaining, a live credit estimate, and a card that
   continues a finished clip from its own last frame.
 - **Voice**: free narration with Kokoro (the default: 28 voices, runs on your computer, no key) or Google's
@@ -257,12 +258,12 @@ agree on what is running. That API listens on 127.0.0.1 only and needs a per-run
 | Tool | Purpose |
 |---|---|
 | `flow_status` | Session state (signed in, project open, plan, credits left), queue, pacing, prompt playbook |
-| `flow_generate` | Queue scenes: prompt, image or video, model, aspect, duration, resolution, variants, first/last frame, reference images, `max_credits` cap |
-| `flow_wait` | Wait for jobs, or for the task id of a slow call; returns file paths and results. Answers within about 40 s, so call again until `finished` is true |
+| `flow_generate` | Queue scenes: prompt, image or video, model, aspect, duration, resolution, variants, image size (`image_resolution` 1k or 2k) and `thinking` level, first/last frame, reference images, `max_credits` cap |
+| `flow_wait` | Wait for jobs, or for the task id of a slow call; returns file paths and results. Answers within about 40 s, so call again until `finished` is true. Results are kept for two days, also after a restart |
 | `flow_cancel` | Cancel a job that has not started |
 | `flow_retry` | Re-queue failed jobs with the same settings and file names (a failed tile is first retried inside Flow with its own free Retry button: `retries`, default 1). A clip refused over its price is retried with a higher `max_credits` and its `job_ids` |
 | `flow_clear_jobs` | Drop finished and cancelled jobs from the list `flow_status` shows. Files and Flow are not touched; open jobs, and jobs whose result may still be waiting in Flow, always stay. `include_failed` drops failed ones too |
-| `flow_assets` | List the images, videos, scenes and collections in the Flow project. Image and video titles work as `asset:<title>`; a collection (where an agent batch leaves its images) is fetched with `flow_download`'s `collection` |
+| `flow_assets` | List the images, videos, scenes and collections in the Flow project. Image and video titles work as `asset:<title>`; `collection` lists what is inside one collection (where an agent batch leaves its images), with scene numbers, or inside all of them; `flow_download`'s `collection` fetches it |
 | `flow_download` | Download existing project media without regenerating. Free, including the 1080p / 2K upscale. A scene comes down as one stitched film. `collection` brings a whole Flow collection down as one ZIP of originals |
 | `flow_trash` | Move an image, video or scene in the Flow project to Flow's Trash, where it can be restored. Exact title only; a title that two items share is refused, an image can then be named by its id from `flow_assets`; never deletes permanently |
 | `flow_agent_images` | Fast image batch: hands up to 50 scenes to Flow's own Agent mode, rendered in parallel (20 images in ~204 s), 0 credits. The finished images are gathered into a Flow collection and come down as ONE ZIP of originals, checked against the batch and downloaded again if one is missing; if that step fails, the batch stops and says where the images are, and never downloads them one by one. If Agent mode cannot be used at all, the batch stops with the reason. Each image is matched back to its scene by its stored prompt, so file numbers are right in any finish order. Scenes the agent drops are re-asked of it (up to 2 rounds), then re-run one by one. `references` attaches characters, places and objects once in the agent's composer (like its + button), and `scene_references` says which scenes use which, so a whole story stays on-model; scenes made one by one keep their references |
@@ -282,7 +283,7 @@ agree on what is running. That API listens on 127.0.0.1 only and needs a per-run
 | `flow_transcribe` | Hear the words in any video or audio on your computer, with each word's start and end time (local whisper.cpp, free) |
 | `flow_assemble` | Join clips into one MP4 (a project's clips, or any you list, in order) with optional music and voiceover, and separate volume for the clips' own sound. A voiceover can also be built line by line (`voice_lines`), each line cut from a take and placed at its own moment, for narration timed to on-screen titles (local FFmpeg, no credits) |
 | `flow_presenter` | Build an explainer from one talking-presenter video: full frame (with optional slow zoom) or a circle in a corner over other clips, with the presenter's sound throughout (local FFmpeg, no credits) |
-| `flow_to_remotion` | Put finished clips, voice lines and music into a Remotion project as an editable composition with subtitles, for films that need titles, graphics or later changes (local, no credits) |
+| `flow_to_remotion` | Put finished clips, voice lines and music into a Remotion project as an editable composition with subtitles, registered in the project so it opens in Remotion Studio at once, for films that need titles, graphics or later changes (local, no credits) |
 
 **Continuity between shots:** `chain_previous` (this clip starts on the last frame of the previous
 one), `first_frame` + `last_frame` (animate between two stills you chose), `reference_images` (keep a
@@ -319,7 +320,7 @@ key → Save key**. It's checked with Google before it's saved, and stored only 
   Chrome window always shows Flow in English (it adds `?hl=en` to the address). Your account's own
   language setting is never changed, and prompts can be written in any language.
 - **Image model daily allowances (0 credits):**
-  - **Nano Banana 3** *(default)*: up to 150 images/day at 1K resolution, or 75 images/day at native 2K resolution (plus up to 500 2K upscales/day). Background removal and object extraction tools also count toward this allowance.
+  - **Nano Banana 3** *(default)*: up to 150 images/day at 1K resolution, or 75 images/day at native 2K resolution, which is what Flow starts on (plus up to 500 2K upscales/day). Pass `image_resolution: "1k"` to make them last. Background removal and object extraction tools also count toward this allowance.
   - **Nano Banana 2.1 & Nano Banana 2 Lite** *(shared pool)*: both pull from one combined daily pool (~400 images/day on free plans; typically 450–1,000 images/day on Pro plans). Pass `model: "Nano Banana 2.1"` as a fallback if Nano Banana 3 hits its daily limit.
 - Environment variables: `GEMINI_API_KEY`, `FLOW_MCP_PORT` (8787), `FLOW_MCP_OUTPUT`,
   `FLOW_MCP_HOME`, `FLOW_MCP_REMOTION` (default Remotion project folder), `FLOW_MCP_CDP_PORT` (9333),

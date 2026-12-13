@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileS
 import { homedir, tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import type { Locator, Page } from "playwright-core";
-import type { Job } from "../queue.js";
+import type { Job, SceneParams } from "../queue.js";
 import { normalizeModelName } from "../usage.js";
 import { scrollToTop } from "./grid.js";
 import { clearBackdrops, pause } from "./page.js";
@@ -154,6 +154,37 @@ async function closeSettings(page: Page): Promise<void> {
   if (await popover.count()) await page.getByRole("button", { name: "Settings trigger" }).click({ timeout: 5000 }).catch(() => undefined);
 }
 
+// Resolution and thinking level of an image (mapped 2026-12-13), the same radios in the composer's settings and in the
+// agent's "Image defaults": "1k" | "2k" on Nano Banana 3, and "Low" | "Medium" | "High" on 3 and 2.1. 2 Lite has neither.
+// Flow starts on 2k and keeps what was picked for every later image, so an image that asks for nothing is put back on 2k:
+// one draft in 1k must not shrink the pictures after it. Answers with what had to be changed and what this model does not offer.
+export async function pickImageDetail(page: Page, scope: Locator, s: Pick<SceneParams, "image_resolution" | "thinking">): Promise<{ changed: boolean; missing: string[] }> {
+  const missing: string[] = [];
+  let changed = false;
+  const wanted: [string, string, boolean][] = [[s.image_resolution ?? "2k", s.image_resolution ?? "", s.image_resolution === "2k"]];
+  if (s.thinking) wanted.push([s.thinking, `thinking level "${s.thinking}"`, true]);
+  for (const [name, label, needed] of wanted) {
+    const radio = scope.getByRole("radio", { name: new RegExp(`^${name}\\b`, "i") }).first();
+    if (!(await radio.isVisible().catch(() => false))) {
+      if (needed) missing.push(label);
+      continue;
+    }
+    if (await radio.isChecked()) continue;
+    changed = true;
+    // In the agent's panel a radio is a bare <input> under its label, which takes the click.
+    await radio.click({ timeout: 3000 }).catch(() => radio.locator("xpath=ancestor::label[1]").click({ timeout: 3000 }));
+    await pause(page, 500);
+    if (!(await radio.isChecked())) throw new Error(`Flow did not take "${name}" for this image.`);
+  }
+  return { changed, missing };
+}
+
+export function noteMissingDetail(job: Job, missing: string[]): void {
+  if (!missing.length) return;
+  const note = `${job.params.model ?? "This image model"} has no ${missing.join(" or ")}, so it was left out${missing.includes("2k") ? '; download_quality "upscaled" enlarges the picture afterwards' : ""}.`;
+  if (!job.note?.includes(note)) job.note = [job.note, note].filter(Boolean).join(" · ");
+}
+
 export async function applySettings(page: Page, job: Job): Promise<number> {
   const s = job.params;
   const framesMode = Boolean(s.first_frame || s.last_frame);
@@ -165,6 +196,11 @@ export async function applySettings(page: Page, job: Job): Promise<number> {
   const model = s.type === "image" && LEGACY_IMAGE_MODEL.test(s.model ?? "") ? LATEST_IMAGE_MODEL : s.model;
   if (model) await pickModel(page, model);
   if (s.aspect_ratio) await pickAspect(page, s.aspect_ratio);
+  if (s.type === "image") {
+    // The Escape that closes the model menu may have closed this popover too (see pickRadio).
+    await openSettings(page);
+    noteMissingDetail(job, (await pickImageDetail(page, page.locator(".cdk-overlay-pane:has(.credit-cost-label)").last(), s)).missing);
+  }
   if (s.type === "video" && s.resolution) await pickRadio(page, new RegExp(`^${s.resolution}`));
   if (s.type === "video" && s.duration) await pickDuration(page, s.duration);
   await pickRadio(page, `x${s.variants ?? 1}`);

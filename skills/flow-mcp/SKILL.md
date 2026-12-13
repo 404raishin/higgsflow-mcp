@@ -41,7 +41,8 @@ Defaults when the user does not care: 9:16, 15 to 20 seconds, 720p, finished in 
 ## 3. Get ready
 
 1. Call `flow_status`. Follow its `hint` if it gives one; signing in is always the user's own job.
-2. It returns `playbook`: the prompt rules, the current models and their prices. Those rules come from paid mistakes
+2. Its first answer has `playbook`: the prompt rules, the current models and their prices (later answers leave it out;
+   `playbook: true` brings it back). Those rules come from paid mistakes
    and change when Flow does, so write prompts by them rather than from memory. This skill does not repeat them.
 3. New film, new subject: `flow_new_project`. Characters belong to one Flow project, so stay in the same one afterwards.
 
@@ -76,8 +77,8 @@ Tell the user where the film is, how long it is, what it cost, and anything in i
 
 ## Things that cost money or work when forgotten
 
-- A call that answers `still_working` has not failed. Collect it with `flow_wait` and its `task_id`. Calling the tool
-  again can pay twice.
+- A call that answers `still_working` has not failed. Collect it with `flow_wait` and its `task_id`, also after
+  a restart of this app: results are kept for two days. Calling the tool again can pay twice.
 - If a paid job disappears or times out, look at `flow_assets` before running it again: Flow may have finished it.
 - Flow shows no price for `flow_edit` and `flow_continue`. Both stop above `max_credits` using an estimate (5 credits a
   second of the clip for an edit, 30 for a continuation; an edit has really cost 3 to 5 a second). Tell the user that
@@ -90,6 +91,6 @@ Tell the user where the film is, how long it is, what it cost, and anything in i
   silent clip, made without it, ended in loud birdsong. Flow can leave a faint noise in a silent clip, so `flow_assemble`
   mutes it by itself and lists it under `muted`; `volume: 1` in its `trims` entry brings the sound back.
 - `flow_agent_images` has been run with 22 scenes in one call (about 6 minutes, 0 credits). For more than that, split the list.
-- Images are free but each image model has a daily allowance (Nano Banana 3: ~150/day 1K or ~75/day 2K; Nano Banana 2.1 pool: ~400–1,000/day). `flow_status` reports today's `image_usage`, and `higgsflow-mcp` automatically falls back to `Nano Banana 2.1` when Nano Banana 3 hits its daily limit.
+- Images are free but each image model has a daily allowance (Nano Banana 3: ~150/day 1K or ~75/day 2K; Nano Banana 2.1 pool: ~400–1,000/day). `flow_status` reports today's `image_usage`, and `higgsflow-mcp` automatically falls back to `Nano Banana 2.1` when Nano Banana 3 hits its daily limit. Images from 3 come in 2k unless you pass `image_resolution: "1k"` (for storyboards and tests); 2.1 always draws in 1k. `thinking: "high"` is for crowded scenes or exact text.
 - **Voice strategy:** for speaking Google Flow video films, prefer Flow's native in-video character voice (`flow_character` with a stock voice, `clip_volume: 1`, no external `flow_narrate`) + `flow_captions`. Reserve local TTS (`flow_narrate`) for silent B-roll, product montages, or Remotion cartoon/motion-graphics projects.
 - `flow_transcribe` and `flow_captions` need whisper.cpp. Without it, take subtitles from the script (see edit.md).

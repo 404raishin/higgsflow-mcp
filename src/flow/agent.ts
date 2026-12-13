@@ -6,7 +6,7 @@ import { HOME_DIR, projectRoot } from "../chrome.js";
 import { type Job, saveJobs } from "../queue.js";
 import { NB21_LABEL, normalizeModelName, recordImageUsage, shouldFallBack } from "../usage.js";
 import { collectAndDownload, CollectionError } from "./collections.js";
-import { ASSET_PREFIX, attachAsset, composerBox, newestNanoBanana, pickAspect, uploadAsset } from "./composer.js";
+import { ASSET_PREFIX, attachAsset, composerBox, newestNanoBanana, noteMissingDetail, pickAspect, pickImageDetail, uploadAsset } from "./composer.js";
 import { downloadTile } from "./downloads.js";
 import { quietMs, RELOAD_MS, reloadGrid, runGeneration, stepDown } from "./generate.js";
 import { mediaTile, promptOf, scanGrid, scrollToTop, topTiles } from "./grid.js";
@@ -105,7 +105,7 @@ export async function setAgentMode(page: Page, on: boolean): Promise<void> {
 export const UNATTENDED = join(HOME_DIR, "agent-unattended");
 
 // Says whether Flow kept them: false when every attempt was undone.
-export async function setAgentSettings(page: Page, confirm: "Always" | "Never", imageAspect?: string, imageModel?: string): Promise<boolean> {
+export async function setAgentSettings(page: Page, confirm: "Always" | "Never", imageAspect?: string, imageModel?: string, job?: Job): Promise<boolean> {
   // Scoped to the prompt box: Flow added a second "Settings" button to the top bar ("View settings", seen 2026-10-13),
   // and an unscoped lookup matched both and failed every agent batch.
   // Renamed "Settings" -> "Agent settings" on 2026-11-21; either name works.
@@ -134,6 +134,9 @@ export async function setAgentSettings(page: Page, confirm: "Always" | "Never", 
       // Model first: on 2.1 a new shape could hide the model choice, as it does in the composer.
       const model = await pickAgentImageModel(page, imageModel);
       await pickAspect(page, imageAspect, panel);
+      // The button that sums up the defaults leaves these two out, so they only count as kept once they are found unchanged.
+      const detail = job ? await pickImageDetail(page, panel, job.params) : { changed: false, missing: [] };
+      if (job) noteMissingDetail(job, detail.missing);
       const single = panel.getByRole("radio", { name: "x1", exact: true }).first();
       if (!(await single.isChecked().catch(() => false))) await single.click();
       held = !grouped;
@@ -143,7 +146,7 @@ export async function setAgentSettings(page: Page, confirm: "Always" | "Never", 
       await pause(page, 1500);
       const shown = normalizeModelName(await defaults.innerText().catch(() => ""));
       const kept = (!model || shown.includes(`${normalizeModelName(model)},`)) && shown.includes(`${imageAspect},`) && /\b1 output\b/.test(shown);
-      held = kept && (await choice.isChecked().catch(() => true));
+      held = kept && !detail.changed && (await choice.isChecked().catch(() => true));
     }
     await pause(page, 300);
     // The old panel had a Save button; the new one saves as you go.
@@ -539,7 +542,7 @@ export async function runAgentBatch(job: Job): Promise<string[]> {
     step(job, "switching Agent mode on");
     await setAgentMode(page, true);
     step(job, "setting the agent to generate without asking");
-    settingsKept = await setAgentSettings(page, "Never", s.aspect_ratio ?? "16:9", s.model);
+    settingsKept = await setAgentSettings(page, "Never", s.aspect_ratio ?? "16:9", s.model, job);
     rounds: for (let round = 0; round < 3; round++) {
       const todo = scenes.map((_, i) => i).filter((i) => !done.has(i));
       if (!todo.length) break;
@@ -557,7 +560,7 @@ export async function runAgentBatch(job: Job): Promise<string[]> {
         // Also after the agent's own "Switch to ..." button: that one answers a single request, not the ones after it.
         if (s.model !== asked || out.limit) {
           step(job, `switching agent to ${s.model} for the rest`);
-          settingsKept = await setAgentSettings(page, "Never", s.aspect_ratio ?? "16:9", s.model);
+          settingsKept = await setAgentSettings(page, "Never", s.aspect_ratio ?? "16:9", s.model, job);
         }
         if (!out.produced) {
           // Nano Banana 3 ran out before the first image: ask for this chunk once more, on the model just set.

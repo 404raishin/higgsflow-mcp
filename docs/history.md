@@ -850,3 +850,22 @@
   2. flow_edit, flow_extend and flow_continue name their clip in Flow after the file, once it is downloaded. Edits and
      extensions rename the clip they worked on, so `renamed-titles.json` keeps old -> new and an old title still finds it:
      a continuation asked for under the title from before an extension used the right clip.
+- SIX IMPROVEMENTS (2026-12-13, local tests and live at 0 credits):
+  1. flow_to_remotion registers the composition in the project's root file itself when that file has the usual shape
+     (`registered`), and says why when it does not (`not_registered`).
+  2. RESULTS AFTER A RESTART: a call that answers `still_working` keeps its result in FLOW_MCP_HOME/tasks for two days.
+     flow_wait finds it there; a task whose program died says so and whether anything can have been spent.
+  3. COLLECTIONS: flow_assets `collection` (a name or "all") opens each collection and lists what is in it.
+     flow_status was 15,800 characters; without the playbook, which now comes on the first call only, it is 3,900.
+  4. Studio shows a still of each film in the film picker and the cut list, read from /media as a row comes into view.
+  5. VERTICAL (src/reframe.ts, no model): ffmpeg's scene score finds the cuts (real ones 0.33-0.64, a moving camera 0.06 at
+     most); what stands out from its surroundings on three sides, to the 6th power, places the slice. When another place
+     scores over 0.7 of the best (a boat beside a ship: 0.84-0.99; clear subjects: 0.65 at most) the whole picture is
+     shown. Letters are found as level rows of shapes in one tone, twice in the same place half a second apart: both end
+     cards and nothing else in 23 shots without captions. Weighing sharpness, or colour against the whole frame, picked the ship and the rocks.
+  6. IMAGE RESOLUTION AND THINKING (mapped live): Nano Banana 3 has radios "1k" | "2k", 3 and 2.1 have "Low" | "Medium" |
+     "High", 2 Lite neither; Pro is gone. The same in the agent's Image defaults. Flow keeps the last choice, so an image
+     that asks for nothing is put back on 2k. CORRECTION: the batch that came as 1376x768 with 2k chosen had fallen back
+     to 2.1, which has no 2k; a batch really drawn by 3 came as 1817x2272 (4:5). Not measured: the size of a 1k image of
+     Nano Banana 3, whose allowance was used up that day.
+  A driver test failed in the full run only: two tests saved under the same scene numbers.

@@ -144,8 +144,8 @@ function blurred(gray: Uint8Array, r: number): Float32Array {
 
 interface Look { colour: Float32Array; detail: Float32Array }
 
-// Past this share of the best place's score, another place far from it is a rival. Measured on 22 shots, 2026-12-13: with
-// one clear subject the rival reached 0.53 at most, with two (a boat and a ship, a boat and a lighthouse) 0.84 and more.
+// Past this share of the best place's score, another place far from it is a rival. Measured on 15 shots, 2026-12-13: with
+// one clear subject the rival reached 0.65 at most, with two (a boat and a ship, a boat and a lighthouse) 0.84 and more.
 const RIVAL = 0.7;
 
 // Mean colour and sharpness of each small square of the picture.

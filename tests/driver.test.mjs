@@ -244,6 +244,32 @@ test("scenes made one by one meet a limit once, stay on Nano Banana 2.1 and say 
   assert.equal(job.note.match(/Fell back/g).length, 1);
 });
 
+test("resolution and thinking level are set for an image, and a smaller one does not shrink the next", async () => {
+  await project({ tiles: [] });
+  const one = await run({ type: "image", max_credits: 0, prompt: "a tin robot", file_stem: "scene-94", image_resolution: "1k", thinking: "high" });
+  assert.equal(one.error, undefined);
+  let now = await look();
+  assert.deepEqual([now.detail, now.thinking], ["1k", "High"]);
+  await run({ type: "image", max_credits: 0, prompt: "a tin whistle", file_stem: "scene-95" });
+  now = await look();
+  assert.deepEqual([now.detail, now.thinking], ["2k", "High"]);
+  // 2.1 has no 2k: the image is made all the same, and the job says what was left out.
+  const small = await run({ type: "image", max_credits: 0, prompt: "a tin drum", file_stem: "scene-96", model: "Nano Banana 2.1", image_resolution: "2k" });
+  assert.equal(small.error, undefined);
+  assert.match(small.job.note, /Nano Banana 2\.1 has no 2k/);
+});
+
+test("a batch sets resolution and thinking level in the agent's own settings", async () => {
+  const scenes = ["a glass marble", "a wooden spinning top"];
+  await project({ tiles: [], agentDetail: "2k", agentThinking: "Medium" });
+  const { error, saved, job } = await run({ ...batchOf(scenes, 97), image_resolution: "1k", thinking: "low" });
+  assert.equal(error, undefined);
+  assert.deepEqual(saved, drawn(scenes, 97));
+  const { agentDetail, agentThinking } = await look();
+  assert.deepEqual([agentDetail, agentThinking], ["1k", "Low"]);
+  assert.doesNotMatch(job.note ?? "", /its own image settings/);
+});
+
 test("collections are listed as collections, never as pictures", async () => {
   await project({ tiles: [{ title: "Film-ab12cd34", kind: "collection" }, { title: "Old picture", kind: "image" }, { title: "Shot one" }] });
   const kinds = (await flow.listAssets()).map((a) => [a.name, a.kind]);
