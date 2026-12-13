@@ -149,6 +149,12 @@ test("Studio panel: #s_max persists, broken chain/match stops, Cast offers 15 Fl
   await page.click("#v_out [data-capthis]");
   assert.equal(await page.evaluate(() => S.captions.position), 72);
   assert.match(await page.locator("#cap_video").textContent(), /film-vertical\.mp4/);
+  // The film picker shows a still of each film, and so does the list of chosen clips.
+  await page.click('button[data-tab="cut"]');
+  await page.click("#c_addfilm");
+  await page.waitForFunction(() => [...document.querySelectorAll("#pickList video")].some((v) => v.readyState >= 2 && v.videoWidth > 0));
+  await page.locator("#pickList button.film").first().click();
+  await page.waitForFunction(() => document.querySelector("#c_clips video")?.readyState >= 2);
   // 8. On a phone no tab is wider than the screen, with clips and a narration in Cut too.
   await page.setViewportSize({ width: 375, height: 812 });
   await page.evaluate(() => {

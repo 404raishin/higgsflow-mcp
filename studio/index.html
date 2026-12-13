@@ -83,6 +83,10 @@ input:focus,select:focus,textarea:focus{border-color:var(--tally)}
 .cliprow{display:flex;align-items:center;gap:10px;min-height:44px;padding:4px 6px 4px 12px;border:2px solid var(--line);border-radius:10px;background:var(--ink)}
 .cliprow b{font:800 16px var(--mono);color:var(--tally);min-width:1.5em}
 .cliprow span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:700 15px var(--mono);color:var(--bone)}
+video.thumb{flex:none;width:64px;height:40px;object-fit:cover;border-radius:6px;background:#000;pointer-events:none}
+.lib button.film{display:flex;align-items:center;gap:12px;justify-content:flex-start;text-align:left}
+.lib button.film video.thumb{width:112px;height:64px}
+.lib button.film span{flex:1;min-width:0;overflow-wrap:anywhere}
 .cliprow button{flex:none;width:34px;height:34px;border-radius:50%;border:0;background:var(--bad);color:#fff;font:800 20px var(--body);cursor:pointer}
 .slot .x{position:absolute;top:5px;right:5px;width:32px;height:32px;border-radius:50%;border:0;background:var(--bad);color:#fff;font:800 20px var(--body);cursor:pointer;z-index:2}
 .check{display:flex;align-items:center;gap:10px;margin-top:12px;font-size:17px;cursor:pointer}
@@ -119,7 +123,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--tally)}
 #viewerBody{height:min(calc(96vh - 150px),720px);height:min(calc(96dvh - 150px),720px);border-radius:10px;background:#000;overflow:hidden}
 #viewer video,#viewer img{display:block;width:100%;height:100%;object-fit:contain}
 #viewerPath{margin-top:8px;font-size:14px;word-break:break-all;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.lib{display:grid;gap:6px;max-height:420px;overflow:auto;margin-top:10px}
+.lib{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;max-height:420px;overflow:auto;margin-top:10px}
 .lib button{display:flex;gap:10px;align-items:center;justify-content:space-between;text-align:left;min-height:44px;padding:8px 12px;font:500 17px var(--body);color:var(--bone);background:var(--ink);border:2px solid var(--line);border-radius:10px;cursor:pointer}
 .lib button:hover{border-color:var(--tally)} .lib button.on{border-color:var(--go)}
 .lib em{font:700 14px var(--mono);font-style:normal;color:var(--dim);text-transform:uppercase}
@@ -472,6 +476,10 @@ const api = async (method, body = {}) => {
   return data;
 };
 const media = (path) => `/media?token=${TOKEN}&path=${encodeURIComponent(path)}`;
+// A still from a saved film. The file is only opened once its row comes into view: a full films folder has hundreds.
+const thumb = (path) => `<video class="thumb" muted playsinline preload="metadata" data-src="${media(path)}#t=0.5" aria-hidden="true" tabindex="-1"></video>`;
+const thumbs = new IntersectionObserver((seen) => seen.forEach(({ isIntersecting, target }) => { if (!isIntersecting) return; thumbs.unobserve(target); target.src = target.dataset.src; }), { rootMargin: "200px" });
+const showThumbs = (box) => box.querySelectorAll("video.thumb").forEach((v) => thumbs.observe(v));
 const toast = (msg, bad) => { const t = Object.assign(document.createElement("div"), { className: "toast" + (bad ? " bad" : ""), textContent: msg }); document.body.append(t); setTimeout(() => t.remove(), bad ? 7000 : 3200); };
 const guard = () => { if (!LIVE) { toast("Not connected — start Flow Studio first.", true); return false; } return true; };
 
@@ -878,7 +886,8 @@ $("#n_keysave").onclick = async () => {
 /* ---------- cut ---------- */
 function renderClips() {
   const list = S.cut.clips ?? [];
-  $("#c_clips").innerHTML = list.map((c, i) => `<div class="cliprow"><b>${i + 1}</b><span title="${esc(c.path)}">${esc(c.name)}</span><button type="button" data-clipdel="${i}" aria-label="Remove ${esc(c.name)}">×</button></div>`).join("");
+  $("#c_clips").innerHTML = list.map((c, i) => `<div class="cliprow"><b>${i + 1}</b>${thumb(c.path)}<span title="${esc(c.path)}">${esc(c.name)}</span><button type="button" data-clipdel="${i}" aria-label="Remove ${esc(c.name)}">×</button></div>`).join("");
+  showThumbs($("#c_clips"));
   $("#c_clipshint").textContent = list.length ? "Only these clips are used, in this order." : "Leave this empty to use every clip in the project folder above.";
 }
 $("#c_clips").addEventListener("click", (e) => { const b = e.target.closest("[data-clipdel]"); if (!b) return; S.cut.clips.splice(+b.dataset.clipdel, 1); save(); renderClips(); });
@@ -893,7 +902,8 @@ async function openFilms(target) {
   try {
     const { projects } = await api("outputs");
     const vids = projects.flatMap((p) => p.files.filter((f) => f.kind === "video").map((f) => ({ path: f.path, name: `${p.name} / ${f.name}` })));
-    $("#pickList").innerHTML = vids.map((v) => `<button data-film="${esc(v.path)}" data-name="${esc(v.name)}"><span>${esc(v.name)}</span><em>video</em></button>`).join("") || `<p class="empty">No saved videos yet.</p>`;
+    $("#pickList").innerHTML = vids.map((v) => `<button class="film" data-film="${esc(v.path)}" data-name="${esc(v.name)}">${thumb(v.path)}<span>${esc(v.name)}</span></button>`).join("") || `<p class="empty">No saved videos yet.</p>`;
+    showThumbs($("#pickList"));
   } catch (err) { $("#pickList").innerHTML = `<p class="empty" style="color:var(--bad)">${esc(err.message)}</p>`; }
 }
 $("#pickList").addEventListener("click", (e) => { const b = e.target.closest("button[data-audio]"); if (!b || !pickTarget) return; setSlot(pickTarget.kind, pickTarget.i, { path: b.dataset.audio, name: b.dataset.name }); picker.close(); });
