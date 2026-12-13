@@ -1,6 +1,6 @@
 ---
-name: flow-mcp
-description: Make AI videos and images with Google Flow through the flow-mcp tools, from idea to finished film, in one of six modes - product ad, presenter (UGC) ad, cartoon, story film, image set, or editing finished clips in Remotion. Use it for /flow-mcp, and whenever the user wants a product video, an ad, a cartoon or short film, a consistent character across shots, storyboard stills, or their Flow clips put together with titles, voice-over, subtitles or music, even if they never say "Flow".
+name: higgsflow-mcp
+description: Make AI videos and images with Google Flow through the flow-mcp tools, from idea to finished film, in one of six modes - product ad, presenter (UGC) ad, cartoon, story film, image set, or editing finished clips in Remotion. Use it for /higgsflow-mcp, and whenever the user wants a product video, an ad, a cartoon or short film, a consistent character across shots, storyboard stills, or their Flow clips put together with titles, voice-over, subtitles or music, even if they never say "Flow".
 argument-hint: "[product | ugc | cartoon | story | images | edit] [what to make, or a file]"
 ---
 
@@ -21,7 +21,7 @@ user's Flow credits. Plan on paper first, prove the look with free images, and o
 | `edit` | Clips that already exist, finished in Remotion, cut with `flow_presenter` (talking presenter over footage), or joined quickly | [references/edit.md](references/edit.md) |
 
 - The user named a mode, or the request clearly fits one: say which one you are using and start. Do not ask.
-- `/flow-mcp` with nothing after it: ask, in the user's language. Question dialogs often hold only four choices, so
+- `/higgsflow-mcp` with nothing after it: ask, in the user's language. Question dialogs often hold only four choices, so
   ask "What are you making?" with **Ad**, **Cartoon or story**, **Images**, **Edit clips I have**, and settle
   product/ugc or cartoon/story with a second question. Without a question tool, print the table and wait.
 

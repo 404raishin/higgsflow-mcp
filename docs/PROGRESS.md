@@ -66,7 +66,7 @@ judged by eye from one frame every 0.5 s.
 
 ## Skill and Remotion
 
-- `skills/flow-mcp/` is the `/flow-mcp` skill. Modes: product, ugc, cartoon, story, images, edit. The skill follows
+- `skills/higgsflow-mcp/` is the `/higgsflow-mcp` skill. Modes: product, ugc, cartoon, story, images, edit. The skill follows
   the playbook that `flow_status` returns instead of keeping its own copy of the prompt rules. It has not been used on a
   real film yet.
 - `flow_to_remotion` turns finished clips, voice lines and music into an editable Remotion composition. Checked in a
@@ -74,7 +74,7 @@ judged by eye from one frame every 0.5 s.
   the old one without touching the composition file. Not yet run on a real film or called over MCP.
 
 To install the skill, link the folder into the skills folder of the app, so there is only one copy to edit
-(Claude Code: `~/.claude/skills/flow-mcp`).
+(Claude Code: `~/.claude/skills/higgsflow-mcp`).
 
 ## Caveats
 
@@ -103,6 +103,6 @@ To install the skill, link the folder into the skills folder of the app, so ther
 ## Next steps
 
 - Run one new batch of about 20 images when the daily allowance is back.
-- Make one short film through `/flow-mcp` from start to finish. That tests the skill, Kokoro and `flow_to_remotion`.
+- Make one short film through `/higgsflow-mcp` from start to finish. That tests the skill, Kokoro and `flow_to_remotion`.
 - Review the whole server and the skill after that.
 - Test label-trace on a product that has a label. The other recipes stay as they are.

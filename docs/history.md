@@ -875,3 +875,5 @@
      again. And Nano Banana 3, refused at 13:50, drew again at 14:43 while batches were still sent to 2.1 until midnight:
      the allowance covers the last 24 hours. A refusal now counts for one hour, or until 3 draws an image.
   A driver test failed in the full run only: two tests saved under the same scene numbers.
+- COMMAND RENAMED (2026-12-13): the skill is /higgsflow-mcp, in skills/higgsflow-mcp. The server name in app settings, the
+  ~/.flow-mcp and ~/flow-mcp-out folders and the flow_* tools keep their names.

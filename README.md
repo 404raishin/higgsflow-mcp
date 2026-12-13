@@ -27,7 +27,7 @@ New here? [GETTING-STARTED.md](GETTING-STARTED.md) takes you from nothing to you
 Built on top of [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) with Higgsfield-style presets, Remotion export,
 multi-process safety, driver accuracy fixes, and an automated test suite:
 
-- **Higgsfield-style presets, Cinema Studio optics, Remotion & directing skill:** 104 presets in `flow_techniques` (18 product-video recipes + shared start frame, 16 camera angles, 16 lighting looks, 6 style/color looks, 22 camera moves including `dolly-in`/`dolly-out`/`crane-down`/`orbit-left`/`orbit-right`/`dutch-push`/`rack-focus`/`snorricam`, transitions, and image commands), orthogonal multi-preset stacking (`technique` + `angle` + `light` + `look`), structured Cinema Studio `cinema` controls (camera body, lens, focal length, aperture), `silent` video toggle, `flow_to_remotion`, `flow_contact_sheet` (zero-credit frame inspection), and the `/flow-mcp` directing skill (`npm run install-skills`).
+- **Higgsfield-style presets, Cinema Studio optics, Remotion & directing skill:** 104 presets in `flow_techniques` (18 product-video recipes + shared start frame, 16 camera angles, 16 lighting looks, 6 style/color looks, 22 camera moves including `dolly-in`/`dolly-out`/`crane-down`/`orbit-left`/`orbit-right`/`dutch-push`/`rack-focus`/`snorricam`, transitions, and image commands), orthogonal multi-preset stacking (`technique` + `angle` + `light` + `look`), structured Cinema Studio `cinema` controls (camera body, lens, focal length, aperture), `silent` video toggle, `flow_to_remotion`, `flow_contact_sheet` (zero-credit frame inspection), and the `/higgsflow-mcp` directing skill (`npm run install-skills`).
 - **Smart image tiering, daily-limit auto-fallback & model normalization (`src/usage.ts`, `src/flow/`):** strips emoji prefixes (`🍌`) when matching Flow models across Composer and Agent mode; routes drafts, angle/light exploration, and agent batches to `Nano Banana 2.1` while reserving `Nano Banana 3` for hero/product/character frames; automatically falls back from `Nano Banana 3` to `Nano Banana 2.1` (including clicking Flow Agent's inline switch button) when the daily allowance runs out, and tracks daily image counts in `flow_status` (`image_usage`).
 - **Flow driver accuracy & E2E audit fixes (`src/flow/`, `src/chrome.ts`, `src/presenter.ts`):** tracks new results by screen position (`newTiles` LCS alignment, `topmost`, sorted `scanGrid`); fixes `flow_character_edit` fast-fail limit detection and uploaded-image portrait saving, `flow_continue` docked agent composer prompt targeting and stage progress, `flow_edit` progress stages, `flow_download` image naming (`image-NN`), `flow_presenter` `shrink` transition PTS alignment (no solid-color ring flash), and `flow_to_remotion` `import type React`.
 - **Window lock, queue, error hygiene & multi-process safety (`src/core.ts`, `src/queue.ts`, `src/errors.ts`, `src/server.ts`, `src/remote.ts`):** FIFO Flow window lock; pins `job.project` across `flow_new_project` and scopes default `flow_retry()` to the currently open project; reports `credits: 0` + `quoted_credits` on `max_credits` rejections; skips pacing cooldown on pre-submit failures; strips Playwright ANSI codes and verbose call logs globally; hardens `jobs.json` and `/media` streaming; adds double-voice warning in `flow_assemble`.
@@ -108,8 +108,8 @@ this one beside them:
 { "mcpServers": { "flow": { "command": "node", "args": ["/absolute/path/to/higgsflow-mcp/dist/index.js"] } } }
 ```
 
-To also enable the `/flow-mcp` directing skill in Antigravity, copy `skills/flow-mcp/` into
-`~/.gemini/config/skills/flow-mcp/`.
+To also enable the `/higgsflow-mcp` directing skill in Antigravity, copy `skills/higgsflow-mcp/` into
+`~/.gemini/config/skills/higgsflow-mcp/`.
 
 **OpenCode**: register globally with the CLI:
 
@@ -117,7 +117,7 @@ To also enable the `/flow-mcp` directing skill in Antigravity, copy `skills/flow
 opencode mcp add --global flow -- node /absolute/path/to/higgsflow-mcp/dist/index.js
 ```
 
-You can also copy `skills/flow-mcp/` into `~/.config/opencode/skills/flow-mcp/` to enable the directing skill.
+You can also copy `skills/higgsflow-mcp/` into `~/.config/opencode/skills/higgsflow-mcp/` to enable the directing skill.
 
 **Codex**: add to `~/.codex/config.toml` (on Windows, `%USERPROFILE%\.codex\config.toml`):
 
@@ -144,9 +144,9 @@ back. Everything after that is plain English; you never type tool names.
 
 ---
 
-## Directing skill (`/flow-mcp`) & presets
+## Directing skill (`/higgsflow-mcp`) & presets
 
-The repo ships a directing skill in `skills/flow-mcp/` that turns your AI assistant into a video director: it plans
+The repo ships a directing skill in `skills/higgsflow-mcp/` that turns your AI assistant into a video director: it plans
 the shot list first, proves the look with free Nano Banana 3 stills, quotes the credits before spending, and finishes
 the cut in Remotion or FFmpeg.
 
@@ -156,19 +156,19 @@ Install or sync it to Claude Code, Antigravity, and OpenCode in one command:
 npm run install-skills
 ```
 
-(This copies `skills/flow-mcp/` to `~/.claude/skills/flow-mcp/`, `~/.gemini/config/skills/flow-mcp/`, and
-`~/.config/opencode/skills/flow-mcp/` plus `~/.config/opencode/commands/flow-mcp.md`.)
+(This copies `skills/higgsflow-mcp/` to `~/.claude/skills/higgsflow-mcp/`, `~/.gemini/config/skills/higgsflow-mcp/`, and
+`~/.config/opencode/skills/higgsflow-mcp/` plus `~/.config/opencode/commands/higgsflow-mcp.md`. The command was `/flow-mcp` before; the script takes the old copy away.)
 
-Invoke it with `/flow-mcp <mode> <brief>` (or just describe what you want):
+Invoke it with `/higgsflow-mcp <mode> <brief>` (or just describe what you want):
 
 | Mode | What it makes | Example |
 |---|---|---|
-| `product` | Product ad from a product photo (clean free start frame + 18 Higgsfield-style motion recipes) | `/flow-mcp product 15s 9:16 ad from C:\path\bottle.png` |
-| `ugc` | Talking presenter ad about a product | `/flow-mcp ugc 15s testimonial for my coffee mug` |
-| `cartoon` | Cartoon ad or short with a consistent character across shots | `/flow-mcp cartoon 20s short about a sleepy cat barista` |
-| `story` | Multi-shot short film with chained continuity | `/flow-mcp story 30s cyberpunk rain chase` |
-| `images` | Free stills only — storyboards, product angles, lighting tests (0 credits) | `/flow-mcp images 4 studio angles + lighting tests of product.png` |
-| `edit` | Finish existing clips with Remotion, `flow_presenter`, voice-over, subtitles, or FFmpeg join | `/flow-mcp edit finish my clips in Remotion with subtitles` |
+| `product` | Product ad from a product photo (clean free start frame + 18 Higgsfield-style motion recipes) | `/higgsflow-mcp product 15s 9:16 ad from C:\path\bottle.png` |
+| `ugc` | Talking presenter ad about a product | `/higgsflow-mcp ugc 15s testimonial for my coffee mug` |
+| `cartoon` | Cartoon ad or short with a consistent character across shots | `/higgsflow-mcp cartoon 20s short about a sleepy cat barista` |
+| `story` | Multi-shot short film with chained continuity | `/higgsflow-mcp story 30s cyberpunk rain chase` |
+| `images` | Free stills only — storyboards, product angles, lighting tests (0 credits) | `/higgsflow-mcp images 4 studio angles + lighting tests of product.png` |
+| `edit` | Finish existing clips with Remotion, `flow_presenter`, voice-over, subtitles, or FFmpeg join | `/higgsflow-mcp edit finish my clips in Remotion with subtitles` |
 
 **104 built-in presets (`flow_techniques`) + Cinema Studio optics:** 18 Higgsfield-style product-video recipes
 (`recipe-*`) plus `img-product-start-frame`, 16 camera angles (`angle-*`), 16 lighting looks (`light-*`), 6 style/color

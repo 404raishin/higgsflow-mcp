@@ -14,4 +14,4 @@ Read [CLAUDE.md](CLAUDE.md) first. Its rules and its map of Flow's page apply to
 - **Language:** files, code and commit messages are in English. The repository is public, so keep personal paths, names
   and keys out of it.
 
-The skill that uses these tools is [skills/flow-mcp/SKILL.md](skills/flow-mcp/SKILL.md).
+The skill that uses these tools is [skills/higgsflow-mcp/SKILL.md](skills/higgsflow-mcp/SKILL.md).
