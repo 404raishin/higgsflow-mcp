@@ -80,8 +80,9 @@ Do not draw anything before the user approves. Short and plain, in the user's la
 3. **Look:** one backdrop, one light, one way of standing or hanging, the same for every picture.
 4. **Layout:** only for `apart`: where each part goes and why.
 5. **Risks:** print nobody can read, missing sides, parts that may come out wrong, and how each will be checked.
-6. **Cost:** 0 credits, but Nano Banana 3 draws about 75 pictures at 2k in 24 hours. Give the number: the pictures, plus
-   about as many again for redos. `flow_status` shows how many were used.
+6. **Cost:** 0 credits, but Nano Banana 3 draws about 70 pictures at 2k in 24 hours. Give the number: the pictures, plus
+   about as many again for redos. `flow_status` shows how many were used; if fewer are left than the set needs, say that
+   the rest comes the next day.
 
 Ask once. One yes covers the list and its redos; more pictures than listed need a new yes.
 
@@ -112,8 +113,14 @@ angle is already right, with the rules in [images.md](images.md#retouching-one-p
 Default for every product: plain seamless light grey backdrop, one large softbox from the upper left, gentle fill from the
 right, thin rim light along the edges, soft natural shadow, neutral white balance.
 
-Say how the product is supported, with the same words in every scene: hanging flat against the backdrop, or standing on a
-seamless surface. Left open, half of a set hangs and half stands.
+Say how the product is supported, with the same words in every scene. Left open, half of a set hangs and half stands.
+
+- Something that hangs on a wall, or has no natural base: "The product floats in the air a little in front of the backdrop,
+  with no support: no floor, table, wall line or horizon is seen, only a faint soft shadow on the backdrop behind it."
+- Something that stands: on a seamless surface of the backdrop's colour.
+
+Flow draws products larger than asked. Add: "The camera stands further back: the product takes up only the middle two thirds
+of the picture, with wide empty backdrop on all four sides."
 
 Change the default only where the material needs it:
 
@@ -151,7 +158,9 @@ size; equal gaps; the whole group centred as one block, not only its biggest par
    - small marks: anything readable in the result must be readable in a photo;
    - nothing added, no dirt copied, same support and backdrop as the others.
 2. Redo only what fails, and change the prompt first: the same words fail the same way.
-3. **Marks nobody can read** come out as invented letters. Give a close-up. Without one, tell the user, and leave the marks
+3. **Marks nobody can read** come out as invented letters. Give a close-up. Moulded marks in the part's own colour, barely
+   visible in real life, stay faint when the prompt says "tiny faint moulded marks, black on black, that can hardly be
+   seen: no readable letters there". Without one, tell the user, and leave the marks
    out only if they agree: the real product does have them.
 4. If the daily allowance runs out, later pictures come from Nano Banana 2.1 in 1k and small print suffers. Stop and go on
    the next day rather than mix the two in one set.
