@@ -10,6 +10,7 @@ import { HOME_DIR } from "./chrome.js";
 import { OUTPUT_ROOT, schemas, type Core } from "./core.js";
 import { cleanError } from "./errors.js";
 import { safeName } from "./files.js";
+import { keepTask, type Task, TASK_ID } from "./tasks.js";
 
 export const PORT = Number(process.env.FLOW_MCP_PORT ?? 8787);
 export const TOKEN_FILE = join(HOME_DIR, "token");
@@ -136,7 +137,19 @@ export async function startServer(
         const raw = (await readBody(req, 1024 * 1024)).toString() || "{}";
         const schema = (schemas as Record<string, z.ZodTypeAny>)[method];
         const args = schema ? schema.parse(JSON.parse(raw)) : undefined;
-        return json(res, 200, await (core[method] as (a: unknown) => Promise<unknown>)(args));
+        const work = (core[method] as (a: unknown) => Promise<unknown>)(args);
+        // Kept on disk as well: the process that asked may be gone by the time a slow answer is ready.
+        const [id, tool] = String(req.headers["x-flow-task"] ?? "").split(" ");
+        if (TASK_ID.test(id)) {
+          const task: Task = { task_id: id, tool: tool ?? method, started: new Date().toISOString(), status: "running", pid: process.pid };
+          keepTask(task);
+          const result = await work.catch((err) => {
+            keepTask({ ...task, status: "failed", error: cleanError(err) });
+            throw err;
+          });
+          keepTask({ ...task, status: "done", result });
+        }
+        return json(res, 200, await work);
       }
       json(res, 404, { error: "Not found." });
     } catch (err) {

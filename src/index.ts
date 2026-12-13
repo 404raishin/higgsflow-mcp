@@ -7,6 +7,7 @@ import { cleanError } from "./errors.js";
 import { PLAYBOOK } from "./playbook.js";
 import { RemoteCore } from "./remote.js";
 import { PORT, startServer } from "./server.js";
+import { currentTask, dropTask, keepTask, keptTasks, readTask, type Task, TASK_ID } from "./tasks.js";
 
 const local = new LocalCore();
 let role: "owner" | "client" | "none" = "none";
@@ -105,11 +106,11 @@ const reply = async (work: Promise<unknown>, extra: object = {}): Promise<ToolRe
 // FLOW_MCP_PATIENCE_MS lowers it for an app with a shorter limit (and lets a test reach the slow path quickly).
 const PATIENCE_MS = Number(process.env.FLOW_MCP_PATIENCE_MS ?? 45_000);
 const WAIT_MS = Math.max(5_000, PATIENCE_MS - 5_000);
-type Task = { task_id: string; tool: string; started: string; status: "running" | "done" | "failed"; result?: unknown; error?: string };
 const tasks = new Map<string, Task>();
 
-const patient = async (tool: string, work: Promise<unknown>): Promise<unknown> => {
-  const task: Task = { task_id: `task-${randomUUID().slice(0, 8)}`, tool, started: new Date().toISOString(), status: "running" };
+const patient = async (tool: string, start: () => Promise<unknown>): Promise<unknown> => {
+  const task: Task = { task_id: `task-${randomUUID().slice(0, 8)}`, tool, started: new Date().toISOString(), status: "running", pid: process.pid };
+  const work = currentTask.run({ id: task.task_id, tool }, start);
   const settled = work.then(
     (result) => {
       task.status = "done";
@@ -124,32 +125,47 @@ const patient = async (tool: string, work: Promise<unknown>): Promise<unknown> =
   const late = new Promise<"late">((r) => (timer = setTimeout(() => r("late"), PATIENCE_MS)));
   const first = await Promise.race([settled.then(() => "settled" as const), late]);
   clearTimeout(timer);
-  if (first === "settled") return work;
+  if (first === "settled") {
+    dropTask(task.task_id);
+    return work;
+  }
   tasks.set(task.task_id, task);
+  // The owner process keeps its own record of the work it does for this one; an older owner does not.
+  if (!readTask(task.task_id)) keepTask(task);
+  void settled.then(() => keepTask(task));
   return {
     still_working: true,
     task_id: task.task_id,
-    note: `Flow is still on it - this is not a failure. Call flow_wait with job_ids ["${task.task_id}"] for the result, and do not call ${tool} again: the work has not stopped.`,
+    note: `Still being done - this is not a failure. Call flow_wait with job_ids ["${task.task_id}"] for the result, also after a restart, and do not call ${tool} again: the work has not stopped.`,
   };
 };
 
 // Task ids are answered from here, queued job ids by the queue; either way the call comes back inside the app's limit.
 async function waitFor({ job_ids, timeout_seconds }: { job_ids?: string[]; timeout_seconds: number }): Promise<unknown> {
   const deadline = Date.now() + Math.min(timeout_seconds * 1000, WAIT_MS);
-  const isTask = (id: string) => tasks.has(id) || id.startsWith("task-");
+  const isTask = (id: string) => id.startsWith("task-");
   const mine = (job_ids ?? []).filter(isTask);
   const jobs = job_ids?.filter((id) => !isTask(id));
-  while (Date.now() < deadline && mine.some((id) => tasks.get(id)?.status === "running")) await new Promise((r) => setTimeout(r, 1000));
-  // A task id this process never issued belongs to a tool process that has since restarted: its answer is gone, but the
-  // work may well have happened, so say that instead of reporting it finished.
-  const done = mine.map(
-    (id) =>
-      tasks.get(id) ?? {
+  // A task this process never started was started by an earlier one: its answer is on disk.
+  const look = (id: string) => tasks.get(id) ?? readTask(id);
+  while (Date.now() < deadline && mine.some((id) => look(id)?.status === "running")) await new Promise((r) => setTimeout(r, 1000));
+  const done = mine.map((id): Partial<Task> => {
+    const task = look(id);
+    if (!task)
+      return {
         task_id: id,
         status: "unknown",
-        note: "This tool restarted since that call, so its answer is lost. Check Flow (flow_assets, flow_characters) for what it did before running it again.",
-      },
-  );
+        note: `No answer is kept under this id (${TASK_ID.test(id) ? "answers are kept for two days" : "it is not a task id"}). Check Flow (flow_assets, flow_characters) for what the call did before running it again.`,
+      };
+    if (task.status !== "running" && !task.collected) {
+      const taken = { ...task, collected: true };
+      if (tasks.has(id)) tasks.set(id, taken);
+      if (task.status !== "stopped") keepTask(taken);
+      else dropTask(id);
+    }
+    const { pid, collected, ...answer } = task;
+    return answer;
+  });
   const tasksFinished = done.every((t) => t.status !== "running" && t.status !== "unknown");
   if (mine.length && !jobs?.length) return { finished: tasksFinished, tasks: done };
   const left = Math.max(5, Math.floor((deadline - Date.now()) / 1000));
@@ -166,12 +182,14 @@ server.registerTool(
     inputSchema: schemas.status,
     annotations: { readOnlyHint: true, openWorldHint: true },
   },
-  (args) =>
-    reply(core.status(args), {
+  (args) => {
+    const waiting = keptTasks().filter((t) => !t.collected);
+    return reply(core.status(args), {
       studio,
       ...(args.playbook ? { playbook: PLAYBOOK } : {}),
-      ...(tasks.size ? { slow_calls: [...tasks.values()].map(({ result, ...t }) => t) } : {}),
-    }),
+      ...(waiting.length ? { slow_calls: waiting.map(({ task_id, tool, started, status }) => ({ task_id, tool, started, status })) } : {}),
+    });
+  },
 );
 
 server.registerTool(
@@ -239,7 +257,7 @@ server.registerTool(
     inputSchema: schemas.assets,
     annotations: { readOnlyHint: true, openWorldHint: true },
   },
-  (args) => reply(patient("flow_assets", core.assets(args))),
+  (args) => reply(patient("flow_assets", () => core.assets(args))),
 );
 
 server.registerTool(
@@ -251,7 +269,7 @@ server.registerTool(
     inputSchema: schemas.download,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   },
-  (args) => reply(patient("flow_download", core.download(args))),
+  (args) => reply(patient("flow_download", () => core.download(args))),
 );
 
 server.registerTool(
@@ -299,7 +317,7 @@ server.registerTool(
     inputSchema: schemas.continue_shot,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   },
-  (args) => reply(patient("flow_continue", core.continue_shot(args))),
+  (args) => reply(patient("flow_continue", () => core.continue_shot(args))),
 );
 
 server.registerTool(
@@ -311,7 +329,7 @@ server.registerTool(
     inputSchema: schemas.trash,
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   },
-  (args) => reply(patient("flow_trash", core.trash(args))),
+  (args) => reply(patient("flow_trash", () => core.trash(args))),
 );
 
 server.registerTool(
@@ -323,7 +341,7 @@ server.registerTool(
     inputSchema: schemas.character,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   },
-  (args) => reply(patient("flow_character", core.character(args))),
+  (args) => reply(patient("flow_character", () => core.character(args))),
 );
 
 server.registerTool(
@@ -335,7 +353,7 @@ server.registerTool(
     inputSchema: schemas.character_edit,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   },
-  (args) => reply(patient("flow_character_edit", core.character_edit(args))),
+  (args) => reply(patient("flow_character_edit", () => core.character_edit(args))),
 );
 
 server.registerTool(
@@ -346,7 +364,7 @@ server.registerTool(
     inputSchema: schemas.new_project,
     annotations: { openWorldHint: true },
   },
-  (args) => reply(patient("flow_new_project", core.new_project(args))),
+  (args) => reply(patient("flow_new_project", () => core.new_project(args))),
 );
 
 server.registerTool(
@@ -357,7 +375,7 @@ server.registerTool(
     inputSchema: schemas.characters,
     annotations: { readOnlyHint: true, openWorldHint: true },
   },
-  () => reply(patient("flow_characters", core.characters())),
+  () => reply(patient("flow_characters", () => core.characters())),
 );
 
 server.registerTool(
@@ -386,7 +404,7 @@ server.registerTool(
     inputSchema: schemas.narrate,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   },
-  (args) => reply(patient("flow_narrate", core.narrate(args))),
+  (args) => reply(patient("flow_narrate", () => core.narrate(args))),
 );
 
 server.registerTool(
@@ -409,7 +427,7 @@ server.registerTool(
     inputSchema: schemas.assemble,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
-  (args) => reply(patient("flow_assemble", core.assemble(args))),
+  (args) => reply(patient("flow_assemble", () => core.assemble(args))),
 );
 
 server.registerTool(
@@ -421,7 +439,7 @@ server.registerTool(
     inputSchema: schemas.transcribe,
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
-  (args) => reply(patient("flow_transcribe", core.transcribe(args))),
+  (args) => reply(patient("flow_transcribe", () => core.transcribe(args))),
 );
 
 server.registerTool(
@@ -433,7 +451,7 @@ server.registerTool(
     inputSchema: schemas.captions,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
-  (args) => reply(patient("flow_captions", core.captions(args))),
+  (args) => reply(patient("flow_captions", () => core.captions(args))),
 );
 
 server.registerTool(
@@ -445,7 +463,7 @@ server.registerTool(
     inputSchema: schemas.vertical,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
-  (args) => reply(patient("flow_vertical", core.vertical(args))),
+  (args) => reply(patient("flow_vertical", () => core.vertical(args))),
 );
 
 server.registerTool(
@@ -457,7 +475,7 @@ server.registerTool(
     inputSchema: schemas.presenter,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
-  (args) => reply(patient("flow_presenter", core.presenter(args))),
+  (args) => reply(patient("flow_presenter", () => core.presenter(args))),
 );
 
 server.registerTool(
@@ -469,7 +487,7 @@ server.registerTool(
     inputSchema: schemas.remotion,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
-  (args) => reply(patient("flow_to_remotion", core.remotion(args))),
+  (args) => reply(patient("flow_to_remotion", () => core.remotion(args))),
 );
 
 server.registerTool(

@@ -6,6 +6,7 @@ import { HOME_DIR } from "./chrome.js";
 import { assembleHere, captionPreviewHere, captionSetupHere, captionsHere, contactSheetHere, narrateHere, presenterHere, remotionHere, verticalHere, techniquesHere, transcribeHere, voicesHere, type Core, type LocalCore } from "./core.js";
 import { stageCopy } from "./flow.js";
 import { PORT, TOKEN_FILE, startServer } from "./server.js";
+import { currentTask } from "./tasks.js";
 import { previewVertical } from "./vertical.js";
 
 // The owner process may not be allowed to read the folders macOS protects per app (Claude Desktop's own flow-mcp got
@@ -135,9 +136,10 @@ async function checkHealth(): Promise<void> {
 
 async function post(method: string, args: unknown): Promise<unknown> {
   await checkHealth();
+  const task = currentTask.getStore();
   const { status, raw } = await requestJson(`/api/${method}`, {
     method: "POST",
-    headers: { "content-type": "application/json", "x-flow-token": readToken() },
+    headers: { "content-type": "application/json", "x-flow-token": readToken(), ...(task ? { "x-flow-task": `${task.id} ${task.tool}` } : {}) },
     body: JSON.stringify(args ?? {}),
   });
   let data: { error?: string };
