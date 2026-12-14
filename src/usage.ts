@@ -6,6 +6,8 @@ const USAGE_FILE = join(HOME_DIR, "usage.json");
 
 export const NB3_LABEL = "Nano Banana 3";
 export const NB21_LABEL = "Nano Banana 2.1";
+// Upscales cost no credits either, and have a daily limit of their own.
+const UPSCALES = { image: "Image upscale", video: "Video upscale" };
 
 interface UsageStore {
   log: { at: number; model: string; images: number }[];
@@ -100,13 +102,25 @@ export function recordImageUsage(model?: string, count = 1): void {
   persistStore(store);
 }
 
+export function recordUpscale(kind: keyof typeof UPSCALES, count = 1): void {
+  const store = loadStore();
+  store.log.push({ at: Date.now(), model: UPSCALES[kind], images: count });
+  persistStore(store);
+}
+
 export function getImageUsage() {
   const store = loadStore();
   const models: Record<string, number> = {};
-  for (const e of store.log) models[e.model] = (models[e.model] ?? 0) + e.images;
+  const upscales = { image: 0, video: 0 };
+  for (const e of store.log) {
+    if (e.model === UPSCALES.image) upscales.image += e.images;
+    else if (e.model === UPSCALES.video) upscales.video += e.images;
+    else models[e.model] = (models[e.model] ?? 0) + e.images;
+  }
   return {
-    period: "last 24 hours, images made with this tool only",
+    period: "last 24 hours, made with this tool only",
     models,
+    upscales,
     nb3_exhausted: isNb3Exhausted(),
     limits: {
       nano_banana_3: "~150/day (1K) or ~75/day (native 2K); background removal and object extraction share this pool",

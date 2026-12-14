@@ -172,6 +172,7 @@ test("a batch whose model runs out half-way finishes on Nano Banana 2.1, and eve
   const { readFileSync } = await import("node:fs");
   const scenes = ["a copper kettle steaming", "a wooden rowing boat", "a striped beach towel", "a glass chess set"];
   await project({ tiles: [{ title: "Old picture", kind: "image" }], left: { "🍌 Nano Banana 3": 2 } });
+  const started = Date.now();
   const { error, saved, job } = await run({ type: "image", agent_scenes: scenes, download_quality: "upscaled", max_credits: 0, prompt: "batch", file_stem: "scene-51" });
   assert.equal(error, undefined);
   assert.deepEqual(saved, Object.fromEntries(scenes.map((s, i) => [`scene-${51 + i}.jpeg`, `upscaled: ${s}`])));
@@ -179,8 +180,9 @@ test("a batch whose model runs out half-way finishes on Nano Banana 2.1, and eve
   assert.match(job.note, /Fell back from Nano Banana 3/);
   const usage = JSON.parse(readFileSync(`${process.env.HIGGSFLOW_MCP_HOME}/usage.json`, "utf8"));
   assert.ok(Date.now() - usage.nb3_refused_at < 10 * 60_000, "the limit is remembered");
-  // Earlier batches in this file count too, so compare with what is on disk for this one: 2 from each model.
-  assert.equal(usage.models["Nano Banana 2.1"], 2);
+  // Earlier batches in this file count too, so only this one's are looked at: 2 from each model, each enlarged once.
+  const counted = (model) => usage.log.filter((e) => e.at >= started && e.model === model).reduce((sum, e) => sum + e.images, 0);
+  assert.deepEqual(["Nano Banana 3", "Nano Banana 2.1", "Image upscale"].map(counted), [2, 2, 4]);
 });
 
 const spent = { "🍌 Nano Banana 3": 0 };

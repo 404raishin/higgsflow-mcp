@@ -9,6 +9,7 @@ import { extractZip } from "../platform.js";
 import type { Job } from "../queue.js";
 import { cssEscape, findAsset, type FlowAsset, hoverTile, lettersOnly, matchingTiles, MEDIA_UUID, scrollToTop, tileOf, topmost } from "./grid.js";
 import { ensureProjectGrid, pause, projectPage } from "./page.js";
+import { recordUpscale } from "../usage.js";
 
 export type DownloadQuality = "original" | "upscaled";
 
@@ -157,6 +158,7 @@ export async function downloadTile(
   const before = downloadsNow();
   let lastError: unknown;
   for (let attempt = 0; attempt < 3; attempt++) {
+    let enlarged = false;
     try {
       const tile = await resolve();
       // Flow only shows a tile's toolbar for a real pointer move over it - Playwright's hover() does not trigger it.
@@ -177,8 +179,8 @@ export async function downloadTile(
       const original = page.getByRole("menuitem", { name: /original/i }).first();
       if (await original.waitFor({ state: "visible", timeout: 3000 }).then(() => true, () => false)) {
         const upscaled = page.locator('[role="menuitem"]:not([aria-disabled="true"]):not([disabled])').filter({ hasText: /upscaled/i }).first();
-        const wanted = quality === "upscaled" && (await upscaled.isVisible().catch(() => false)) ? upscaled : original;
-        await wanted.click();
+        enlarged = quality === "upscaled" && (await upscaled.isVisible().catch(() => false));
+        await (enlarged ? upscaled : original).click();
       }
       // Upscales are rendered on demand, so they can take minutes to appear.
       const file = await waitForDownloadedFile(page, before, quality === "upscaled" ? 600_000 : 180_000, which);
@@ -188,6 +190,7 @@ export async function downloadTile(
       else {
         saved = [keepTake(file, `${targetStem}${kind}`)];
       }
+      if (enlarged) recordUpscale(/\.(mp4|webm|mov)$/i.test(saved[0] ?? "") ? "video" : "image", saved.length);
       await page.keyboard.press("Escape");
       await scrollToTop(page);
       return saved;

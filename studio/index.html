@@ -1395,9 +1395,9 @@ $("#tidy").onclick = async () => {
 };
 // Images cost no credits but every model has a limit for 24 hours. It differs by plan, so only the count is shown.
 function renderImageUse(u) {
-  const made = Object.entries({ "Nano Banana 3": 0, "Nano Banana 2.1": 0, ...u?.models });
+  const made = Object.entries({ "Nano Banana 3": 0, "Nano Banana 2.1": 0, ...u?.models, "2K image upscales": u?.upscales?.image ?? 0, "1080p video upscales": u?.upscales?.video ?? 0 });
   $("#imgUse").hidden = !u;
-  $("#imgUse").innerHTML = `<b>Images made, last 24 hours</b>${made.map(([name, n]) => `<div class="made24"><span>${esc(name)}</span><span>${n}</span></div>`).join("")}${u?.nb3_exhausted ? `<p class="empty">Nano Banana 3 has reached its limit, so new images use Nano Banana 2.1 for now.</p>` : ""}`;
+  $("#imgUse").innerHTML = `<b>Used in the last 24 hours</b>${made.map(([name, n]) => `<div class="made24"><span>${esc(name)}</span><span>${n}</span></div>`).join("")}${u?.nb3_exhausted ? `<p class="empty">Nano Banana 3 has reached its limit, so new images use Nano Banana 2.1 for now.</p>` : ""}`;
 }
 function renderStatus(st) {
   const f = st.flow, active = st.jobs.some((j) => j.status === "running" || j.status === "queued");

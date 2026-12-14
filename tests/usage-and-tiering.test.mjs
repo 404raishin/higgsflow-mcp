@@ -13,6 +13,7 @@ import {
   NB21_LABEL,
   normalizeModelName,
   recordImageUsage,
+  recordUpscale,
   resetUsageMemoryForTest,
   resolveImageModel,
   shouldFallBack,
@@ -92,13 +93,18 @@ test("images are counted over the last 24 hours, across midnight and a restart",
     at(100); // everything other tests recorded has run out
     assert.deepEqual(getImageUsage().models, {});
     recordImageUsage("Nano Banana 3", 3);
+    recordUpscale("image", 2);
     at(110);
+    recordUpscale("image");
+    recordUpscale("video");
     recordImageUsage("Nano Banana 2.1", 10);
     recordImageUsage("Nano Banana 3", 4);
     resetUsageMemoryForTest(); // a restart reads it back from disk
     assert.deepEqual(getImageUsage().models, { "Nano Banana 3": 7, "Nano Banana 2.1": 10 });
+    assert.deepEqual(getImageUsage().upscales, { image: 3, video: 1 });
     at(125);
     assert.deepEqual(getImageUsage().models, { "Nano Banana 3": 4, "Nano Banana 2.1": 10 });
+    assert.deepEqual(getImageUsage().upscales, { image: 1, video: 1 });
   } finally {
     Date.now = now;
     resetUsageMemoryForTest();
