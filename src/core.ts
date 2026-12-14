@@ -11,14 +11,13 @@ import { previewVertical, vertical } from "./vertical.js";
 import { toRemotion } from "./remotion.js";
 import { contactSheet, isContactSheet } from "./inspect.js";
 import { CLASSIC_ASPECTS, IMAGE_ASPECTS, characterLook, currentTitle, createCharacter, createProject, downloadAsset, downloadCollection, trashAsset, editCharacter, getFlowState, listCollection, listAssets, forgetCharacter, listCharacters, rememberCharacter, runJob } from "./flow.js";
-import { HOME_DIR, openProject, projectRoot } from "./chrome.js";
+import { HOME_DIR, openProject, OUTPUT_ROOT, projectRoot } from "./chrome.js";
 import { keepTake, safeName } from "./files.js";
 import { cropPhoto, framePhotos } from "./photo.js";
 import { JobQueue, saveJobs, type Job, type SceneParams } from "./queue.js";
 import { BIN, COMPUTER, moveToBin } from "./platform.js";
 import { CINEMA_APERTURES, CINEMA_CAMERAS, CINEMA_LENSES, cinemaPhrase, resolveTechniques, TECHNIQUES } from "./techniques.js";
 import { getImageUsage, resolveImageModel } from "./usage.js";
-import { OUTPUT_ROOT } from "./names.js";
 
 export { OUTPUT_ROOT };
 // Clips this tool renamed in Flow (<project>-scene-01, <project>-edit-02...): not an untracked Flow continuation.

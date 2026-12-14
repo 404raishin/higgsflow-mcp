@@ -7,8 +7,8 @@ import type { Locator, Page } from "playwright-core";
 import type { Job, SceneParams } from "../queue.js";
 import { normalizeModelName } from "../usage.js";
 import { scrollToTop } from "./grid.js";
+import { OUTPUT_ROOT } from "../chrome.js";
 import { clearBackdrops, pause } from "./page.js";
-import { OUTPUT_ROOT } from "../names.js";
 
 export const settingsTrigger = (page: Page) => page.getByRole("button", { name: "Settings trigger" });
 

@@ -2,7 +2,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator, Page } from "playwright-core";
-import { HOME_DIR, inEnglish } from "../chrome.js";
+import { HOME_DIR, inEnglish, OUTPUT_ROOT } from "../chrome.js";
 import { cleanError } from "../errors.js";
 import { freeName, safeName } from "../files.js";
 import type { Job } from "../queue.js";
@@ -12,7 +12,6 @@ import { downloadsNow, extensionOf, useOwnDownloadDir, waitForDownloadedFile } f
 import { runGeneration } from "./generate.js";
 import { FAILURE_TEXT, hoverTile, scrollToTop } from "./grid.js";
 import { dismissOverlays, ensureProjectGrid, openProjectNav, pause, projectPage, showAllMedia } from "./page.js";
-import { OUTPUT_ROOT } from "../names.js";
 
 // A character tile's text without the Material icon names Flow renders in it ("Pip accessibility_new").
 const characterName = (text: string) => text.replace(/\b(accessibility_new|person|movie|image|videocam|mic)\b/g, "").replace(/\s+/g, " ").trim();

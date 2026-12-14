@@ -16,6 +16,8 @@ export const inEnglish = (url: string): string => {
 };
 const FLOW_HOSTS = /^https:\/\/(flow\.google\.com|labs\.google\/fx)/;
 export const HOME_DIR = setting("HOME") ?? homeFolder(".higgsflow-mcp", ".flow-mcp");
+/** Where finished films and pictures go. */
+export const OUTPUT_ROOT = setting("OUTPUT") ?? homeFolder("higgsflow-mcp-out", "flow-mcp-out");
 export const PROFILE_DIR = join(HOME_DIR, "chrome-profile");
 const CDP_PORT = Number(setting("CDP_PORT") ?? 9333);
 const CDP_URL = `http://127.0.0.1:${CDP_PORT}`;
