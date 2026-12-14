@@ -7,15 +7,8 @@ const USAGE_FILE = join(HOME_DIR, "usage.json");
 export const NB3_LABEL = "Nano Banana 3";
 export const NB21_LABEL = "Nano Banana 2.1";
 
-// What each allowance holds: Nano Banana 3 gives 150 images at 1K and half as many at 2K, so a 2K image uses two. 2.1 and
-// 2 Lite share one, 450 to 1,000 on Pro; the low end is the one to plan by.
-const ALLOWANCES = [
-  { name: NB3_LABEL, models: [NB3_LABEL], of: 150 },
-  { name: NB21_LABEL, models: [NB21_LABEL, "Nano Banana 2 Lite"], of: 450 },
-];
-
 interface UsageStore {
-  log: { at: number; model: string; images: number; used: number }[];
+  log: { at: number; model: string; images: number }[];
   /** When Flow last refused Nano Banana 3 for its limit. */
   nb3_refused_at?: number;
 }
@@ -39,7 +32,7 @@ function readStore(): UsageStore {
     const was = JSON.parse(readFileSync(USAGE_FILE, "utf8")) as Partial<UsageStore> & { models?: Record<string, number> };
     // Until 2026-12-14 the file held one count per calendar day, with no times: those count from when it was written.
     const at = statSync(USAGE_FILE).mtimeMs;
-    const log = was.log ?? Object.entries(was.models ?? {}).map(([model, images]) => ({ at, model, images, used: images }));
+    const log = was.log ?? Object.entries(was.models ?? {}).map(([model, images]) => ({ at, model, images }));
     return { log, nb3_refused_at: Number(was.nb3_refused_at) || undefined };
   } catch {
     return { log: [] }; // an unreadable file: start counting afresh
@@ -98,12 +91,11 @@ export function resetUsageMemoryForTest(): void {
   memoryStore = undefined;
 }
 
-// Flow starts Nano Banana 3 on 2K, so an image counts as two unless 1K was asked for.
-export function recordImageUsage(model?: string, count = 1, resolution?: string): void {
+export function recordImageUsage(model?: string, count = 1): void {
   if (count <= 0) return;
   const store = loadStore();
   const key = canonicalImageModel(model);
-  store.log.push({ at: Date.now(), model: key, images: count, used: key === NB3_LABEL && resolution !== "1k" ? 2 * count : count });
+  store.log.push({ at: Date.now(), model: key, images: count });
   if (key === NB3_LABEL) store.nb3_refused_at = undefined; // it draws again
   persistStore(store);
 }
@@ -115,10 +107,6 @@ export function getImageUsage() {
   return {
     period: "last 24 hours, images made with this tool only",
     models,
-    allowances: ALLOWANCES.map(({ name, models: pool, of }) => {
-      const used = store.log.filter((e) => pool.includes(e.model)).reduce((sum, e) => sum + e.used, 0);
-      return { name, used, of, left: Math.max(0, of - used) };
-    }),
     nb3_exhausted: isNb3Exhausted(),
     limits: {
       nano_banana_3: "~150/day (1K) or ~75/day (native 2K); background removal and object extraction share this pool",

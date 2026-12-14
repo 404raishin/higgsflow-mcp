@@ -204,7 +204,7 @@ body[data-roll="off"] .side{padding-bottom:24px}
 #tidy{margin-top:10px}
 #imgUse{font-size:13px;margin-bottom:16px}
 #imgUse p{margin-top:8px}
-.left24{display:flex;justify-content:space-between;gap:8px;margin:8px 0 4px;color:var(--dim)}
+.made24{display:flex;justify-content:space-between;gap:8px;margin-top:6px;color:var(--dim)}
 
 /* ---- dialogs ---- */
 dialog{margin:auto;width:min(640px,calc(100vw - 24px));max-height:86vh;border:1px solid var(--line);border-radius:18px;background:var(--pane);color:var(--text);padding:16px}
@@ -1393,15 +1393,11 @@ $("#tidy").onclick = async () => {
     poll();
   } catch (err) { toast(err.message, true); }
 };
-// Images cost no credits but every model has an allowance for 24 hours, so what is left is worth a look before a big batch.
+// Images cost no credits but every model has a limit for 24 hours. It differs by plan, so only the count is shown.
 function renderImageUse(u) {
-  $("#imgUse").hidden = !u?.allowances;
-  if (!u?.allowances) return;
-  $("#imgUse").innerHTML = `<b>Images left (24-hour limit)</b>${u.allowances.map((a) => {
-    const spent = a.name === "Nano Banana 3" && u.nb3_exhausted;
-    const left = spent ? 0 : a.left;
-    return `<div class="left24"><span>${esc(a.name)}</span><span>${spent ? "limit reached" : `about ${left} of ${a.of}`}</span></div><div class="meter"><i style="width:${(100 * left) / a.of}%"></i></div>`;
-  }).join("")}<p class="empty">${u.nb3_exhausted ? "New images use Nano Banana 2.1 for now. " : ""}A 2K image on Nano Banana 3 counts as two. Images you make in Flow yourself are not counted here.</p>`;
+  const made = Object.entries({ "Nano Banana 3": 0, "Nano Banana 2.1": 0, ...u?.models });
+  $("#imgUse").hidden = !u;
+  $("#imgUse").innerHTML = `<b>Images made, last 24 hours</b>${made.map(([name, n]) => `<div class="made24"><span>${esc(name)}</span><span>${n}</span></div>`).join("")}${u?.nb3_exhausted ? `<p class="empty">Nano Banana 3 has reached its limit, so new images use Nano Banana 2.1 for now.</p>` : ""}`;
 }
 function renderStatus(st) {
   const f = st.flow, active = st.jobs.some((j) => j.status === "running" || j.status === "queued");
