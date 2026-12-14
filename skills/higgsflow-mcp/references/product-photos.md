@@ -92,6 +92,11 @@ Ask once. One yes covers the list and its redos; more pictures than listed need 
 
 1. **Cut the photos** with `flow_crop_photo`: the product fills the picture, nothing else is in it, the print reads upright
    where the product allows. Make a close-up of the label the same way. Look at each result.
+   - Try each photo upside down too: one taken from behind the product is often the view from above once turned 180 degrees.
+   - Dirt and unit stickers get copied even when the prompt says to leave them out. Paint them over in the copy that is
+     used as reference.
+   - A part hidden in the photo of that angle comes out as another part. Add a reference that shows it.
+   - Trying out wording: draw with `model: "Nano Banana 2.1"` first, then the final set at 2k.
 2. **References, at most three per scene:** first the photo of that angle, then the close-up of the print seen there, then,
    if a side is seen at a slant, the photo of that side. Never a picture Flow drew: its mistakes are copied.
 3. **One scene per angle** with `flow_generate`: `type: "image"`, `technique: "img-product-studio"`, `quality: "hero"`,
