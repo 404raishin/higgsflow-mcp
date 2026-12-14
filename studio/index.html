@@ -201,7 +201,7 @@ body[data-roll="off"] .side{padding-bottom:24px}
 .job video,.job img.out{width:100%;max-height:420px;object-fit:contain;border-radius:10px;background:#000}
 .meter{height:4px;border-radius:9px;background:var(--field);overflow:hidden}.meter i{display:block;height:100%;background:var(--lime);transition:width .6s}
 .pacing{font-size:13px;color:var(--warn);margin-bottom:8px}
-#tidy{margin-top:10px}
+#tidy,#tidyFailed{margin-top:10px}
 #imgUse{font-size:13px;margin-bottom:16px}
 #imgUse p{margin-top:8px}
 .made24{display:flex;justify-content:space-between;gap:8px;margin-top:6px;color:var(--dim)}
@@ -515,7 +515,8 @@ dialog::backdrop{background:rgba(0,0,0,.75)}
         <h2>Monitor</h2>
         <div class="card"><div id="pacing"></div>          <div id="imgUse" hidden></div>
 <div id="jobs"><p class="empty">Nothing queued yet.</p></div>
-          <button class="btn small ghost" id="tidy" hidden title="Takes finished and cancelled jobs off this list. Files, Flow and failed jobs stay.">Tidy list</button></div>
+          <button class="btn small ghost" id="tidy" hidden title="Takes finished and cancelled jobs off this list. Files, Flow and failed jobs stay.">Tidy list</button>
+          <button class="btn small ghost" id="tidyFailed" hidden title="Takes failed jobs off this list too. They can then no longer be retried.">Clear failed</button></div>
       </section>
       <section id="galCard">
         <h2>Gallery <small>saved on <span data-place="computer">this Mac</span></small></h2>
@@ -1386,13 +1387,21 @@ $("#jobs").addEventListener("click", async (e) => {
   try { if (r) await api("retry", { job_ids: [r.dataset.retry], ...(r.dataset.cap ? { max_credits: +r.dataset.cap } : {}) }); if (c) await api("cancel", { job_id: c.dataset.cancel }); if (r || c) poll(); }
   catch (err) { toast(err.message, true); }
 });
-$("#tidy").onclick = async () => {
+// A picture or film that was deleted on this computer says so, in place of a broken image.
+$("#jobs").addEventListener("error", (e) => {
+  if (!e.target.matches("img,video,audio")) return;
+  const gone = document.createElement("p"); gone.className = "empty"; gone.textContent = "This file is no longer on this computer.";
+  e.target.replaceWith(gone);
+}, true);
+const tidy = async (include_failed) => {
   try {
-    const { cleared, kept } = await api("clear_jobs", {});
+    const { cleared, kept } = await api("clear_jobs", { include_failed });
     toast(`${cleared} job${cleared === 1 ? "" : "s"} taken off the list${kept ? `, ${kept} kept` : ""}. Your files are still there.`);
     poll();
   } catch (err) { toast(err.message, true); }
 };
+$("#tidy").onclick = () => tidy(false);
+$("#tidyFailed").onclick = () => tidy(true);
 // Images cost no credits but every model has a limit for 24 hours. It differs by plan, so only the count is shown.
 function renderImageUse(u) {
   const made = Object.entries({ "Nano Banana 3": 0, "Nano Banana 2.1": 0, ...u?.models, "2K image upscales": u?.upscales?.image ?? 0, "1080p video upscales": u?.upscales?.video ?? 0 });
@@ -1412,6 +1421,7 @@ function renderStatus(st) {
   renderImageUse(st.image_usage);
   const jobs = [...st.jobs].reverse();
   $("#tidy").hidden = !jobs.some((j) => /done|cancelled/.test(j.status) && !j.failed_scenes?.length);
+  $("#tidyFailed").hidden = !jobs.some((j) => j.status === "failed" || j.failed_scenes?.length);
   if (jobs.length && jobs[0].project) rememberFolder(jobs[0].project);
   const sig = JSON.stringify(jobs.map((j) => [j.id, j.status, j.progress, j.files.length, j.credits, j.attempts, j.failed_scenes?.length ?? 0]));
   if (sig !== renderStatus.sig) {

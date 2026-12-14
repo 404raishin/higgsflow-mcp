@@ -129,6 +129,16 @@ test("Studio panel: #s_max persists, broken chain/match stops, Cast offers 15 Fl
   await page.waitForFunction(() => /done/.test(document.querySelector("#jobs .badge")?.textContent ?? ""));
   assert.equal(generated.at(-1).max_credits, 40);
 
+  // 6c. "Clear failed" takes a failed job off the list, and a picture deleted on this computer says so.
+  await page.waitForFunction(() => document.querySelector("#tidyFailed").hidden);
+  await core.generate({ project: "dear", scenes: [{ type: "video", prompt: "a dear clip again", max_credits: 25 }] });
+  await page.evaluate(() => poll());
+  await page.waitForFunction(() => /failed/.test(document.querySelector("#jobs .badge")?.textContent ?? ""));
+  await page.click("#tidyFailed");
+  await page.waitForFunction(() => !document.querySelector("#jobs .job"));
+  await page.evaluate(() => { document.querySelector("#jobs").innerHTML = `<img class="out" src="${media("gone.jpeg")}">`; });
+  await page.locator("#jobs", { hasText: "This file is no longer on this computer." }).waitFor();
+
   // 7. A wide film becomes a tall one, with a preview first, and goes on to Captions at a height that suits it.
   const film = join(home, "红狐狸", "film.mp4");
   await run(FFMPEG, ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=640x360:d=1:r=24", "-c:v", "libx264", "-pix_fmt", "yuv420p", film]);

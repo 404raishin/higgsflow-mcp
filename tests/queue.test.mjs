@@ -69,10 +69,11 @@ test("tidying drops finished jobs only, and never one that is still needed", asy
     saved("failed", "failed", { finishedAt: now }),
     saved("partly", "done", { finishedAt: now, failed_scenes: [3] }),
     saved("paid", "failed", { finishedAt: now, sent }),
+    saved("long ago", "failed", { finishedAt: new Date(Date.now() - 2 * 86400_000).toISOString(), sent }),
   ]);
-  assert.deepEqual(queue.clear(false), { cleared: 2, kept: 3 });
-  assert.deepEqual(queue.list().map((j) => j.id), ["failed", "partly", "paid"]);
-  assert.deepEqual(queue.clear(true), { cleared: 2, kept: 1 });
+  assert.deepEqual(queue.clear(false), { cleared: 2, kept: 4 });
+  assert.deepEqual(queue.list().map((j) => j.id), ["failed", "partly", "paid", "long ago"]);
+  assert.deepEqual(queue.clear(true), { cleared: 3, kept: 1 });
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).jobs.map((j) => j.id), ["paid"]);
 });
 

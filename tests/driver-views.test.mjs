@@ -5,6 +5,7 @@ import { basename, join } from "node:path";
 import { after, test } from "node:test";
 import { close, flow, folder, look, onDisk, page, project, run } from "./stand-in.mjs";
 
+const { lastProject, rememberProject } = await import("../dist/chrome.js");
 after(close);
 const text = (file) => readFileSync(file, "utf8").match(/original: .*/s)?.[0];
 const asked = (log, start) => log.filter((l) => l.startsWith(start));
@@ -166,4 +167,20 @@ test("the balance is read with no project open, from a tab of its own", async ()
   // Work still goes to the project used last, not to the one the balance was read in.
   assert.match(state.note, /11111111-1111/);
   assert.doesNotMatch((await flow.getFlowState()).note, /22222222/);
+});
+
+test("a project deleted in Flow is forgotten, one that only failed to load is not", async () => {
+  await project({});
+  const gone = "https://flow.google.com/project/33333333-3333-4333-8333-333333333333";
+  let answer = "<p>no answer</p><script>history.replaceState(0, '', '/')</script>";
+  await page.route(`${gone}*`, (route) => route.fulfill({ contentType: "text/html", body: answer }));
+  rememberProject(gone);
+  await page.goto("https://flow.google.com/");
+  await assert.rejects(flow.listCharacters(), /would not open the project/);
+  assert.equal(lastProject(), gone);
+  answer = "<script>location.replace('/404?reason=project')</script>";
+  await assert.rejects(flow.listCharacters(), /It may have been deleted/);
+  assert.equal(lastProject(), undefined);
+  assert.match((await flow.getFlowState()).hint, /no project is open/);
+  await page.unroute(`${gone}*`);
 });

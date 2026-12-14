@@ -266,7 +266,7 @@ server.registerTool(
   "flow_clear_jobs",
   {
     title: "Tidy the job list",
-    description: "Drop finished and cancelled jobs from the list that flow_status shows. Saved files and Flow itself are not touched. Queued and running jobs always stay, and so does any job whose result may still be waiting in Flow. Failed jobs stay too unless include_failed is true.",
+    description: "Drop finished and cancelled jobs from the list that flow_status shows. Saved files and Flow itself are not touched. Queued and running jobs always stay, and so does any job whose result may still be waiting in Flow. Failed jobs stay too unless include_failed is true, which also drops a result that has been waiting for more than a day.",
     inputSchema: schemas.clear_jobs,
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
   },

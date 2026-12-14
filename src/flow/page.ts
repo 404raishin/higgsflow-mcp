@@ -1,7 +1,7 @@
 // The Flow tab itself: finding and opening the project, overlays that cover it, the side menu and the account panel.
 import { basename } from "node:path";
 import type { Page } from "playwright-core";
-import { besideFlow, FLOW_URL, getFlowPage, inEnglish, lastProject, projectRoot, rememberProject, signedOut } from "../chrome.js";
+import { besideFlow, FLOW_URL, forgetProject, getFlowPage, inEnglish, lastProject, projectRoot, rememberProject, signedOut } from "../chrome.js";
 import { type Job, saveJobs, type Sent } from "../queue.js";
 import { settingsTrigger } from "./composer.js";
 import { scrollToTop } from "./grid.js";
@@ -52,7 +52,11 @@ export async function projectPage(want?: string): Promise<Page> {
   if (go !== open) {
     await page.goto(inEnglish(go), { waitUntil: "domcontentloaded" });
     await pause(page, 3000);
-    if (projectRoot(page.url()) !== go) throw new Error(`Flow would not open the project ${go}. It may have been deleted: open or create another one (flow_new_project).`);
+    if (projectRoot(page.url()) !== go) {
+      // Flow's own answer for a project that is gone. A page that merely failed to load says nothing about the project.
+      if (new URL(page.url()).pathname === "/404") forgetProject(go);
+      throw new Error(`Flow would not open the project ${go}. It may have been deleted: open or create another one (flow_new_project).`);
+    }
   }
   rememberProject(go);
   return page;

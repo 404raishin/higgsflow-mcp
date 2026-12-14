@@ -66,7 +66,7 @@ Tested on Mac and on Windows 11.
 | **Progress Watcher** | Waits and reports as each shot finishes |
 | **Cancel** | Drops something that hasn't started yet |
 | **Retry Failed** | Re-runs anything that failed, with the same settings and file names |
-| **Tidy List** | Clears finished jobs off the list. Your files and Flow itself are left alone |
+| **Tidy List** | Clears finished jobs off the list. Your files and Flow itself are left alone. **Clear Failed** takes the failed ones off as well |
 | **New Project** | Starts a fresh, empty Flow project in the Flow window, optionally with a name |
 
 ### Making things

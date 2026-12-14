@@ -50,6 +50,10 @@ export function rememberProject(url: string): void {
   mkdirSync(HOME_DIR, { recursive: true });
   writeFileSync(PROJECT_FILE, root);
 }
+/** For a project that was deleted in Flow, so that nothing keeps going back to it. */
+export function forgetProject(url: string): void {
+  if (projectRoot(url) === lastProject()) rmSync(PROJECT_FILE, { force: true });
+}
 
 // ---- The window stays out of the way ----
 // Flow works the same in a minimised window: Playwright tells the page it has the focus, and a whole image batch (hover

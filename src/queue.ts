@@ -285,7 +285,8 @@ export class JobQueue {
   }
 
   // Drops finished jobs from the list; the files they made stay. Kept: anything open, anything Flow may have charged for
-  // and that is still to be looked for (`sent`), and a finished scene that a waiting one starts from.
+  // and that is still to be looked for (`sent`; a day at most once failed jobs may go too), and a finished scene that a
+  // waiting one starts from.
   clear(failedToo: boolean): { cleared: number; kept: number } {
     const all = this.list();
     const open = all.filter((j) => j.status === "queued" || j.status === "running");
@@ -293,7 +294,8 @@ export class JobQueue {
     let cleared = 0;
     for (const job of all) {
       const unfinished = job.status === "failed" || Boolean(job.failed_scenes?.length);
-      if (open.includes(job) || job.sent || needed.has(job.id) || (unfinished && !failedToo)) continue;
+      const lookedFor = job.sent && !(failedToo && Date.now() - Date.parse(job.finishedAt ?? job.createdAt) > 86400_000);
+      if (open.includes(job) || lookedFor || needed.has(job.id) || (unfinished && !failedToo)) continue;
       this.jobs.delete(job.id);
       cleared++;
     }
