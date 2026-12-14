@@ -54,6 +54,9 @@ If the flow tools are missing, the server is not connected: tell the user to reg
 1. **Shot list.** One line per shot: what happens, camera, seconds, spoken line. Size each shot to its line (about 2.5
    words a second).
 2. **Stills first (smart image tiering).** Make exploratory storyboards, angle tests, and lighting tests on `Nano Banana 2.1` (`quality: "draft"`, or default for `flow_agent_images`) to preserve `Nano Banana 3`'s smaller daily pool (~75–150/day). Use `Nano Banana 3` (`quality: "hero"`, default for `img-product-start-frame` and `flow_character`) for final hero start frames and character portraits. If `Nano Banana 3` hits its daily limit, `higgsflow-mcp` automatically falls back to `Nano Banana 2.1`.
+   In the Claude desktop app, a picture sent from outside the session's folders shows as an empty card, whatever its type
+   or size. Before the first one, ask for access to the output folder once (`mcp__ccd_directory__request_directory`, where
+   it exists) with `output_root` from `flow_status`, then send the files themselves.
 3. **Show the plan and the price** before the first paid call: the shot list, the stills, the total credits. One yes
    covers that list; ask again only for more than it.
 4. **Generate** with `flow_generate`, all scenes of one sequence in one call, `max_credits` set just above each

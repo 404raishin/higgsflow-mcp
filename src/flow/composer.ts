@@ -257,7 +257,7 @@ export function stageCopy(file: string, dest: string): void {
 // Uploads under a unique filename so the asset can be picked unambiguously afterwards.
 // "asset:<name>" refers to something already in the Flow project (image, video, character) and skips the upload.
 // The same file used by several scenes of one project is uploaded once and reused: without this every scene added
-// another identical copy (fm-<job>-start.jpeg) to the project. Keyed by project and file content, not path: a second
+// another identical copy (fm-<job>-start.jpg) to the project. Keyed by project and file content, not path: a second
 // Claude session hands its files over under a new path each call (remote.ts handOver). In memory only: a new process
 // uploads once more, then reuses that copy.
 const uploaded = new Map<string, string>();

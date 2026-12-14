@@ -155,7 +155,7 @@ test("a batch is matched to its scenes in any alphabet, and one already there is
   const batch = { type: "image", agent_scenes: scenes, download_quality: "upscaled", max_credits: 0, prompt: "batch", file_stem: "scene-21" };
   const { error, saved } = await run(batch);
   assert.equal(error, undefined);
-  assert.deepEqual(saved, { "scene-21.jpeg": `upscaled: ${scenes[0]}`, "scene-22.jpeg": `upscaled: ${scenes[1]}`, "scene-23.jpeg": `upscaled: ${scenes[2]}` });
+  assert.deepEqual(saved, { "scene-21.jpg": `upscaled: ${scenes[0]}`, "scene-22.jpg": `upscaled: ${scenes[1]}`, "scene-23.jpg": `upscaled: ${scenes[2]}` });
   await project({ tiles: [{ title: "Old picture", kind: "image" }] });
   const again = await run({ ...batch, agent_scenes: [...scenes, "a paper boat on a river"] });
   assert.equal(again.error, undefined);
@@ -175,7 +175,7 @@ test("a batch whose model runs out half-way finishes on Nano Banana 2.1, and eve
   const started = Date.now();
   const { error, saved, job } = await run({ type: "image", agent_scenes: scenes, download_quality: "upscaled", max_credits: 0, prompt: "batch", file_stem: "scene-51" });
   assert.equal(error, undefined);
-  assert.deepEqual(saved, Object.fromEntries(scenes.map((s, i) => [`scene-${51 + i}.jpeg`, `upscaled: ${s}`])));
+  assert.deepEqual(saved, Object.fromEntries(scenes.map((s, i) => [`scene-${51 + i}.jpg`, `upscaled: ${s}`])));
   assert.equal((await look()).model, "🍌 Nano Banana 2.1");
   assert.match(job.note, /Fell back from Nano Banana 3/);
   const usage = JSON.parse(readFileSync(`${process.env.HIGGSFLOW_MCP_HOME}/usage.json`, "utf8"));
@@ -187,7 +187,7 @@ test("a batch whose model runs out half-way finishes on Nano Banana 2.1, and eve
 
 const spent = { "🍌 Nano Banana 3": 0 };
 const batchOf = (agent_scenes, first) => ({ type: "image", agent_scenes, download_quality: "upscaled", max_credits: 0, prompt: "batch", file_stem: `scene-${first}` });
-const drawn = (scenes, first) => Object.fromEntries(scenes.map((s, i) => [`scene-${first + i}.jpeg`, `upscaled: ${s}`]));
+const drawn = (scenes, first) => Object.fromEntries(scenes.map((s, i) => [`scene-${first + i}.jpg`, `upscaled: ${s}`]));
 
 test("a limit the agent mentions after a long introduction is still seen", async () => {
   const scenes = ["a clay teapot on a shelf", "a paper lantern at dusk"];

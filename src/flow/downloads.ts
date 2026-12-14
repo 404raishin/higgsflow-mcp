@@ -121,7 +121,7 @@ export function extensionOf(file: string): string {
   } finally {
     closeSync(fd);
   }
-  if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return ".jpeg";
+  if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return ".jpg"; // not .jpeg: the owner wants one common ending
   if (head[0] === 0x89 && head.subarray(1, 4).toString("latin1") === "PNG") return ".png";
   if (head.subarray(0, 4).toString("latin1") === "RIFF" && head.subarray(8, 12).toString("latin1") === "WEBP") return ".webp";
   if (head.subarray(4, 8).toString("latin1") === "ftyp") return ".mp4";

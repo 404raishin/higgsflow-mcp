@@ -63,7 +63,7 @@ OmniFlow (lingoflow.pro/omniflow), using subscription credits instead of the API
   order (always sort by screen `top`, `left` rather than DOM order). Tile kinds: `flow-image-tile` (`img[data-media-id]`),
   `flow-video-tile` (`img[alt="Generated video thumbnail"]` or `<video>`), `flow-scene-tile`, `flow-collection-tile`,
   `flow-error-tile` (`.error-message-text`, `Retry` on manual tiles only).
-- **Downloads & tile actions:** move real mouse to tile centre (`hoverTile`) -> `More options` -> `Rename`, `Download`
+- **Downloads & tile actions:** (JPEGs are saved as `.jpg`, never `.jpeg`) move real mouse to tile centre (`hoverTile`) -> `More options` -> `Rename`, `Download`
   (submenu `1K Original size` / `2K Upscaled` / `720p Original size` / `1080p Upscaled`), `Animate` (images), `Move to trash`
   (instant, recoverable in `Trash`). Track downloads only via CDP `Browser.setDownloadBehavior` (`allowAndName`) +
   `Browser.downloadWillBegin` / `Browser.downloadProgress` on the Flow page session.

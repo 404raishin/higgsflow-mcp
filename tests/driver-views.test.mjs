@@ -1,6 +1,6 @@
 // The driver in Flow's other views: a clip's own page (edit, extend), characters, and collections.
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { after, test } from "node:test";
 import { close, flow, folder, look, onDisk, page, project, run } from "./stand-in.mjs";
@@ -97,7 +97,7 @@ test("a character is made from a picture on disk, with its voice, and listed aft
 test("a described character is drawn first, and the drawing is kept as its portrait", async () => {
   await project({ tiles: [{ title: "Shot one" }] });
   const made = await flow.createCharacter({ name: "Momo", describe: "a small round owl with a scarf" });
-  assert.equal(basename(made.portrait), "Momo.jpeg");
+  assert.equal(basename(made.portrait), "Momo.jpg");
   assert.equal(text(made.portrait), "original: a small round owl with a scarf");
   assert.equal(flow.characterLook("momo"), "a small round owl with a scarf");
 });
@@ -106,13 +106,17 @@ const pip = { id: "22222222-2222-4222-8222-222222222222", name: "Pip", look: "a 
 
 test("a changed character is redrawn once and its new portrait replaces the name, keeping the old file", async () => {
   await project({ cast: [{ ...pip }] });
+  // Kept by an older version, which saved .jpeg: it must not stay first in line under the character's name.
+  mkdirSync(cast, { recursive: true });
+  writeFileSync(join(cast, "pip.jpeg"), "older");
   const first = await flow.editCharacter("pip");
   assert.equal(text(first.portrait), "original: a fox");
   const { portrait, note } = await flow.editCharacter("Pip", "give him a red coat");
   assert.equal(note, undefined);
   assert.match(text(portrait), /give him a red coat\. Exactly one Pip/);
   assert.equal(asked((await look()).log, "redraw").length, 1);
-  assert.equal(readdirSync(cast).filter((f) => f.startsWith("Pip")).length, 2);
+  assert.equal(readdirSync(cast).filter((f) => /^pip/i.test(f)).length, 3);
+  assert.deepEqual(readdirSync(cast).filter((f) => /^pip\./i.test(f)).map((f) => f.toLowerCase()), ["pip.jpg"]);
 });
 
 test("a character whose model ran out is redrawn on Nano Banana 2.1, and a chosen model is the one used", async () => {
@@ -134,7 +138,7 @@ test("a batch comes down as one collection ZIP, asked for again when a picture i
   await project({ tiles: [{ title: "Old picture", kind: "image" }], zipShort: 1 });
   const batch = await run({ type: "image", agent_scenes: scenes, max_credits: 0, prompt: "batch", file_stem: "scene-01" });
   assert.equal(batch.error, undefined);
-  assert.deepEqual(batch.saved, Object.fromEntries(scenes.map((s, i) => [`scene-0${i + 1}.jpeg`, `original: ${s}`])));
+  assert.deepEqual(batch.saved, Object.fromEntries(scenes.map((s, i) => [`scene-0${i + 1}.jpg`, `original: ${s}`])));
   const { log, collections, tiles } = await look();
   assert.equal(asked(log, "zip of 3").length, 2);
   assert.equal(asked(log, "made").length, 3);
@@ -152,8 +156,8 @@ test("a batch comes down as one collection ZIP, asked for again when a picture i
   const other = join(folder, "..", "Elsewhere");
   const { files, note } = await flow.downloadCollection(collections[0].name, other);
   assert.equal(note, undefined);
-  assert.deepEqual(files.map((f) => basename(f)).sort(), ["scene-01.jpeg", "scene-02.jpeg", "scene-03.jpeg"]);
-  assert.equal(existsSync(join(other, "scene-02.jpeg")), true);
+  assert.deepEqual(files.map((f) => basename(f)).sort(), ["scene-01.jpg", "scene-02.jpg", "scene-03.jpg"]);
+  assert.equal(existsSync(join(other, "scene-02.jpg")), true);
 });
 
 test("the balance is read with no project open, from a tab of its own", async () => {

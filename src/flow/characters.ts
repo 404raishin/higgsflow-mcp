@@ -89,8 +89,12 @@ const CAST_DIR = join(OUTPUT_ROOT, "_cast");
 // The newest portrait carries the character's name; the one before it, maybe of a namesake in another project, stays.
 function asPortrait(made: string, name: string): string {
   const portrait = join(CAST_DIR, `${safeName(name)}${extensionOf(made)}`);
+  // Any picture type, or a .jpeg kept by an older version would still be found first under this name.
+  for (const ext of [".jpg", ".jpeg", ".png", ".webp"]) {
+    const old = join(CAST_DIR, `${safeName(name)}${ext}`);
+    if (old !== made && existsSync(old)) renameSync(old, freeName(old));
+  }
   if (made === portrait) return portrait;
-  if (existsSync(portrait)) renameSync(portrait, freeName(portrait));
   renameSync(made, portrait);
   return portrait;
 }
