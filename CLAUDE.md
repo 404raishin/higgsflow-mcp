@@ -81,3 +81,5 @@ OmniFlow (lingoflow.pro/omniflow), using subscription credits instead of the API
   `Character personality`, `Download image` (revealed on mouse hover), `Done editing` / `Done`. Its prompt bar (`flow-character-prompt-box`) has
   `Select model family` directly and NO `Settings trigger`.
 - **Account panel:** button `Account details` -> link `/Google Flow credits/` + plan tier line + `Close account panel`.
+  Only inside a project: the home page has another account button and no balance, and a deleted project lands on `/404?reason=project`.
+  With none open, `besideFlow` reads it from the first `Open project` link in a tab of its own.

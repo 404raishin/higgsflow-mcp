@@ -1,7 +1,7 @@
 // The Flow tab itself: finding and opening the project, overlays that cover it, the side menu and the account panel.
 import { basename } from "node:path";
 import type { Page } from "playwright-core";
-import { getFlowPage, inEnglish, lastProject, projectRoot, rememberProject, signedOut } from "../chrome.js";
+import { besideFlow, FLOW_URL, getFlowPage, inEnglish, lastProject, projectRoot, rememberProject, signedOut } from "../chrome.js";
 import { type Job, saveJobs, type Sent } from "../queue.js";
 import { settingsTrigger } from "./composer.js";
 import { scrollToTop } from "./grid.js";
@@ -31,10 +31,12 @@ export async function getFlowState(detailed = false): Promise<FlowState> {
   if (!signedIn) state.hint = "Not signed in. Sign in to Google in the Flow Chrome window (it comes up by itself; if it was put away, it is on the taskbar), or run `npm run login`.";
   else if (!inProject && lastProject()) state.note = `No project is open in the Flow window; work goes on in the last one used (${lastProject()}).`;
   else if (!inProject) state.hint = "Signed in, but no project is open. Make one with flow_new_project, or open one in the Flow Chrome window (it is on the taskbar).";
-  else if (detailed) {
-    const account = await readAccount(page).catch(() => undefined);
+  if (signedIn && detailed) {
+    const account = inProject ? await readAccount(page).catch(() => undefined) : await accountFromOutside();
     state.plan = account?.plan;
     state.credits_remaining = account?.credits;
+  }
+  if (inProject && detailed) {
     state.composer = await settingsTrigger(page).innerText().then((t) => t.replace(/\s+/g, " ").trim(), () => undefined);
   }
   return state;
@@ -186,6 +188,25 @@ async function readAccount(page: Page): Promise<{ credits?: number; plan?: strin
     await dismissOverlays(page);
     await pause(page, 300);
   }
+}
+
+// Flow shows the balance inside a project only, not on its home page or on "Project not found" (mapped 2026-12-14). With
+// none open, the first project on the home page is opened beside the Flow tab, read and closed. That takes some seconds,
+// so the answer stands for five minutes, also when there is no project to read it from. A failed look is tried again.
+let outside: { at: number; account?: { credits?: number; plan?: string } } | undefined;
+async function accountFromOutside(): Promise<{ credits?: number; plan?: string } | undefined> {
+  if (outside && Date.now() - outside.at < 5 * 60_000) return outside.account;
+  outside = await besideFlow(async (tab) => {
+    await tab.goto(inEnglish(FLOW_URL), { waitUntil: "domcontentloaded" });
+    const href = await tab.getByRole("link", { name: "Open project" }).first().getAttribute("href", { timeout: 10_000 }).catch(() => null);
+    const project = projectRoot(new URL(href ?? "", tab.url()).href);
+    if (!project) return undefined;
+    await tab.goto(inEnglish(project), { waitUntil: "domcontentloaded" });
+    await tab.getByRole("button", { name: "Account details" }).waitFor({ timeout: 20_000 });
+    await pause(tab, 1500);
+    return readAccount(tab);
+  }).then((account) => ({ at: Date.now(), account }), () => undefined);
+  return outside?.account;
 }
 
 export const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

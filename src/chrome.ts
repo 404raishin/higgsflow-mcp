@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 import { setting } from "./names.js";
 
-const FLOW_URL = "https://flow.google.com/";
+export const FLOW_URL = "https://flow.google.com/";
 // Flow's buttons are found by their English names ("Start generation", "Download"...), so Flow has to show in English
 // whatever language the Google account uses. `hl=en` on the address does that: `hl=es` turned every label Spanish on
 // an English account (2026-10-13), the choice holds through Flow's in-app navigation, and the browser's own language
@@ -190,6 +190,19 @@ async function openTab(b: Browser, context: BrowserContext): Promise<Page> {
     return page;
   } finally {
     await cdp.detach().catch(() => {});
+  }
+}
+
+// A look at something else in Flow from a tab of its own, closed afterwards: the Flow tab stays on its page, and the
+// project seen here does not become the one new jobs go to.
+export async function besideFlow<T>(look: (tab: Page) => Promise<T>): Promise<T> {
+  const b = await getBrowser();
+  const tab = await openTab(b, b.contexts()[0]);
+  try {
+    await keepDrawing(tab);
+    return await look(tab);
+  } finally {
+    await tab.close().catch(() => {});
   }
 }
 

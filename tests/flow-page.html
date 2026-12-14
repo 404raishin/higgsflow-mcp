@@ -43,6 +43,11 @@
 </main>
 <div id="account"><button aria-label="Account details">me</button><div hidden><p>PRO</p><a href="#"></a><button>Switch account</button><button aria-label="Close account panel">x</button></div></div>
 <div id="menu" class="cdk-overlay-pane" hidden></div>
+<script>
+// Flow's home page lists the projects and has no account button of this kind.
+if (location.pathname === "/") document.querySelector("#account").outerHTML = '<a href="/project/22222222-2222-4222-8222-222222222222" aria-label="Open project">A film</a>';
+if (location.pathname === "/404") document.querySelector("#account").remove();
+</script>
 <div id="chat"></div>
 <script>
 const $ = (q, el = document) => el.querySelector(q);

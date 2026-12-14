@@ -202,6 +202,8 @@ body[data-roll="off"] .side{padding-bottom:24px}
 .meter{height:4px;border-radius:9px;background:var(--field);overflow:hidden}.meter i{display:block;height:100%;background:var(--lime);transition:width .6s}
 .pacing{font-size:13px;color:var(--warn);margin-bottom:8px}
 #imgUse,#tidy{margin-top:10px}
+#imgUse{font-size:13px}
+.left24{display:flex;justify-content:space-between;gap:8px;margin:8px 0 4px;color:var(--dim)}
 
 /* ---- dialogs ---- */
 dialog{margin:auto;width:min(640px,calc(100vw - 24px));max-height:86vh;border:1px solid var(--line);border-radius:18px;background:var(--pane);color:var(--text);padding:16px}
@@ -511,7 +513,7 @@ dialog::backdrop{background:rgba(0,0,0,.75)}
       <section>
         <h2>Monitor</h2>
         <div class="card"><div id="pacing"></div><div id="jobs"><p class="empty">Nothing queued yet.</p></div>
-          <p class="empty" id="imgUse" hidden></p>
+          <div id="imgUse" hidden></div>
           <button class="btn small ghost" id="tidy" hidden title="Takes finished and cancelled jobs off this list. Files, Flow and failed jobs stay.">Tidy list</button></div>
       </section>
       <section id="galCard">
@@ -1390,11 +1392,15 @@ $("#tidy").onclick = async () => {
     poll();
   } catch (err) { toast(err.message, true); }
 };
-// Images cost no credits but every model has a daily allowance, so today's count is worth a look before a big batch.
+// Images cost no credits but every model has an allowance for 24 hours, so what is left is worth a look before a big batch.
 function renderImageUse(u) {
-  const used = Object.entries(u?.models ?? {}).filter(([, n]) => n > 0);
-  $("#imgUse").hidden = !used.length && !u?.nb3_exhausted;
-  $("#imgUse").textContent = `Images made here today: ${used.map(([m, n]) => `${n} on ${m}`).join(", ") || "none"}.${u?.nb3_exhausted ? " Nano Banana 3 has reached its daily limit, so new images use Nano Banana 2.1." : ""}`;
+  $("#imgUse").hidden = !u?.allowances;
+  if (!u?.allowances) return;
+  $("#imgUse").innerHTML = `<b>Images left, last 24 hours</b>${u.allowances.map((a) => {
+    const spent = a.name === "Nano Banana 3" && u.nb3_exhausted;
+    const left = spent ? 0 : a.left;
+    return `<div class="left24"><span>${esc(a.name)}</span><span>${spent ? "limit reached" : `about ${left} of ${a.of}`}</span></div><div class="meter"><i style="width:${(100 * left) / a.of}%"></i></div>`;
+  }).join("")}<p class="empty">${u.nb3_exhausted ? "New images use Nano Banana 2.1 for now. " : ""}A 2K image on Nano Banana 3 counts as two. Images you make in Flow yourself are not counted here.</p>`;
 }
 function renderStatus(st) {
   const f = st.flow, active = st.jobs.some((j) => j.status === "running" || j.status === "queued");

@@ -472,7 +472,7 @@ async function deliver(
       await pause(page, Math.max(0, downloadPace() - (Date.now() - started)));
     }
   }
-  recordImageUsage(s.model, files.length - had);
+  recordImageUsage(s.model, files.length - had, s.image_resolution);
   for (const scene of new Set(wanted.map((w) => w.scene))) {
     done.add(scene);
     produced++;

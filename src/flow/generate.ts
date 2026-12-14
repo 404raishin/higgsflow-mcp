@@ -74,7 +74,7 @@ export async function runGeneration(job: Job): Promise<string[]> {
     const fresh = await waitForNewMedia(page, before, variants, s.type === "image" ? IMAGE_TIMEOUT_MS : VIDEO_TIMEOUT_MS, s.type, job, s.prompt);
     job.progress = undefined;
     const saved = await saveResults(page, job, fresh);
-    if (s.type === "image") recordImageUsage(s.model, saved.length);
+    if (s.type === "image") recordImageUsage(s.model, saved.length, s.image_resolution);
     return saved;
   } catch (err) {
     const msg = cleanError(err);

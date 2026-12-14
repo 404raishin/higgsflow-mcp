@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HOME_DIR } from "./chrome.js";
 
@@ -7,44 +7,43 @@ const USAGE_FILE = join(HOME_DIR, "usage.json");
 export const NB3_LABEL = "Nano Banana 3";
 export const NB21_LABEL = "Nano Banana 2.1";
 
+// What each allowance holds: Nano Banana 3 gives 150 images at 1K and half as many at 2K, so a 2K image uses two. 2.1 and
+// 2 Lite share one, 450 to 1,000 on Pro; the low end is the one to plan by.
+const ALLOWANCES = [
+  { name: NB3_LABEL, models: [NB3_LABEL], of: 150 },
+  { name: NB21_LABEL, models: [NB21_LABEL, "Nano Banana 2 Lite"], of: 450 },
+];
+
 interface UsageStore {
-  date: string;
-  models: Record<string, number>;
+  log: { at: number; model: string; images: number; used: number }[];
   /** When Flow last refused Nano Banana 3 for its limit. */
   nb3_refused_at?: number;
 }
 
 // Flow counts the images of the last 24 hours, so the allowance comes back bit by bit rather than at midnight: refused at
 // 13:50, drawing again at 14:45. One more try an hour costs a single refusal.
+const DAY_MS = 24 * 60 * 60_000;
 const REFUSAL_LASTS_MS = 60 * 60_000;
-
-const today = (): string => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
 
 let memoryStore: UsageStore | undefined;
 
 function loadStore(): UsageStore {
-  const day = today();
-  if (memoryStore && memoryStore.date === day) return memoryStore;
-  if (existsSync(USAGE_FILE)) {
-    try {
-      const parsed = JSON.parse(readFileSync(USAGE_FILE, "utf8")) as Partial<UsageStore>;
-      if (parsed && parsed.date === day && parsed.models && typeof parsed.models === "object") {
-        memoryStore = {
-          date: day,
-          models: { ...parsed.models },
-          nb3_refused_at: Number(parsed.nb3_refused_at) || undefined,
-        };
-        return memoryStore;
-      }
-    } catch {
-      // ignore unreadable usage file and start fresh for today
-    }
-  }
-  memoryStore = { date: day, models: {} };
+  memoryStore ??= readStore();
+  memoryStore.log = memoryStore.log.filter((e) => Date.now() - e.at < DAY_MS);
   return memoryStore;
+}
+
+function readStore(): UsageStore {
+  if (!existsSync(USAGE_FILE)) return { log: [] };
+  try {
+    const was = JSON.parse(readFileSync(USAGE_FILE, "utf8")) as Partial<UsageStore> & { models?: Record<string, number> };
+    // Until 2026-12-14 the file held one count per calendar day, with no times: those count from when it was written.
+    const at = statSync(USAGE_FILE).mtimeMs;
+    const log = was.log ?? Object.entries(was.models ?? {}).map(([model, images]) => ({ at, model, images, used: images }));
+    return { log, nb3_refused_at: Number(was.nb3_refused_at) || undefined };
+  } catch {
+    return { log: [] }; // an unreadable file: start counting afresh
+  }
 }
 
 function persistStore(store: UsageStore): void {
@@ -99,20 +98,27 @@ export function resetUsageMemoryForTest(): void {
   memoryStore = undefined;
 }
 
-export function recordImageUsage(model?: string, count = 1): void {
+// Flow starts Nano Banana 3 on 2K, so an image counts as two unless 1K was asked for.
+export function recordImageUsage(model?: string, count = 1, resolution?: string): void {
   if (count <= 0) return;
   const store = loadStore();
   const key = canonicalImageModel(model);
-  store.models[key] = (store.models[key] ?? 0) + count;
+  store.log.push({ at: Date.now(), model: key, images: count, used: key === NB3_LABEL && resolution !== "1k" ? 2 * count : count });
   if (key === NB3_LABEL) store.nb3_refused_at = undefined; // it draws again
   persistStore(store);
 }
 
 export function getImageUsage() {
   const store = loadStore();
+  const models: Record<string, number> = {};
+  for (const e of store.log) models[e.model] = (models[e.model] ?? 0) + e.images;
   return {
-    date: store.date,
-    models: { ...store.models },
+    period: "last 24 hours, images made with this tool only",
+    models,
+    allowances: ALLOWANCES.map(({ name, models: pool, of }) => {
+      const used = store.log.filter((e) => pool.includes(e.model)).reduce((sum, e) => sum + e.used, 0);
+      return { name, used, of, left: Math.max(0, of - used) };
+    }),
     nb3_exhausted: isNb3Exhausted(),
     limits: {
       nano_banana_3: "~150/day (1K) or ~75/day (native 2K); background removal and object extraction share this pool",

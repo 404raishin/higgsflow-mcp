@@ -109,12 +109,12 @@ test("Studio panel: #s_max persists, broken chain/match stops, Cast offers 15 Fl
   assert.equal(await page.inputValue("#galProject"), "红狐狸");
 
   // 6. Today's images are shown, and "Tidy list" takes finished jobs off the Monitor without touching the files.
-  assert.equal(await page.locator("#imgUse").isHidden(), true);
+  assert.match(await page.locator("#imgUse").textContent(), /Nano Banana 3about 150 of 150Nano Banana 2\.1about 450 of 450/);
   recordImageUsage("Nano Banana 2.1", 4);
   markNb3Exhausted();
   await page.evaluate(() => poll());
   await page.waitForFunction(() => /done/.test(document.querySelector("#jobs .badge")?.textContent ?? ""));
-  assert.match(await page.locator("#imgUse").textContent(), /4 on Nano Banana 2\.1.*Nano Banana 3 has reached its daily limit/);
+  assert.match(await page.locator("#imgUse").textContent(), /Nano Banana 3limit reached.*about 446 of 450.*use Nano Banana 2\.1 for now/);
   await page.click("#tidy");
   await page.waitForFunction(() => !document.querySelector("#jobs .job"));
   assert.equal(await page.locator("#tidy").isHidden(), true);

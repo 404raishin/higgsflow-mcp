@@ -84,6 +84,31 @@ test("resolveImageModel routes draft/batch/exploration to NB2.1 and hero/product
   }
 });
 
+test("the allowances count the last 24 hours, across midnight, and a 2K image on Nano Banana 3 as two", () => {
+  const now = Date.now;
+  const start = now();
+  const at = (hours) => { Date.now = () => start + hours * 60 * 60_000; };
+  const left = () => Object.fromEntries(getImageUsage().allowances.map((a) => [a.name, a.left]));
+  try {
+    at(100); // everything other tests recorded has run out
+    assert.deepEqual(left(), { "Nano Banana 3": 150, "Nano Banana 2.1": 450 });
+    recordImageUsage("Nano Banana 3", 3);
+    recordImageUsage("Nano Banana 3", 4, "1k");
+    recordImageUsage("Nano Banana 2 Lite", 5, "2k");
+    at(110);
+    recordImageUsage("Nano Banana 2.1", 10);
+    resetUsageMemoryForTest(); // a restart reads it back from disk
+    assert.deepEqual(left(), { "Nano Banana 3": 140, "Nano Banana 2.1": 435 });
+    at(123);
+    assert.deepEqual(getImageUsage().models, { "Nano Banana 3": 7, "Nano Banana 2 Lite": 5, "Nano Banana 2.1": 10 });
+    at(125);
+    assert.deepEqual(left(), { "Nano Banana 3": 150, "Nano Banana 2.1": 440 });
+  } finally {
+    Date.now = now;
+    resetUsageMemoryForTest();
+  }
+});
+
 test("flow_download names single images image-NN instead of clip-NN", async () => {
   const scratch = mkdtempSync(join(tmpdir(), "flow-dl-img-"));
   const core = new LocalCore({

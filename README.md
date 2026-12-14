@@ -325,6 +325,7 @@ key → Save key**. It's checked with Google before it's saved, and stored only 
 - **Image model daily allowances (0 credits):**
   - **Nano Banana 3** *(default)*: up to 150 images/day at 1K resolution, or 75 images/day at native 2K resolution, which is what Flow starts on (plus up to 500 2K upscales/day). Pass `image_resolution: "1k"` to make them last. Background removal and object extraction tools also count toward this allowance.
   - **Nano Banana 2.1 & Nano Banana 2 Lite** *(shared pool)*: both pull from one combined daily pool (~400 images/day on free plans; typically 450–1,000 images/day on Pro plans). Pass `model: "Nano Banana 2.1"` as a fallback if Nano Banana 3 hits its daily limit.
+  - **What is left:** the panel's Monitor and `flow_status` (`image_usage.allowances`) show about how many of each remain. They count the images this tool made in the last 24 hours, a 2K image on Nano Banana 3 as two; images you make in Flow by hand are not seen.
 - Environment variables: `GEMINI_API_KEY`, `HIGGSFLOW_MCP_PORT` (8787), `HIGGSFLOW_MCP_OUTPUT`,
   `HIGGSFLOW_MCP_HOME`, `HIGGSFLOW_MCP_REMOTION` (default Remotion project folder), `HIGGSFLOW_MCP_CDP_PORT` (9333),
   `HIGGSFLOW_MCP_CHROME`, `HIGGSFLOW_MCP_FFMPEG`, `HIGGSFLOW_MCP_WHISPER`, `HIGGSFLOW_MCP_PAUSE_MIN_S`, `HIGGSFLOW_MCP_PAUSE_MAX_S`,

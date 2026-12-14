@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { after, test } from "node:test";
-import { close, flow, folder, look, onDisk, project, run } from "./stand-in.mjs";
+import { close, flow, folder, look, onDisk, page, project, run } from "./stand-in.mjs";
 
 after(close);
 const text = (file) => readFileSync(file, "utf8").match(/original: .*/s)?.[0];
@@ -153,4 +153,17 @@ test("a batch comes down as one collection ZIP, asked for again when a picture i
   assert.equal(note, undefined);
   assert.deepEqual(files.map((f) => basename(f)).sort(), ["scene-01.jpeg", "scene-02.jpeg", "scene-03.jpeg"]);
   assert.equal(existsSync(join(other, "scene-02.jpeg")), true);
+});
+
+test("the balance is read with no project open, from a tab of its own", async () => {
+  await project({ credits: 812 });
+  await page.goto("https://flow.google.com/");
+  const tabs = page.context().pages().length;
+  const state = await flow.getFlowState(true);
+  assert.deepEqual([state.inProject, state.credits_remaining, state.plan], [false, 812, "PRO"]);
+  assert.equal(page.url(), "https://flow.google.com/");
+  assert.equal(page.context().pages().length, tabs);
+  // Work still goes to the project used last, not to the one the balance was read in.
+  assert.match(state.note, /11111111-1111/);
+  assert.doesNotMatch((await flow.getFlowState()).note, /22222222/);
 });
