@@ -1,8 +1,9 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
-import { homeFolder, setting } from "./names.js";
+import { setting } from "./names.js";
 
 const FLOW_URL = "https://flow.google.com/";
 // Flow's buttons are found by their English names ("Start generation", "Download"...), so Flow has to show in English
@@ -15,9 +16,9 @@ export const inEnglish = (url: string): string => {
   return u.toString();
 };
 const FLOW_HOSTS = /^https:\/\/(flow\.google\.com|labs\.google\/fx)/;
-export const HOME_DIR = setting("HOME") ?? homeFolder(".higgsflow-mcp", ".flow-mcp");
+export const HOME_DIR = setting("HOME") ?? join(homedir(), ".higgsflow-mcp");
 /** Where finished films and pictures go. */
-export const OUTPUT_ROOT = setting("OUTPUT") ?? homeFolder("higgsflow-mcp-out", "flow-mcp-out");
+export const OUTPUT_ROOT = setting("OUTPUT") ?? join(homedir(), "higgsflow-mcp-out");
 export const PROFILE_DIR = join(HOME_DIR, "chrome-profile");
 const CDP_PORT = Number(setting("CDP_PORT") ?? 9333);
 const CDP_URL = `http://127.0.0.1:${CDP_PORT}`;
