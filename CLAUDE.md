@@ -81,8 +81,3 @@ OmniFlow (lingoflow.pro/omniflow), using subscription credits instead of the API
   `Character personality`, `Download image` (revealed on mouse hover), `Done editing` / `Done`. Its prompt bar (`flow-character-prompt-box`) has
   `Select model family` directly and NO `Settings trigger`.
 - **Account panel:** button `Account details` -> link `/Google Flow credits/` + plan tier line + `Close account panel`.
-
-## History
-
-Full chronological development notes, live UI observations, measurements and past incident write-ups (2026-09-19 through
-2026-12-12) were moved word for word to [docs/history.md](docs/history.md).
