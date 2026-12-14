@@ -201,8 +201,9 @@ body[data-roll="off"] .side{padding-bottom:24px}
 .job video,.job img.out{width:100%;max-height:420px;object-fit:contain;border-radius:10px;background:#000}
 .meter{height:4px;border-radius:9px;background:var(--field);overflow:hidden}.meter i{display:block;height:100%;background:var(--lime);transition:width .6s}
 .pacing{font-size:13px;color:var(--warn);margin-bottom:8px}
-#imgUse,#tidy{margin-top:10px}
-#imgUse{font-size:13px}
+#tidy{margin-top:10px}
+#imgUse{font-size:13px;margin-bottom:16px}
+#imgUse p{margin-top:8px}
 .left24{display:flex;justify-content:space-between;gap:8px;margin:8px 0 4px;color:var(--dim)}
 
 /* ---- dialogs ---- */
@@ -512,8 +513,8 @@ dialog::backdrop{background:rgba(0,0,0,.75)}
     <aside class="side">
       <section>
         <h2>Monitor</h2>
-        <div class="card"><div id="pacing"></div><div id="jobs"><p class="empty">Nothing queued yet.</p></div>
-          <div id="imgUse" hidden></div>
+        <div class="card"><div id="pacing"></div>          <div id="imgUse" hidden></div>
+<div id="jobs"><p class="empty">Nothing queued yet.</p></div>
           <button class="btn small ghost" id="tidy" hidden title="Takes finished and cancelled jobs off this list. Files, Flow and failed jobs stay.">Tidy list</button></div>
       </section>
       <section id="galCard">
@@ -1396,7 +1397,7 @@ $("#tidy").onclick = async () => {
 function renderImageUse(u) {
   $("#imgUse").hidden = !u?.allowances;
   if (!u?.allowances) return;
-  $("#imgUse").innerHTML = `<b>Images left, last 24 hours</b>${u.allowances.map((a) => {
+  $("#imgUse").innerHTML = `<b>Images left (24-hour limit)</b>${u.allowances.map((a) => {
     const spent = a.name === "Nano Banana 3" && u.nb3_exhausted;
     const left = spent ? 0 : a.left;
     return `<div class="left24"><span>${esc(a.name)}</span><span>${spent ? "limit reached" : `about ${left} of ${a.of}`}</span></div><div class="meter"><i style="width:${(100 * left) / a.of}%"></i></div>`;
