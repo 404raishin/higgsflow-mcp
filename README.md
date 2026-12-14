@@ -31,7 +31,7 @@ multi-process safety, driver accuracy fixes, and an automated test suite:
 - **Smart image tiering, daily-limit auto-fallback & model normalization (`src/usage.ts`, `src/flow/`):** strips emoji prefixes (`🍌`) when matching Flow models across Composer and Agent mode; routes drafts, angle/light exploration, and agent batches to `Nano Banana 2.1` while reserving `Nano Banana 3` for hero/product/character frames; automatically falls back from `Nano Banana 3` to `Nano Banana 2.1` (including clicking Flow Agent's inline switch button) when the daily allowance runs out, and tracks daily image counts in `flow_status` (`image_usage`).
 - **Flow driver accuracy & E2E audit fixes (`src/flow/`, `src/chrome.ts`, `src/presenter.ts`):** tracks new results by screen position (`newTiles` LCS alignment, `topmost`, sorted `scanGrid`); fixes `flow_character_edit` fast-fail limit detection and uploaded-image portrait saving, `flow_continue` docked agent composer prompt targeting and stage progress, `flow_edit` progress stages, `flow_download` image naming (`image-NN`), `flow_presenter` `shrink` transition PTS alignment (no solid-color ring flash), and `flow_to_remotion` `import type React`.
 - **Window lock, queue, error hygiene & multi-process safety (`src/core.ts`, `src/queue.ts`, `src/errors.ts`, `src/server.ts`, `src/remote.ts`):** FIFO Flow window lock; pins `job.project` across `flow_new_project` and scopes default `flow_retry()` to the currently open project; reports `credits: 0` + `quoted_credits` on `max_credits` rejections; skips pacing cooldown on pre-submit failures; strips Playwright ANSI codes and verbose call logs globally; hardens `jobs.json` and `/media` streaming; adds double-voice warning in `flow_assemble`.
-- **Flow Studio panel & automated test suite (`studio/index.html`, `tests/`):** exposes all `recipe`/`angle`/`light`/`look` presets, Cinema Studio optics, `silent` toggle, image tier selector, and a one-click **Send to Shots (first frame)** button on gallery images; verified end to end on Windows 11 with more than 80 automated tests (`npm test`).
+- **Higgsflow Studio panel & automated test suite (`studio/index.html`, `tests/`):** exposes all `recipe`/`angle`/`light`/`look` presets, Cinema Studio optics, `silent` toggle, image tier selector, and a one-click **Send to Shots (first frame)** button on gallery images; verified end to end on Windows 11 with more than 80 automated tests (`npm test`).
 
 ---
 
@@ -207,7 +207,7 @@ The same features, without an AI assistant in the loop:
 npm run studio     # then open http://127.0.0.1:8787
 ```
 
-or double-click **Flow Studio.command** (Mac) or **Flow Studio.cmd** (Windows).
+or double-click **Higgsflow Studio.command** (Mac) or **Higgsflow Studio.cmd** (Windows).
 
 Nine tabs, in the order you would use them:
 
@@ -306,7 +306,7 @@ downloads its model once (326 MB, about a minute); after that a take records in 
 #### Google's voices (optional)
 
 For Google's voices (the same ones Flow offers), get a free key from
-[Google AI Studio](https://aistudio.google.com/apikey) and paste it into **Flow Studio → Voice → Google AI Studio
+[Google AI Studio](https://aistudio.google.com/apikey) and paste it into **Higgsflow Studio → Voice → Google AI Studio
 key → Save key**. It's checked with Google before it's saved, and stored only on your computer. Or set
 `GEMINI_API_KEY`. Either way, never paste the key into a chat; it would end up in the conversation history.
 

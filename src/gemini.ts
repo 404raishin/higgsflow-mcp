@@ -69,7 +69,7 @@ export async function speakWithGemini(text: string, voice: string, target: strin
         : `No Gemini key yet.\n\n`) +
         `1. Open aistudio.google.com/apikey and click "Create API key".\n` +
         `2. Copy the whole key (older keys start with AIza, newer ones with AQ).\n` +
-        `3. Paste it into Flow Studio: Voice tab -> Google AI Studio key -> Save key. It is checked with Google and saved\n` +
+        `3. Paste it into Higgsflow Studio: Voice tab -> Google AI Studio key -> Save key. It is checked with Google and saved\n` +
         `   only on this computer - never paste it into a chat.`,
     );
   }

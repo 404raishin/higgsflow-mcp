@@ -1,4 +1,4 @@
-# Flow Studio: what it is and what it does
+# Higgsflow Studio: what it is and what it does
 
 *A plain-English guide. Written 20 September 2026.*
 
@@ -121,7 +121,7 @@ This is a limit in Flow itself, not something we can program around. The exact j
 ## The control panel
 
 A web page served by that same program, reachable only from your own computer.
-Start it by double-clicking **Flow Studio.command** (Mac) or **Flow Studio.cmd** (Windows) in the project folder.
+Start it by double-clicking **Higgsflow Studio.command** (Mac) or **Higgsflow Studio.cmd** (Windows) in the project folder.
 
 Nine tabs, in the order you'd use them:
 
@@ -214,7 +214,7 @@ The same goes for a job that seems to vanish while it is running. What Flow is h
 | The program | `~/higgsflow-mcp` |
 | Finished films and stills | `~/higgsflow-mcp-out/<project name>` |
 | The private Chrome profile | `~/.higgsflow-mcp/chrome-profile` |
-| The control panel | Started by **Flow Studio.command** (Mac) or **Flow Studio.cmd** (Windows), opens on your computer only |
+| The control panel | Started by **Higgsflow Studio.command** (Mac) or **Higgsflow Studio.cmd** (Windows), opens on your computer only |
 | Sign in to Flow by hand | `npm run login` in the project folder |
 
 Your Google password is never typed by the program; you sign in yourself, once,

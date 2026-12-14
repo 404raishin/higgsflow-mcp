@@ -1184,7 +1184,7 @@ export class LocalCore implements Core {
     });
   }
 
-  // Panel only: deliberately NOT registered as an MCP tool, so a key typed into Flow Studio never reaches Claude.
+  // Panel only: deliberately NOT registered as an MCP tool, so a key typed into Higgsflow Studio never reaches Claude.
   async set_key({ key }: Args<"set_key">) {
     return saveGeminiKey(key);
   }

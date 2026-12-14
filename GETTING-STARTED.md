@@ -4,7 +4,7 @@ From nothing to your first video, step by step. No coding needed.
 
 **What this is:** a free tool that makes videos and images in Google Flow for you, using Flow's own credits.
 It runs on your computer and works Flow's real buttons in its own Chrome window. You can drive it by
-talking to an AI assistant, or click through it yourself in its control panel, **Flow Studio**.
+talking to an AI assistant, or click through it yourself in its control panel, **Higgsflow Studio**.
 
 ---
 
@@ -23,7 +23,7 @@ AI plan adds more credits and unlocks 1080p downloads.
 | **Codex** (OpenAI) | A free ChatGPT account gets a small allowance; more with ChatGPT Plus | Yes: follow **Setup A** |
 | **Claude Code** (or the **Code** tab in the Claude app) | Needs a paid Claude plan (Pro or higher) | Yes: follow **Setup A** |
 | **The Claude app's Chat tab** | Free | No: follow **Setup B**, then connect it |
-| **No assistant, just Flow Studio** | Free | No: follow **Setup B** |
+| **No assistant, just Higgsflow Studio** | Free | No: follow **Setup B** |
 
 Prices and limits change; check each company's own page.
 
@@ -67,7 +67,7 @@ desktop app."* Then quit the Claude app completely and reopen it.
 
 ## Setup B: do it yourself
 
-For the free Claude app (Chat tab), or for using Flow Studio with no assistant at all. You copy and paste
+For the free Claude app (Chat tab), or for using Higgsflow Studio with no assistant at all. You copy and paste
 a few commands into **Terminal** (Mac) or **PowerShell** (Windows).
 
 ### B1. Install the helpers
@@ -137,7 +137,7 @@ the window open. The sign-in is remembered.
 
 ### B4. Connect the Claude app (Chat tab)
 
-Skip this if you'll only use Flow Studio.
+Skip this if you'll only use Higgsflow Studio.
 
 1. In the Claude app: **Settings** → **Developer** → **Edit Config**. It shows you a file called
    `claude_desktop_config.json`. Open it in a text editor.
@@ -166,10 +166,10 @@ Nothing needs to run all the time.
 | | Starts | Stops |
 |---|---|---|
 | **The Flow tools in your assistant** | By themselves, when the assistant app opens | When you quit the app |
-| **Flow Studio, the control panel** | While your assistant is open: go to **http://127.0.0.1:8787** in your browser. Without one: double-click **Flow Studio.command** (Mac) or **Flow Studio.cmd** (Windows) in the `higgsflow-mcp` folder, and it opens the panel for you | When you quit the assistant, or close the Flow Studio window you started |
+| **Higgsflow Studio, the control panel** | While your assistant is open: go to **http://127.0.0.1:8787** in your browser. Without one: double-click **Higgsflow Studio.command** (Mac) or **Higgsflow Studio.cmd** (Windows) in the `higgsflow-mcp` folder, and it opens the panel for you | When you quit the assistant, or close the Higgsflow Studio window you started |
 | **The Flow Chrome window** | `npm run login`, or by itself when the tool needs Flow | Close it any time; keep it open while something is being made |
 
-So Flow Studio is only running while your assistant is open, or while its own window is. If the panel says
+So Higgsflow Studio is only running while your assistant is open, or while its own window is. If the panel says
 *"Not connected"*, start it again. On a Mac, if double-clicking the launcher says it *"can't be opened"*,
 right-click it → **Open**, or run `npm run studio` in the `higgsflow-mcp` folder.
 
@@ -190,7 +190,7 @@ asks before spending.
 
 Everything you make is saved in the **higgsflow-mcp-out** folder in your home folder.
 
-**No assistant?** Open Flow Studio and work through its tabs from left to right: Cast, Frames, Shots,
+**No assistant?** Open Higgsflow Studio and work through its tabs from left to right: Cast, Frames, Shots,
 Voice, Restyle, Cut, Captions.
 
 ---

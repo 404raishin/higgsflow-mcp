@@ -17,6 +17,6 @@ if (role === "none") {
   console.error(`Port ${PORT} is used by another program. Set HIGGSFLOW_MCP_PORT to a free port.`);
   process.exit(1);
 }
-console.log(role === "owner" ? `Flow Studio running at ${url} (Ctrl+C to stop)` : `Flow Studio is already served by Claude's higgsflow-mcp at ${url}`);
+console.log(role === "owner" ? `Higgsflow Studio running at ${url} (Ctrl+C to stop)` : `Higgsflow Studio is already served by Claude's higgsflow-mcp at ${url}`);
 openUrl(url);
 if (role === "client") process.exit(0);

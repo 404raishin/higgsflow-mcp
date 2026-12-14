@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Flow Studio</title>
+<title>Higgsflow Studio</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;800;900&family=Hanken+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
@@ -179,7 +179,7 @@ audio{width:100%;margin-top:8px;filter:invert(1) hue-rotate(180deg)}
 <div class="clapper"></div>
 <div class="wrap">
   <header>
-    <h1>Flow <span>Studio</span></h1>
+    <h1>Higgsflow <span>Studio</span></h1>
     <div class="status" id="status"><span class="pill"><i class="tally"></i>Connecting…</span></div>
   </header>
   <div id="offline"></div>
@@ -488,7 +488,7 @@ const thumb = (path) => `<video class="thumb" muted playsinline preload="metadat
 const thumbs = new IntersectionObserver((seen) => seen.forEach(({ isIntersecting, target }) => { if (!isIntersecting) return; thumbs.unobserve(target); target.src = target.dataset.src; }), { rootMargin: "200px" });
 const showThumbs = (box) => box.querySelectorAll("video.thumb").forEach((v) => thumbs.observe(v));
 const toast = (msg, bad) => { const t = Object.assign(document.createElement("div"), { className: "toast" + (bad ? " bad" : ""), textContent: msg }); document.body.append(t); setTimeout(() => t.remove(), bad ? 7000 : 3200); };
-const guard = () => { if (!LIVE) { toast("Not connected — start Flow Studio first.", true); return false; } return true; };
+const guard = () => { if (!LIVE) { toast("Not connected — start Higgsflow Studio first.", true); return false; } return true; };
 
 // Prices Flow quotes on a Pro plan, x1 take.
 // Omni 1.2 Flash (Flow's default since 2026-11-21) takes any length from 3 to 15 s: 720p is 3 credits a second up to 10 s,
@@ -1397,7 +1397,7 @@ for (const [id, path] of [["f_project", "frames"], ["s_project", "shots"], ["n_p
   $("#" + id).addEventListener("input", (e) => { S[path].project = e.target.value; save(); });
 (async () => {
   if (!LIVE) {
-    $("#offline").innerHTML = `<div class="hint" style="border-color:var(--bad)"><b>This is a static preview — nothing here is connected.</b><br>Start the real panel: double-click <b>Flow Studio.command</b> in the higgsflow-mcp folder, then use <b>http://127.0.0.1:8787</b>.</div>`;
+    $("#offline").innerHTML = `<div class="hint" style="border-color:var(--bad)"><b>This is a static preview — nothing here is connected.</b><br>Start the real panel: double-click <b>Higgsflow Studio.command</b> in the higgsflow-mcp folder, then use <b>http://127.0.0.1:8787</b>.</div>`;
     $("#status").innerHTML = `<span class="pill"><i class="tally down"></i>Not connected</span>`;
     renderAll(); showTab(S.tab); return;
   }
