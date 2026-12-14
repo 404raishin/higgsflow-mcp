@@ -35,7 +35,7 @@ test("when the owner closes, another app takes its place and keeps the jobs", as
 test("a call cut off on its way is sent once and reported, never repeated", async (t) => {
   let hits = 0;
   const owner = createServer((req, res) => {
-    if (req.url === "/api/health") return res.end('{"name":"flow-mcp"}');
+    if (req.url === "/api/health") return res.end('{"name":"higgsflow-mcp"}');
     hits++;
     req.socket.destroy();
   });
@@ -51,7 +51,7 @@ test("a call cut off on its way is sent once and reported, never repeated", asyn
 
 test("an owner from before an update refuses a new option, and the answer says to restart it", async (t) => {
   const owner = createServer((req, res) => {
-    if (req.url === "/api/health") return res.end('{"name":"flow-mcp"}');
+    if (req.url === "/api/health") return res.end('{"name":"higgsflow-mcp"}');
     res.writeHead(400).end(JSON.stringify({ error: 'scenes.0: Unrecognized key: "image_resolution"' }));
   });
   await new Promise((r) => owner.listen(0, "127.0.0.1", r));
@@ -69,7 +69,7 @@ test("a port that accepts connections but never answers gives a clear health err
   const silent = createServer((req, res) => {
     if (healthy && req.url === "/api/health") {
       res.writeHead(200, { "content-type": "application/json" });
-      return res.end('{"name":"flow-mcp"}');
+      return res.end('{"name":"higgsflow-mcp"}');
     }
     // Accept the socket and never answer.
   });

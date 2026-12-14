@@ -135,7 +135,7 @@ These would have to be rewritten from scratch as text. Results will not match th
 - Higgsfield uses 3:4. Flow is usually 16:9 and 9:16. Check whether 3:4 is supported.
 - Higgsfield output is silent. Veo may add audio by default. Write "silent / no audio" in the prompt or mute in post.
 - Duration: Higgsfield uses 6 s. Check Veo's available durations with `flow_status` or a real generation.
-- The start-frame step uses Nano Banana Pro. Flow has Nano Banana, and flow-mcp's `flow_agent_images` can do the equivalent.
+- The start-frame step uses Nano Banana Pro. Flow has Nano Banana, and higgsflow-mcp's `flow_agent_images` can do the equivalent.
 - Lighting numbers (az / el) drive Higgsfield's lighting widget. Veo does not take numbers, so they need to be rewritten as text, for example "key light from front-left at about 40 degrees elevation".
 
 ## 7. Extra material from open-generative-ai (MIT license, anil-matcha/open-generative-ai)

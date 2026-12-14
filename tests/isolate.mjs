@@ -7,4 +7,3 @@ import { scratch } from "./helpers.mjs";
 const home = scratch();
 Object.assign(process.env, { HIGGSFLOW_MCP_HOME: home, HIGGSFLOW_MCP_OUTPUT: join(home, "out") });
 delete process.env.HIGGSFLOW_MCP_REMOTION;
-delete process.env.FLOW_MCP_REMOTION;

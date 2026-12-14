@@ -157,7 +157,7 @@ npm run install-skills
 ```
 
 (This copies `skills/higgsflow-mcp/` to `~/.claude/skills/higgsflow-mcp/`, `~/.gemini/config/skills/higgsflow-mcp/`, and
-`~/.config/opencode/skills/higgsflow-mcp/` plus `~/.config/opencode/commands/higgsflow-mcp.md`. The command was `/flow-mcp` before; the script takes the old copy away.)
+`~/.config/opencode/skills/higgsflow-mcp/` plus `~/.config/opencode/commands/higgsflow-mcp.md`.)
 
 Invoke it with `/higgsflow-mcp <mode> <brief>` (or just describe what you want):
 
@@ -329,8 +329,6 @@ key → Save key**. It's checked with Google before it's saved, and stored only 
   `HIGGSFLOW_MCP_HOME`, `HIGGSFLOW_MCP_REMOTION` (default Remotion project folder), `HIGGSFLOW_MCP_CDP_PORT` (9333),
   `HIGGSFLOW_MCP_CHROME`, `HIGGSFLOW_MCP_FFMPEG`, `HIGGSFLOW_MCP_WHISPER`, `HIGGSFLOW_MCP_PAUSE_MIN_S`, `HIGGSFLOW_MCP_PAUSE_MAX_S`,
   `HIGGSFLOW_MCP_PATIENCE_MS`, `HIGGSFLOW_MCP_WINDOW` (`show` keeps the Flow window open).
-  The tool was called `flow-mcp` before: variables starting with `FLOW_MCP_` still work, and so do `~/.flow-mcp` and
-  `~/flow-mcp-out` as long as no folder with the new name exists. To move them, close the Flow window and rename them.
 - The Flow window goes down to the taskbar by itself and works from there. Closing its tab during a job does not lose
   the job: the server opens it again and looks for the result in Flow instead of paying twice.
 - Jobs are kept on disk. If the app that runs Flow closes, another open app takes over within about 10 seconds. With no

@@ -120,7 +120,7 @@ test("refuses to take over a job list whose owner still answers on another port"
   const other = createServer((req, res) => {
     if (req.url === "/api/health") {
       res.writeHead(200, { "content-type": "application/json" });
-      return res.end('{"name":"flow-mcp"}');
+      return res.end('{"name":"higgsflow-mcp"}');
     }
     res.writeHead(404).end();
   });
@@ -144,7 +144,7 @@ test("refuses to take over a job list whose owner still answers on another port"
 test("cross-port owner refusal via startClient leaves TOKEN_FILE untouched and closes its port", async (t) => {
   const other = createServer((req, res) => {
     res.writeHead(200, { "content-type": "application/json" });
-    res.end('{"name":"flow-mcp"}');
+    res.end('{"name":"higgsflow-mcp"}');
   });
   await new Promise((r) => other.listen(0, "127.0.0.1", r));
   t.after(() => other.close());

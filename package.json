@@ -21,8 +21,7 @@
   "license": "ISC",
   "type": "module",
   "bin": {
-    "higgsflow-mcp": "dist/index.js",
-    "flow-mcp": "dist/index.js"
+    "higgsflow-mcp": "dist/index.js"
   },
   "dependencies": {
     "@huggingface/transformers": "^3.8.1",

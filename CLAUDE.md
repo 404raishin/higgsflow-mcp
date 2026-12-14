@@ -16,7 +16,7 @@ OmniFlow (lingoflow.pro/omniflow), using subscription credits instead of the API
 - `src/remote.ts` `RemoteCore` over `http.request` (used when another process owns `HIGGSFLOW_MCP_PORT`)
 - `src/index.ts` stdio MCP server (29 tools), 45 s `patient()` wrapper, compact MCP job/technique replies
 - `src/studio.ts` standalone panel launcher · `studio/index.html` Studio UI (single file, vanilla JS, mobile-first)
-- `src/names.ts` settings and folders under the new name or the old one (`flow-mcp`, until 2026-12-14). `/api/health` keeps answering `flow-mcp`: copies of either age look for it
+- `src/names.ts` settings (`HIGGSFLOW_MCP_*`), the home and output folders, and the name copies know each other by on `/api/health`
 - `src/files.ts` shared naming / non-overwriting file helpers · `src/media.ts` shared ffmpeg/ffprobe helpers
 - `src/chain.ts`, `src/assemble.ts`, `src/presenter.ts`, `src/captions.ts`, `src/vertical.ts`, `src/reframe.ts` (finds shots, their subject and wide words by itself), `src/remotion.ts` local video/audio pipelines
 - `src/kokoro.ts`, `src/kokoro-worker.ts`, `src/gemini.ts` local Kokoro and Google AI Studio TTS
