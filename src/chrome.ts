@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
+import { homeFolder, setting } from "./names.js";
 
 const FLOW_URL = "https://flow.google.com/";
 // Flow's buttons are found by their English names ("Start generation", "Download"...), so Flow has to show in English
@@ -15,13 +15,13 @@ export const inEnglish = (url: string): string => {
   return u.toString();
 };
 const FLOW_HOSTS = /^https:\/\/(flow\.google\.com|labs\.google\/fx)/;
-export const HOME_DIR = process.env.FLOW_MCP_HOME ?? join(homedir(), ".flow-mcp");
+export const HOME_DIR = setting("HOME") ?? homeFolder(".higgsflow-mcp", ".flow-mcp");
 export const PROFILE_DIR = join(HOME_DIR, "chrome-profile");
-const CDP_PORT = Number(process.env.FLOW_MCP_CDP_PORT ?? 9333);
+const CDP_PORT = Number(setting("CDP_PORT") ?? 9333);
 const CDP_URL = `http://127.0.0.1:${CDP_PORT}`;
 
 const CHROME_PATHS = [
-  process.env.FLOW_MCP_CHROME,
+  setting("CHROME"),
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   "/usr/bin/google-chrome",
   "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
@@ -53,7 +53,7 @@ export function rememberProject(url: string): void {
 // menus, dragging into a collection, the download) ran in one on 2026-12-12. So the window goes down to the taskbar once
 // Chrome is up and signed in, and comes up by itself only when the user has to sign in. Chrome ignores
 // --start-minimized here, so it shows for a moment first. Nothing else moves it: a user who opens it keeps it open.
-// FLOW_MCP_WINDOW=show leaves it alone altogether.
+// HIGGSFLOW_MCP_WINDOW=show leaves it alone altogether.
 const SIGNING_IN = join(HOME_DIR, "signing-in");
 export const signedOut = (url: string): boolean => /\/about|accounts\.google\.com/.test(url);
 
@@ -90,7 +90,7 @@ async function keepDrawing(page: Page): Promise<void> {
 }
 
 async function tidyWindow(page: Page): Promise<void> {
-  if (process.env.FLOW_MCP_WINDOW === "show") return;
+  if (setting("WINDOW") === "show") return;
   if (signedOut(page.url())) {
     // Once per sign-in: a window that jumps up on every status check would be worse than none.
     if (!existsSync(SIGNING_IN)) await showForSignIn(page);
@@ -115,7 +115,7 @@ async function cdpUp(): Promise<boolean> {
 // session persists, while the user's everyday profile is never touched.
 export function chromeExecutable(): string {
   const chromePath = CHROME_PATHS.find((p) => existsSync(p));
-  if (!chromePath) throw new Error("Google Chrome not found. Set FLOW_MCP_CHROME to the Chrome executable path.");
+  if (!chromePath) throw new Error("Google Chrome not found. Set HIGGSFLOW_MCP_CHROME to the Chrome executable path.");
   return chromePath;
 }
 
@@ -194,11 +194,11 @@ async function findFlowPage(): Promise<Page> {
   const b = await getBrowser();
   const context = b.contexts()[0];
   if (!context) throw new Error("Chrome has no browser context; restart the Flow Chrome window.");
-  // FLOW_MCP_TAB (part of an address) makes a test copy drive its own tab and never the shared Flow window.
-  const only = process.env.FLOW_MCP_TAB;
+  // HIGGSFLOW_MCP_TAB (part of an address) makes a test copy drive its own tab and never the shared Flow window.
+  const only = setting("TAB");
   const usable = (p: Page) => !p.isClosed() && FLOW_HOSTS.test(p.url()) && (!only || p.url().includes(only));
   const existing = ours && usable(ours) ? ours : context.pages().find(usable);
-  if (only && !existing && !lastProject()?.includes(only)) throw new Error(`No Flow tab whose address contains "${only}" (FLOW_MCP_TAB).`);
+  if (only && !existing && !lastProject()?.includes(only)) throw new Error(`No Flow tab whose address contains "${only}" (HIGGSFLOW_MCP_TAB).`);
   // Someone in the middle of signing in: leave their page alone instead of opening another tab beside it.
   const signingIn = existing ? undefined : context.pages().find((p) => /^https:\/\/accounts\.google\.com\//.test(p.url()));
   if (signingIn) {
@@ -232,7 +232,7 @@ async function ensureEnglish(page: Page): Promise<void> {
   const after = await lang();
   if (after && !/^en\b/i.test(after)) {
     throw new Error(
-      `Flow is showing in "${after}" and would not switch to English. flow-mcp finds Flow's buttons by their English names. ` +
+      `Flow is showing in "${after}" and would not switch to English. higgsflow-mcp finds Flow's buttons by their English names. ` +
         `Add ?hl=en to the end of Flow's address in the Flow Chrome window, or set your Google account's language to English (myaccount.google.com/language).`,
     );
   }

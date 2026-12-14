@@ -46,7 +46,7 @@ multi-process safety, driver accuracy fixes, and an automated test suite:
 | **FFmpeg** *(optional)* | Mac: `brew install ffmpeg` · Windows: `winget install Gyan.FFmpeg`. Needed only to join clips, mix music, burn captions, or record narration |
 | **A Google AI Studio key** *(optional, free)* | Only for the Google narration voices. See below |
 | **whisper.cpp** *(optional, free)* | Only for captions: it hears the words, on your computer. Mac: `brew install whisper-cpp` · Windows: `whisper-cli.exe` from [the whisper.cpp releases](https://github.com/ggml-org/whisper.cpp/releases), on your PATH. The speech model it needs downloads by itself the first time you caption a video: 148 MB for English, 574 MB for any other language |
-| **Remotion** *(optional, free)* | Only for `flow_to_remotion` (editable timelines, titles, motion graphics, subtitles, and rendering). Point `remotion_dir` or `FLOW_MCP_REMOTION` at any Remotion project (`npx create-video@latest`); once passed, the folder is remembered automatically |
+| **Remotion** *(optional, free)* | Only for `flow_to_remotion` (editable timelines, titles, motion graphics, subtitles, and rendering). Point `remotion_dir` or `HIGGSFLOW_MCP_REMOTION` at any Remotion project (`npx create-video@latest`); once passed, the folder is remembered automatically |
 
 A display must stay awake: the Chrome window is really being driven, so the machine cannot be
 headless or asleep mid-run.
@@ -77,7 +77,7 @@ npm run login
 
 That opens the dedicated Chrome window. Sign into Google by hand, open (or create) a Flow project,
 and leave the window open. The program never types your password; it only uses the session you
-created. That Chrome profile lives in `~/.flow-mcp/chrome-profile` and is separate from your
+created. That Chrome profile lives in `~/.higgsflow-mcp/chrome-profile` and is separate from your
 everyday browser.
 
 ---
@@ -195,7 +195,7 @@ Nothing below costs a credit until step 4, and the assistant asks before spendin
    skipped if it is over your cap.
 5. **Narrate it.** *"Record this line with a warm documentary voice."* Free, any length.
 6. **Cut it.** *"Join the three shots under the narration, don't freeze the last frame."*
-   The finished file lands in `~/flow-mcp-out/<project>/`.
+   The finished file lands in `~/higgsflow-mcp-out/<project>/`.
 
 ---
 
@@ -250,7 +250,7 @@ says so in red if you try.
 Claude's own process serves the same panel while it runs. Whichever process starts first owns the
 Chrome tab and the job queue; the other talks to it over a local API, so Claude and the panel always
 agree on what is running. That API listens on 127.0.0.1 only and needs a per-run token
-(`~/.flow-mcp/token`).
+(`~/.higgsflow-mcp/token`).
 
 ---
 
@@ -295,7 +295,7 @@ mode in either `exact` mode (opens on the exact last frame, ignoring extra refer
 mode (keeps a character or avatar locked, with an approximate opening frame) — Flow does not combine
 both at once.
 
-Output lands in `~/flow-mcp-out/<project>/scene-NN.ext`.
+Output lands in `~/higgsflow-mcp-out/<project>/scene-NN.ext`.
 
 ### Narration voices
 
@@ -325,10 +325,12 @@ key → Save key**. It's checked with Google before it's saved, and stored only 
 - **Image model daily allowances (0 credits):**
   - **Nano Banana 3** *(default)*: up to 150 images/day at 1K resolution, or 75 images/day at native 2K resolution, which is what Flow starts on (plus up to 500 2K upscales/day). Pass `image_resolution: "1k"` to make them last. Background removal and object extraction tools also count toward this allowance.
   - **Nano Banana 2.1 & Nano Banana 2 Lite** *(shared pool)*: both pull from one combined daily pool (~400 images/day on free plans; typically 450–1,000 images/day on Pro plans). Pass `model: "Nano Banana 2.1"` as a fallback if Nano Banana 3 hits its daily limit.
-- Environment variables: `GEMINI_API_KEY`, `FLOW_MCP_PORT` (8787), `FLOW_MCP_OUTPUT`,
-  `FLOW_MCP_HOME`, `FLOW_MCP_REMOTION` (default Remotion project folder), `FLOW_MCP_CDP_PORT` (9333),
-  `FLOW_MCP_CHROME`, `FLOW_MCP_FFMPEG`, `FLOW_MCP_WHISPER`, `FLOW_MCP_PAUSE_MIN_S`, `FLOW_MCP_PAUSE_MAX_S`,
-  `FLOW_MCP_PATIENCE_MS`, `FLOW_MCP_WINDOW` (`show` keeps the Flow window open).
+- Environment variables: `GEMINI_API_KEY`, `HIGGSFLOW_MCP_PORT` (8787), `HIGGSFLOW_MCP_OUTPUT`,
+  `HIGGSFLOW_MCP_HOME`, `HIGGSFLOW_MCP_REMOTION` (default Remotion project folder), `HIGGSFLOW_MCP_CDP_PORT` (9333),
+  `HIGGSFLOW_MCP_CHROME`, `HIGGSFLOW_MCP_FFMPEG`, `HIGGSFLOW_MCP_WHISPER`, `HIGGSFLOW_MCP_PAUSE_MIN_S`, `HIGGSFLOW_MCP_PAUSE_MAX_S`,
+  `HIGGSFLOW_MCP_PATIENCE_MS`, `HIGGSFLOW_MCP_WINDOW` (`show` keeps the Flow window open).
+  The tool was called `flow-mcp` before: variables starting with `FLOW_MCP_` still work, and so do `~/.flow-mcp` and
+  `~/flow-mcp-out` as long as no folder with the new name exists. To move them, close the Flow window and rename them.
 - The Flow window goes down to the taskbar by itself and works from there. Closing its tab during a job does not lose
   the job: the server opens it again and looks for the result in Flow instead of paying twice.
 - Jobs are kept on disk. If the app that runs Flow closes, another open app takes over within about 10 seconds. With no

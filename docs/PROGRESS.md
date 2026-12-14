@@ -4,9 +4,9 @@ Last updated: 2026-12-12
 
 ## Goal
 
-Claude acts as director: script and shot list, then AI shots through Google Flow (flow-mcp), frame checks,
+Claude acts as director: script and shot list, then AI shots through Google Flow (higgsflow-mcp), frame checks,
 then assembly (Remotion for cartoon ads, DaVinci only for live-action grading). Voice-over is local TTS
-(Qwen3 TTS or Kokoro), done outside flow-mcp. No local AI image/video generation (too slow).
+(Qwen3 TTS or Kokoro), done outside higgsflow-mcp. No local AI image/video generation (too slow).
 
 ## Setup (Windows 11, Node 26, ffmpeg 9, Chrome)
 
@@ -17,7 +17,7 @@ then assembly (Remotion for cartoon ads, DaVinci only for live-action grading). 
    (onnxruntime-node, sharp, protobufjs); they were skipped, which only affects the optional Kokoro narration.
    `npm audit` reports 13 issues, mostly denial-of-service in server-side libraries; low risk for a
    localhost-only tool. Not auto-fixed.
-3. `npm run login` opens a dedicated Chrome profile (`~/.flow-mcp/chrome-profile`). The user signs in by hand
+3. `npm run login` opens a dedicated Chrome profile (`~/.higgsflow-mcp/chrome-profile`). The user signs in by hand
    with a secondary Google account. Using the everyday browser profile was rejected on purpose.
 4. Registered as a user-scope MCP server named `flow` (restart the session to see its tools).
 
@@ -90,15 +90,15 @@ To install the skill, link the folder into the skills folder of the app, so ther
   been run from start to finish since the fix, because the daily allowance ran out.
 - Images cost 0 credits but each image model has a daily allowance. Nano Banana 3 reached 0 images left on 2026-12-12.
   Pass `model` to `flow_agent_images` to use another one.
-- `flow_transcribe` and `flow_captions` need whisper.cpp. Set `FLOW_MCP_WHISPER` to `whisper-cli.exe` if it is not on the
+- `flow_transcribe` and `flow_captions` need whisper.cpp. Set `HIGGSFLOW_MCP_WHISPER` to `whisper-cli.exe` if it is not on the
   PATH, then restart the app.
 - `npm audit` went from 13 warnings to 4. The 4 left come from `sharp` (through `kokoro-js`), which has no compatible fix
   yet, and `tar`, used only by an install script that is skipped.
-- The flow-mcp README says Windows was never tested; the paths above now are.
+- The higgsflow-mcp README says Windows was never tested; the paths above now are.
 
 - Interruptions are handled since 2026-12-12: the Flow tab can be closed or moved during a job, and the app that runs
   Flow can be closed while another one is open. Tested with free images. A paid video was not interrupted for real.
-- The Flow window stays minimised. It comes up when a sign-in is needed. Set `FLOW_MCP_WINDOW=show` to keep it open.
+- The Flow window stays minimised. It comes up when a sign-in is needed. Set `HIGGSFLOW_MCP_WINDOW=show` to keep it open.
 
 ## Next steps
 

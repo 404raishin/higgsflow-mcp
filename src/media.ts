@@ -4,10 +4,11 @@ import { basename } from "node:path";
 import { promisify } from "node:util";
 
 import { FFMPEG_HINT } from "./platform.js";
+import { setting } from "./names.js";
 
 export const run = promisify(execFile);
-export const FFMPEG = process.env.FLOW_MCP_FFMPEG ?? "ffmpeg";
-export const FFPROBE = process.env.FLOW_MCP_FFPROBE ?? "ffprobe";
+export const FFMPEG = setting("FFMPEG") ?? "ffmpeg";
+export const FFPROBE = setting("FFPROBE") ?? "ffprobe";
 
 export interface Media {
   // As it is shown: phone videos are often stored sideways with a rotation flag, which ffmpeg applies.

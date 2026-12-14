@@ -6,6 +6,7 @@ import { renderEndCard } from "./captions.js";
 import { filmName, freeName, putInPlace, samePath, silentFrom } from "./files.js";
 import { FFMPEG, probe, run } from "./media.js";
 import { FFMPEG_HINT } from "./platform.js";
+import { setting } from "./names.js";
 
 export interface AssembleOptions {
   dir: string;
@@ -135,7 +136,7 @@ export async function watermarkMask(samples: { file: string; at: number; vf: str
     if (hit[y * w + x]) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); }
   }
   const bw = maxX - minX + 1, bh = maxY - minY + 1;
-  if (process.env.FLOW_MCP_DEBUG) console.error("watermark", { frames: frames.length, best, box: [x0 + minX, x0 + maxX, y0 + minY, y0 + maxY] });
+  if (setting("DEBUG")) console.error("watermark", { frames: frames.length, best, box: [x0 + minX, x0 + maxX, y0 + minY, y0 + maxY] });
   if (best < 30 * scale * scale || maxX < 0 || bw < 20 * scale || bw > 160 * scale || Math.abs(bw - bh) > 0.3 * Math.max(bw, bh)) return null;
   const cx = x0 + (minX + maxX) / 2, cy = y0 + (minY + maxY) / 2, r = Math.max(bw, bh) / 2 + 3 + 3 * scale + margin * scale;
   const mask = Buffer.alloc(width * height);

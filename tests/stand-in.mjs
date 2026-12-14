@@ -11,10 +11,10 @@ import { scratch, sleep } from "./helpers.mjs";
 const home = scratch();
 const port = await new Promise((r) => { const s = createServer().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => r(port)); }); });
 Object.assign(process.env, {
-  FLOW_MCP_HOME: home, FLOW_MCP_OUTPUT: join(home, "out"), FLOW_MCP_CDP_PORT: String(port), FLOW_MCP_WINDOW: "show",
-  FLOW_MCP_PAUSE_MIN_S: "0", FLOW_MCP_PAUSE_MAX_S: "0",
+  HIGGSFLOW_MCP_HOME: home, HIGGSFLOW_MCP_OUTPUT: join(home, "out"), HIGGSFLOW_MCP_CDP_PORT: String(port), HIGGSFLOW_MCP_WINDOW: "show",
+  HIGGSFLOW_MCP_PAUSE_MIN_S: "0", HIGGSFLOW_MCP_PAUSE_MAX_S: "0",
 });
-const dist = process.env.FLOW_MCP_TEST_DIST ?? pathToFileURL(join(import.meta.dirname, "../dist/")).href;
+const dist = process.env.HIGGSFLOW_MCP_TEST_DIST ?? pathToFileURL(join(import.meta.dirname, "../dist/")).href;
 const { chromeExecutable } = await import(`${dist}chrome.js`);
 
 const chrome = spawn(chromeExecutable(), ["--headless=new", `--user-data-dir=${join(home, "chrome")}`, `--remote-debugging-port=${port}`, "--no-first-run", "--no-default-browser-check", "--host-resolver-rules=MAP * ~NOTFOUND", "--window-size=1300,900", "about:blank"], { stdio: "ignore" });

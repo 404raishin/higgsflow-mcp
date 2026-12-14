@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { cleanError } from "./errors.js";
 import { freeName } from "./files.js";
+import { isOurs, setting } from "./names.js";
 
 export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 
@@ -93,8 +94,8 @@ export type JobRunner = (job: Job) => Promise<string[]>;
 
 // Flow is driven like a careful person would: one generation at a time, with a
 // randomised pause between them.
-const PAUSE_MIN_MS = Number(process.env.FLOW_MCP_PAUSE_MIN_S ?? 25) * 1000;
-const PAUSE_MAX_MS = Number(process.env.FLOW_MCP_PAUSE_MAX_S ?? 70) * 1000;
+const PAUSE_MIN_MS = Number(setting("PAUSE_MIN_S") ?? 25) * 1000;
+const PAUSE_MAX_MS = Number(setting("PAUSE_MAX_S") ?? 70) * 1000;
 
 // How long after its last sign of life an earlier program's jobs still go on by themselves.
 const CARRY_ON_MS = 10 * 60_000;
@@ -119,7 +120,7 @@ async function otherOwnerAlive(port: number): Promise<boolean> {
     const res = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(2500) });
     if (!res.ok) return false;
     const data = (await res.json()) as { name?: string };
-    return data?.name === "flow-mcp";
+    return isOurs(data?.name);
   } catch {
     return false;
   }
@@ -174,7 +175,7 @@ export class JobQueue {
         try {
           renameSync(file, freeName(`${file}.bad`));
         } catch (err) {
-          console.error(`[flow-mcp] could not move unreadable job list aside: ${(err as Error).message}`);
+          console.error(`[higgsflow-mcp] could not move unreadable job list aside: ${(err as Error).message}`);
         }
       } else if (lastReadError) {
         throw new Error(`Could not read ${file}: ${lastReadError instanceof Error ? lastReadError.message : String(lastReadError)}`);
@@ -182,8 +183,8 @@ export class JobQueue {
     }
     if (loaded.port && port && loaded.port !== port && (await otherOwnerAlive(loaded.port))) {
       throw new Error(
-        `Another flow-mcp owner is still running on port ${loaded.port} and owns ${file}. ` +
-          `Use FLOW_MCP_PORT=${loaded.port} to talk to it, or set a separate FLOW_MCP_HOME.`,
+        `Another higgsflow-mcp owner is still running on port ${loaded.port} and owns ${file}. ` +
+          `Use HIGGSFLOW_MCP_PORT=${loaded.port} to talk to it, or set a separate HIGGSFLOW_MCP_HOME.`,
       );
     }
     const { saved, jobs } = loaded;
@@ -204,8 +205,8 @@ export class JobQueue {
         if (!fresh) {
           job.finishedAt = new Date().toISOString();
           job.error = job.sent
-            ? "flow-mcp was closed while Flow was making this. flow_retry looks for the result in Flow first and does not pay again."
-            : "flow-mcp was closed before this was made, and nothing was sent to Flow. flow_retry makes it.";
+            ? "higgsflow-mcp was closed while Flow was making this. flow_retry looks for the result in Flow first and does not pay again."
+            : "higgsflow-mcp was closed before this was made, and nothing was sent to Flow. flow_retry makes it.";
         }
       }
       this.jobs.set(job.id, job);
@@ -220,7 +221,7 @@ export class JobQueue {
         writeFileSync(`${file}.part`, JSON.stringify({ saved: Date.now(), ...(port ? { port } : {}), jobs: kept }), { mode: 0o600 });
         renameSync(`${file}.part`, file);
       } catch (err) {
-        console.error(`[flow-mcp] could not save the job list: ${(err as Error).message}`);
+        console.error(`[higgsflow-mcp] could not save the job list: ${(err as Error).message}`);
       }
     };
     saveJobs();

@@ -8,18 +8,19 @@ import { chromeExecutable, HOME_DIR } from "./chrome.js";
 import { freeName, safeName } from "./files.js";
 import { FFMPEG, probe, run } from "./media.js";
 import { IS_MAC, IS_WIN } from "./platform.js";
+import { setting } from "./names.js";
 
 // Captions in the style short-form apps use, burned into the picture. The words and their timings come from
 // whisper.cpp on this computer; the lettering is drawn by headless Chrome and laid over the video by ffmpeg. Chrome
 // does the drawing because Homebrew's ffmpeg is built without any text filter (no ass, subtitles or drawtext), and
 // Chrome is already a requirement - so the same code runs on a Mac and on Windows with nothing extra to install.
 
-const WHISPER = process.env.FLOW_MCP_WHISPER ?? "whisper-cli";
+const WHISPER = setting("WHISPER") ?? "whisper-cli";
 // Transcripts and preview stills; the panel is allowed to show pictures from here.
 export const CACHE_DIR = join(HOME_DIR, "captions");
 const MODEL_DIR = join(HOME_DIR, "models");
 // Speech models fetched the first time they are needed, from whisper.cpp's own collection on Hugging Face
-// (FLOW_MCP_MODEL_BASE points at a mirror folder holding the same files). The sizes are what the panel tells the user.
+// (HIGGSFLOW_MCP_MODEL_BASE points at a mirror folder holding the same files). The sizes are what the panel tells the user.
 const SPEECH_MODELS = {
   // English: base.en, an English-only model; those time words best (see PREFERENCE).
   english: { file: "ggml-base.en.bin", mb: 148, purpose: "for English" },
@@ -36,7 +37,7 @@ const SPEECH_MODELS = {
   vad: { file: "ggml-silero-v5.1.2.bin", mb: 0.8, purpose: "that finds where the speech is", base: "https://huggingface.co/ggml-org/whisper-vad/resolve/main" },
 } as const;
 type SpeechModel = keyof typeof SPEECH_MODELS;
-const MODEL_BASE = (process.env.FLOW_MCP_MODEL_BASE ?? "https://huggingface.co/ggerganov/whisper.cpp/resolve/main").replace(/\/+$/, "");
+const MODEL_BASE = (setting("MODEL_BASE") ?? "https://huggingface.co/ggerganov/whisper.cpp/resolve/main").replace(/\/+$/, "");
 const BIG = { maxBuffer: 64 * 1024 * 1024 };
 const THREADS = String(Math.max(2, Math.min(8, cpus().length - 1)));
 type RunError = NodeJS.ErrnoException & { stderr?: string };
@@ -146,7 +147,8 @@ const installed = (kind: SpeechModel): string | undefined => PREFERENCE[kind].fl
 // The model that hears one language, downloaded the first time it is needed. English gets its own model even when a
 // multilingual one is there, for the timing; a multilingual model only stands in when that download fails.
 async function modelFor(lang: string): Promise<string> {
-  if (process.env.FLOW_MCP_WHISPER_MODEL) return process.env.FLOW_MCP_WHISPER_MODEL;
+  const own = setting("WHISPER_MODEL");
+  if (own) return own;
   if (lang !== "en") return installed("other") ?? fetchModel("other");
   const english = installed("english");
   if (english) return english;
@@ -160,7 +162,7 @@ async function modelFor(lang: string): Promise<string> {
 const WHISPER_HINT = IS_MAC
   ? "brew install whisper-cpp"
   : IS_WIN
-    ? "download whisper-cli from github.com/ggml-org/whisper.cpp/releases and put it on your PATH (or set FLOW_MCP_WHISPER)"
+    ? "download whisper-cli from github.com/ggml-org/whisper.cpp/releases and put it on your PATH (or set HIGGSFLOW_MCP_WHISPER)"
     : "install whisper.cpp so whisper-cli is on your PATH";
 
 // What the panel needs to know before offering captions, and the fix for whatever is missing.
@@ -177,7 +179,7 @@ export async function captionSetup(): Promise<{
     () => true,
     (err: RunError) => err.code !== "ENOENT",
   );
-  const forced = Boolean(process.env.FLOW_MCP_WHISPER_MODEL);
+  const forced = Boolean(setting("WHISPER_MODEL"));
   // The models are not a precondition: each downloads itself the first time it is needed. The panel uses these to say
   // how big the wait will be.
   const models = { english: forced || Boolean(installed("english")), other: forced || Boolean(installed("other")), detect: forced || Boolean(installed("detect")), vad: Boolean(installed("vad")) };
@@ -202,7 +204,7 @@ function fetchModel(kind: SpeechModel): Promise<string> {
     // Claude's connector. curl ships with macOS and Windows 10+, follows the redirect to the download host, and can
     // only fail itself.
     const part = `${dest}.part`;
-    await run("curl", ["-L", "--fail", "--silent", "--show-error", "--connect-timeout", "20", "--retry", "2", "-o", part, `${process.env.FLOW_MCP_MODEL_BASE || !("base" in SPEECH_MODELS[kind]) ? MODEL_BASE : (SPEECH_MODELS[kind] as { base: string }).base}/${file}`], BIG).catch((err: RunError) => {
+    await run("curl", ["-L", "--fail", "--silent", "--show-error", "--connect-timeout", "20", "--retry", "2", "-o", part, `${setting("MODEL_BASE") || !("base" in SPEECH_MODELS[kind]) ? MODEL_BASE : (SPEECH_MODELS[kind] as { base: string }).base}/${file}`], BIG).catch((err: RunError) => {
       rmSync(part, { force: true });
       throw new Error(err.code === "ENOENT" ? "curl is not installed" : String(err.stderr || err.message).trim().split("\n").at(-1));
     });
@@ -334,7 +336,7 @@ function whisperFailed(err: RunError): never {
 // 0.9 s early. Whisper's own segments are no substitute: they run on through seconds of engine noise, and a long tail
 // mis-times words just as a long lead does. Stretches closer than 0.4 s are heard together; a first stretch that
 // starts within 2 s keeps the opening, where a shout over a sound effect can slip past the detector.
-const VAD_SEGMENTS = process.env.FLOW_MCP_WHISPER_VAD ?? WHISPER.replace(/whisper-cli(\.exe)?$/, "whisper-vad-speech-segments$1");
+const VAD_SEGMENTS = setting("WHISPER_VAD") ?? WHISPER.replace(/whisper-cli(\.exe)?$/, "whisper-vad-speech-segments$1");
 async function voiceSpans(wav: string): Promise<[number, number, number][]> {
   const vad = installed("vad") ?? (await fetchModel("vad"));
   const { stdout, stderr } = await run(VAD_SEGMENTS, ["-vm", vad, "-f", wav], BIG);
@@ -442,7 +444,7 @@ export async function transcribe(video: string, language = "auto"): Promise<Tran
   const extract = (from = clean ?? video, to = wav) => run(FFMPEG, ["-v", "error", "-y", "-i", from, "-vn", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", to], BIG);
   try {
     let lang = asked;
-    if (lang === "auto" && !process.env.FLOW_MCP_WHISPER_MODEL) {
+    if (lang === "auto" && !setting("WHISPER_MODEL")) {
       await extract();
       lang = await detectLanguage(wav);
     }

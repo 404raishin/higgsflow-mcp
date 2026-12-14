@@ -58,7 +58,7 @@ test("media endpoint answers 416 for bad ranges or empty files, 404 for director
 test("an HTML server on the port does not crash start-up and yields role none", async (t) => {
   const htmlServer = createServer((_req, res) => {
     res.writeHead(200, { "content-type": "text/html" });
-    res.end("<html><body>not flow-mcp</body></html>");
+    res.end("<html><body>not higgsflow-mcp</body></html>");
   });
   await new Promise((r) => htmlServer.listen(0, "127.0.0.1", r));
   t.after(() => htmlServer.close());
@@ -67,7 +67,7 @@ test("an HTML server on the port does not crash start-up and yields role none", 
   const client = await startClient(t, { home: scratch(t), port });
   const st = await client.call("flow_status", {});
   assert.equal(st.error, true);
-  assert.match(st.text, /FLOW_MCP_PORT/);
+  assert.match(st.text, /HIGGSFLOW_MCP_PORT/);
   const voices = await client.call("flow_voices", {});
   assert.equal(voices.error, false);
 });
@@ -160,7 +160,7 @@ test("MCP replies shorten job prompts, support status playbook:false, and compac
   ];
   const stub = createServer((req, res) => {
     res.writeHead(200, { "content-type": "application/json" });
-    if (req.url === "/api/health") return res.end('{"name":"flow-mcp"}');
+    if (req.url === "/api/health") return res.end('{"name":"higgsflow-mcp"}');
     res.end(JSON.stringify({ flow: { url: "https://flow.google.com/", signedIn: true, inProject: false }, pacing: null, image_usage: { date: "d", limits: { a: "long text" } }, output_root: home, jobs: stubJobs }));
   });
   await new Promise((r) => stub.listen(0, "127.0.0.1", r));

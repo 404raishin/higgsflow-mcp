@@ -5,6 +5,7 @@ import { defaultClips } from "./assemble.js";
 import { HOME_DIR } from "./chrome.js";
 import { silentFrom } from "./files.js";
 import { probe } from "./media.js";
+import { setting } from "./names.js";
 
 // Hands finished clips to a Remotion project: copies the media into its public folder and writes one composition whose
 // clips and voice lines are separate nodes, so Remotion Studio can move and trim each of them. Titles, motion graphics
@@ -28,7 +29,7 @@ export interface RemotionOptions {
 const REMEMBERED = join(HOME_DIR, "remotion-dir");
 
 function remotionProject(given?: string): string {
-  const dir = given ?? process.env.FLOW_MCP_REMOTION ?? (existsSync(REMEMBERED) ? readFileSync(REMEMBERED, "utf8").trim() : "");
+  const dir = given ?? setting("REMOTION") ?? (existsSync(REMEMBERED) ? readFileSync(REMEMBERED, "utf8").trim() : "");
   if (!dir) throw new Error("Which Remotion project? Pass remotion_dir, the folder that holds its package.json. It is remembered for next time.");
   const root = resolve(dir);
   const pkg = join(root, "package.json");
@@ -168,7 +169,7 @@ export async function toRemotion(o: RemotionOptions) {
 import { ${voice.length || music ? "Audio, " : ""}Video } from "@remotion/media";
 import { AbsoluteFill, ${voice.length ? "Sequence, " : ""}Series, staticFile${subtitles ? ", useCurrentFrame, useVideoConfig" : ""} } from "remotion";
 
-// Started by flow-mcp's flow_to_remotion, yours to edit from here: running the tool again refreshes the media files and
+// Started by higgsflow-mcp's flow_to_remotion, yours to edit from here: running the tool again refreshes the media files and
 // never rewrites this one.
 export const ${id}Config = { id: ${lit(id)}, durationInFrames: ${frames}, fps: ${fps}, width: ${width}, height: ${height} };
 ${subtitles ? SUBTITLE : ""}

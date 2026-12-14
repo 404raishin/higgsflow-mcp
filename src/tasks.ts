@@ -36,7 +36,7 @@ export function keepTask(task: Task): void {
     renameSync(`${fileOf(task.task_id)}.${process.pid}`, fileOf(task.task_id));
   } catch (err) {
     // The answer still reaches whoever is waiting now; only a restart would lose it.
-    console.error(`[flow-mcp] could not keep the answer of ${task.tool}: ${(err as Error).message}`);
+    console.error(`[higgsflow-mcp] could not keep the answer of ${task.tool}: ${(err as Error).message}`);
   }
 }
 

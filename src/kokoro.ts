@@ -1,5 +1,5 @@
 // Kokoro: a free voice that runs on this computer (Kokoro-82M, Apache 2.0, through kokoro-js). No key, no quota, no
-// length limit, same on a Mac and a PC. The model (326 MB) downloads itself into ~/.flow-mcp/models/kokoro the first
+// length limit, same on a Mac and a PC. The model (326 MB) downloads itself into ~/.higgsflow-mcp/models/kokoro the first
 // time a line is spoken; every take after that starts in well under a second.
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";

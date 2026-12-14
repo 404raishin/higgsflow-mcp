@@ -8,6 +8,7 @@ import { PLAYBOOK } from "./playbook.js";
 import { RemoteCore } from "./remote.js";
 import { PORT, startServer } from "./server.js";
 import { currentTask, dropTask, keepTask, keptTasks, readTask, type Task, TASK_ID } from "./tasks.js";
+import { setting } from "./names.js";
 
 const local = new LocalCore();
 let role: "owner" | "client" | "none" = "none";
@@ -15,13 +16,13 @@ let refusedReason: string | undefined;
 try {
   role = await startServer(local, undefined, { onOwner: () => local.keepJobs(PORT) });
   if (role === "none") {
-    refusedReason = `Port ${PORT} is used by another program, so flow-mcp cannot coordinate access to Flow safely. Set FLOW_MCP_PORT to a free port and restart.`;
+    refusedReason = `Port ${PORT} is used by another program, so higgsflow-mcp cannot coordinate access to Flow safely. Set HIGGSFLOW_MCP_PORT to a free port and restart.`;
   }
 } catch (err) {
   refusedReason = err instanceof Error ? err.message : String(err);
 }
 
-// When another program owns the port (or another flow-mcp owns jobs.json on another port), refuse Flow tools rather
+// When another program owns the port (or another higgsflow-mcp owns jobs.json on another port), refuse Flow tools rather
 // than driving Chrome uncoordinated; local-only tools (assemble, narrate, captions, techniques, remotion...) still run.
 function refuseFlow(base: Core, reason: string): Core {
   const no = () => Promise.reject(new Error(reason));
@@ -69,7 +70,7 @@ function refuseFlow(base: Core, reason: string): Core {
 const core: Core = refusedReason ? refuseFlow(local, refusedReason) : role === "client" ? new RemoteCore(local) : local;
 const studio = role === "none" || refusedReason ? undefined : `http://127.0.0.1:${PORT}`;
 
-const server = new McpServer({ name: "flow-mcp", version: "0.3.0" });
+const server = new McpServer({ name: "higgsflow-mcp", version: "0.3.0" });
 
 const shortPrompt = (prompt: string) => {
   const clean = prompt.replace(/^NO SUBTITLES, NO CAPTIONS, NO TEXT OF ANY KIND ON SCREEN\.\s*/i, "").replace(/\s+/g, " ").trim();
@@ -124,8 +125,8 @@ const reply = async (work: Promise<unknown>, extra: object = {}): Promise<ToolRe
 // character edit takes one to two minutes. The work carried on while the app reported "Request timed out", so finished
 // work looked failed - and a shot was once paid for twice. No call holds on longer than this now; anything slower hands
 // back a task id and keeps going, and flow_wait collects the answer.
-// FLOW_MCP_PATIENCE_MS lowers it for an app with a shorter limit (and lets a test reach the slow path quickly).
-const PATIENCE_MS = Number(process.env.FLOW_MCP_PATIENCE_MS ?? 45_000);
+// HIGGSFLOW_MCP_PATIENCE_MS lowers it for an app with a shorter limit (and lets a test reach the slow path quickly).
+const PATIENCE_MS = Number(setting("PATIENCE_MS") ?? 45_000);
 const WAIT_MS = Math.max(5_000, PATIENCE_MS - 5_000);
 const tasks = new Map<string, Task>();
 
@@ -423,7 +424,7 @@ server.registerTool(
   {
     title: "Record narration",
     description:
-      "Record narration as an .m4a, free. The default `engine: \"kokoro\"` is Kokoro, a voice that runs on this computer: no key, no daily limit, any length, 28 English voices (flow_voices lists them; default am_michael) and a `speed`. The first Kokoro take downloads its model once (326 MB, about a minute). `engine: \"gemini\"` uses Google AI Studio's text-to-speech (the same voices Flow has, a free key in ~/.flow-mcp/gemini-key, a daily limit, takes a short `style` note); if that limit is used up the line is recorded with Kokoro and the result says so. Neither costs credits. Record a whole narration in one take; flow_assemble can lay it over a film.",
+      "Record narration as an .m4a, free. The default `engine: \"kokoro\"` is Kokoro, a voice that runs on this computer: no key, no daily limit, any length, 28 English voices (flow_voices lists them; default am_michael) and a `speed`. The first Kokoro take downloads its model once (326 MB, about a minute). `engine: \"gemini\"` uses Google AI Studio's text-to-speech (the same voices Flow has, a free key in ~/.higgsflow-mcp/gemini-key, a daily limit, takes a short `style` note); if that limit is used up the line is recorded with Kokoro and the result says so. Neither costs credits. Record a whole narration in one take; flow_assemble can lay it over a film.",
     inputSchema: schemas.narrate,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   },

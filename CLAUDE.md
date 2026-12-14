@@ -1,4 +1,4 @@
-# flow-mcp
+# higgsflow-mcp
 
 Local MCP server (stdio, TypeScript) that drives Google Flow in a dedicated Chrome profile over CDP
 (`playwright-core`, `connectOverCDP` on port 9333). No extension. Goal: feature parity with
@@ -13,16 +13,17 @@ OmniFlow (lingoflow.pro/omniflow), using subscription credits instead of the API
 - `src/queue.ts` paced job queue with `jobs.json` persistence, owner-port guard, `.bad` preservation
 - `src/core.ts` all tool logic, strict Zod schemas (`schemas`), FIFO Flow window lock (`LocalCore`)
 - `src/server.ts` localhost HTTP API + Studio page + range-safe `/media`
-- `src/remote.ts` `RemoteCore` over `http.request` (used when another process owns `FLOW_MCP_PORT`)
+- `src/remote.ts` `RemoteCore` over `http.request` (used when another process owns `HIGGSFLOW_MCP_PORT`)
 - `src/index.ts` stdio MCP server (29 tools), 45 s `patient()` wrapper, compact MCP job/technique replies
 - `src/studio.ts` standalone panel launcher · `studio/index.html` Studio UI (single file, vanilla JS, mobile-first)
+- `src/names.ts` settings and folders under the new name or the old one (`flow-mcp`, until 2026-12-14). `/api/health` keeps answering `flow-mcp`: copies of either age look for it
 - `src/files.ts` shared naming / non-overwriting file helpers · `src/media.ts` shared ffmpeg/ffprobe helpers
 - `src/chain.ts`, `src/assemble.ts`, `src/presenter.ts`, `src/captions.ts`, `src/vertical.ts`, `src/reframe.ts` (finds shots, their subject and wide words by itself), `src/remotion.ts` local video/audio pipelines
 - `src/kokoro.ts`, `src/kokoro-worker.ts`, `src/gemini.ts` local Kokoro and Google AI Studio TTS
 - `src/techniques.ts`, `src/presets.ts`, `src/playbook.ts` 106 presets, stacking, Cinema Studio optics + prompt guidance returned by `flow_status`
 - `src/usage.ts` image model tiering, daily-limit fallback (Nano Banana 3 -> 2.1 only), `usage.json` · `src/errors.ts` error clean-up · `src/inspect.ts` contact sheets · `src/photo.ts` product photos cut for use as references (into `<output>/_photos`), finished sets framed alike
 - `tests/` automated test suite (`npm test`): film, numbering, queue, takeover, window-lock, continue-guard, server, panel, headless driver stand-in (`driver`, `driver-views`). `npm run test:quick` needs no Chrome or ffmpeg and is what GitHub runs.
-  A test that loads `dist/` in its own process imports `./isolate.mjs` FIRST, or it writes into the user's real `~/.flow-mcp`
+  A test that loads `dist/` in its own process imports `./isolate.mjs` FIRST, or it writes into the user's real `~/.higgsflow-mcp`
 - Manual E2E: `node scripts/e2e.mjs <project> '<scenes json>'` (spends credits unless scenes are images)
 
 ## Rules
@@ -35,7 +36,7 @@ OmniFlow (lingoflow.pro/omniflow), using subscription credits instead of the API
   the task at hand, and do not ask whether to - the user has made this standing. Hand-driving a path once and moving
   on is not acceptable: the next run must be able to do it through the tools. Map the selectors live, wire the
   feature in, rebuild, then carry on with the user's actual request.
-- Never kill another app's `flow-mcp` process (e.g. Claude Desktop's) or the owner's Chrome.
+- Never kill another app's `higgsflow-mcp` process (e.g. Claude Desktop's) or the owner's Chrome.
 - Keep personal paths, names, emails, keys (`AIza...`, `AQ...`) and real Flow project ids out of the public repo.
 - Do not reword the Higgsfield presets in `src/presets.ts` or `docs/higgsfield-recipes.md`.
 
@@ -72,7 +73,7 @@ OmniFlow (lingoflow.pro/omniflow), using subscription credits instead of the API
   locked character, approximate opening frame) — Flow does not combine both.
   An edit adds a step to the clip's own list (`.editor-history-container .history-step`), not a tile: same title, the tile
   shows and downloads the newest step. The tool then renames it to its file's name and keeps old -> new in
-  `renamed-titles.json` (FLOW_MCP_HOME), so an old title still finds the clip. After `Save frame` a notice (`mat-snack-bar-container`, button `Dismiss`) lies over
+  `renamed-titles.json` (HIGGSFLOW_MCP_HOME), so an old title still finds the clip. After `Save frame` a notice (`mat-snack-bar-container`, button `Dismiss`) lies over
   the agent panel's buttons until it is dismissed or fades.
 - **Character editor portraits:** every redraw joins the portrait list; after a reload Flow selects the FIRST one, and after a
   failed redraw none (button `Create portrait`), so a retry must pick the portrait again or it draws a stranger.

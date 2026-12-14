@@ -1,5 +1,4 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { z } from "zod";
 import { assemble } from "./assemble.js";
@@ -19,8 +18,9 @@ import { JobQueue, saveJobs, type Job, type SceneParams } from "./queue.js";
 import { BIN, COMPUTER, moveToBin } from "./platform.js";
 import { CINEMA_APERTURES, CINEMA_CAMERAS, CINEMA_LENSES, cinemaPhrase, resolveTechniques, TECHNIQUES } from "./techniques.js";
 import { getImageUsage, resolveImageModel } from "./usage.js";
+import { OUTPUT_ROOT } from "./names.js";
 
-export const OUTPUT_ROOT = process.env.FLOW_MCP_OUTPUT ?? join(homedir(), "flow-mcp-out");
+export { OUTPUT_ROOT };
 // Clips this tool renamed in Flow (<project>-scene-01, <project>-edit-02...): not an untracked Flow continuation.
 const OUR_TITLE = /-(?:scene|clip|edit|shot|extend)-\d+(?:-v\d+)?$/i;
 
@@ -453,7 +453,7 @@ export const shapes = {
       .enum(["kokoro", "gemini"])
       .default("kokoro")
       .describe(
-        "'kokoro' (the default) is Kokoro, a free voice that runs on this computer: no key, no quota, any length; the first take downloads its model once (326 MB). 'gemini' uses Google AI Studio's text-to-speech - the same voices Flow has, free on the AI Studio tier but with a daily limit, needs a key in ~/.flow-mcp/gemini-key; when that limit is used up the take is recorded with Kokoro instead and the result says so.",
+        "'kokoro' (the default) is Kokoro, a free voice that runs on this computer: no key, no quota, any length; the first take downloads its model once (326 MB). 'gemini' uses Google AI Studio's text-to-speech - the same voices Flow has, free on the AI Studio tier but with a daily limit, needs a key in ~/.higgsflow-mcp/gemini-key; when that limit is used up the take is recorded with Kokoro instead and the result says so.",
       ),
     text: z.string().min(1).max(3000).describe("The line to speak. About 2.5 words per second: 25 words fit 10 s, 75 words fit 30 s. Record a whole narration in one take."),
     voice: z
@@ -1201,7 +1201,7 @@ export async function techniquesHere({ category }: Args<"techniques">) {
 }
 
 // Narration never touches Chrome, so it runs in whichever process gets the call. A client then never depends on the
-// owner's code: Claude Desktop's own flow-mcp process can be a release behind until the user restarts the app.
+// owner's code: Claude Desktop's own higgsflow-mcp process can be a release behind until the user restarts the app.
 export async function voicesHere() {
   // The panel words itself from these, so a PC never reads "this Mac".
   const place = { computer: COMPUTER, bin: BIN, platform: process.platform };

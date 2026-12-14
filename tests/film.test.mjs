@@ -5,8 +5,8 @@ import { test } from "node:test";
 import { clip, level, look, scratch } from "./helpers.mjs";
 
 const home = scratch();
-process.env.FLOW_MCP_HOME = join(home, "home");
-process.env.FLOW_MCP_OUTPUT = join(home, "films");
+process.env.HIGGSFLOW_MCP_HOME = join(home, "home");
+process.env.HIGGSFLOW_MCP_OUTPUT = join(home, "films");
 process.env.GEMINI_API_KEY = "stub-key-for-offline-tests-0000000";
 const { assembleHere, captionsHere, narrateHere, presenterHere, projectDir } = await import("../dist/core.js");
 
@@ -64,7 +64,7 @@ test("names in other alphabets stay apart", async () => {
 });
 
 test("a project name cannot climb out of the films folder", () => {
-  assert.equal(join(projectDir(".."), ".."), process.env.FLOW_MCP_OUTPUT);
+  assert.equal(join(projectDir(".."), ".."), process.env.HIGGSFLOW_MCP_OUTPUT);
 });
 
 test("captions never hear the narration of an earlier cut", async () => {

@@ -8,8 +8,9 @@ import { stageCopy } from "./flow.js";
 import { PORT, TOKEN_FILE, startServer } from "./server.js";
 import { currentTask } from "./tasks.js";
 import { previewVertical } from "./vertical.js";
+import { isOurs, setting } from "./names.js";
 
-// The owner process may not be allowed to read the folders macOS protects per app (Claude Desktop's own flow-mcp got
+// The owner process may not be allowed to read the folders macOS protects per app (Claude Desktop's own higgsflow-mcp got
 // EPERM on a reference under ~/Desktop), while this process can. So files there are copied into HOME_DIR/uploads
 // before the job is handed over, and the owner gets that path instead.
 const PROTECTED = ["Desktop", "Documents", "Downloads"].map((d) => join(homedir(), d));
@@ -48,7 +49,7 @@ export function stageFiles(value: unknown, key = "", seen = new Map<string, stri
   return value;
 }
 
-// Used when another flow-mcp process (Studio or a second Claude client) already owns the Flow tab and queue.
+// Used when another higgsflow-mcp process (Studio or a second Claude client) already owns the Flow tab and queue.
 const readToken = () => readFileSync(TOKEN_FILE, "utf8").trim();
 
 // Network-level failure talking to the owner (distinct from an HTTP error answer the owner returned).
@@ -108,9 +109,9 @@ function requestJson(
   });
 }
 
-const HEALTH_TIMEOUT_MS = Number(process.env.FLOW_MCP_HEALTH_TIMEOUT_MS ?? 5000);
+const HEALTH_TIMEOUT_MS = Number(setting("HEALTH_TIMEOUT_MS") ?? 5000);
 
-// Checks that a live flow-mcp owner answers before sending a call: a port that accepts TCP connections but never
+// Checks that a live higgsflow-mcp owner answers before sending a call: a port that accepts TCP connections but never
 // answers gets a clear error instead of hanging forever or pretending the owner crashed mid-call.
 async function checkHealth(): Promise<void> {
   let res: { status: number; raw: string };
@@ -120,7 +121,7 @@ async function checkHealth(): Promise<void> {
     if (err instanceof TransportError && err.code === "ETIMEDOUT") {
       throw new Error(
         `Port ${PORT} accepted the connection but did not answer /api/health within ${Math.round(HEALTH_TIMEOUT_MS / 1000)} s. ` +
-          `Another program may be stuck on that port, or the flow-mcp owner is unresponsive. Restart it or set FLOW_MCP_PORT to a free port.`,
+          `Another program may be stuck on that port, or the higgsflow-mcp owner is unresponsive. Restart it or set HIGGSFLOW_MCP_PORT to a free port.`,
       );
     }
     throw err;
@@ -129,8 +130,8 @@ async function checkHealth(): Promise<void> {
   try {
     data = JSON.parse(res.raw) as { name?: string };
   } catch {}
-  if (res.status !== 200 || data?.name !== "flow-mcp") {
-    throw new Error(`Port ${PORT} is answered by another program, not flow-mcp. Set FLOW_MCP_PORT to a free port and restart.`);
+  if (res.status !== 200 || !isOurs(data?.name)) {
+    throw new Error(`Port ${PORT} is answered by another program, not higgsflow-mcp. Set HIGGSFLOW_MCP_PORT to a free port and restart.`);
   }
 }
 
@@ -146,12 +147,12 @@ async function post(method: string, args: unknown): Promise<unknown> {
   try {
     data = JSON.parse(raw) as { error?: string };
   } catch {
-    throw new Error(`flow-mcp owner process answered ${status} with an unreadable body.`);
+    throw new Error(`higgsflow-mcp owner process answered ${status} with an unreadable body.`);
   }
   if (status < 200 || status >= 300) {
     // This process checked the arguments before it sent them, so an option the owner does not know is newer than the owner.
     const older = /Unrecognized key/.test(data.error ?? "") ? " Another app on this PC started higgsflow-mcp earlier and still runs an older version without this option. Restart that app, or leave the option out. Nothing was started." : "";
-    throw new Error((data.error ?? `flow-mcp owner process answered ${status}`) + older);
+    throw new Error((data.error ?? `higgsflow-mcp owner process answered ${status}`) + older);
   }
   return data;
 }
@@ -186,7 +187,7 @@ export class RemoteCore implements Core {
       const role = await startServer(this.local, existsSync(TOKEN_FILE) ? readToken() : undefined, {
         onOwner: () => this.local.keepJobs(PORT),
       });
-      if (role === "none") throw new Error(`Port ${PORT} is now used by another program. Restart this app, or set FLOW_MCP_PORT to a free port.`);
+      if (role === "none") throw new Error(`Port ${PORT} is now used by another program. Restart this app, or set HIGGSFLOW_MCP_PORT to a free port.`);
       if (role === "client") return;
       this.owner = true;
     })().finally(() => (this.taking = undefined));
@@ -202,7 +203,7 @@ export class RemoteCore implements Core {
         if (attempt >= 3 || !(err instanceof TransportError)) throw err; // an answer from the owner, not a lost connection
         if (refused(err)) await this.takeOver();
         else if (!HARMLESS.has(method))
-          throw new Error(`The flow-mcp process that was driving Flow closed during this call, so the work may already have been queued or done. Look at flow_status and flow_assets before calling ${method} again.`);
+          throw new Error(`The higgsflow-mcp process that was driving Flow closed during this call, so the work may already have been queued or done. Look at flow_status and flow_assets before calling ${method} again.`);
         else await new Promise((r) => setTimeout(r, 1000));
       }
     }

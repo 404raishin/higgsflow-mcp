@@ -15,11 +15,11 @@ const port = await new Promise((resolve) => {
   });
 });
 
-process.env.FLOW_MCP_HOME = home;
-process.env.FLOW_MCP_OUTPUT = home;
-process.env.FLOW_MCP_PORT = String(port);
-process.env.FLOW_MCP_PAUSE_MIN_S = "0";
-process.env.FLOW_MCP_PAUSE_MAX_S = "0";
+process.env.HIGGSFLOW_MCP_HOME = home;
+process.env.HIGGSFLOW_MCP_OUTPUT = home;
+process.env.HIGGSFLOW_MCP_PORT = String(port);
+process.env.HIGGSFLOW_MCP_PAUSE_MIN_S = "0";
+process.env.HIGGSFLOW_MCP_PAUSE_MAX_S = "0";
 
 const { chromeExecutable } = await import("../dist/chrome.js");
 const { LocalCore, VOICES } = await import("../dist/core.js");
@@ -142,7 +142,7 @@ test("Studio panel: #s_max persists, broken chain/match stops, Cast offers 15 Fl
   await page.click('[data-seg="v_layout"] button[data-v="center"]');
   await page.waitForFunction((was) => { const i = document.querySelector("#v_preview"); return i.src !== was && i.complete; }, first);
   assert.equal(await page.locator("#v_xWrap").isVisible(), true);
-  if (process.env.FLOW_MCP_SHOTS) await page.screenshot({ path: join(process.env.FLOW_MCP_SHOTS, "vertical.png"), fullPage: true });
+  if (process.env.HIGGSFLOW_MCP_SHOTS) await page.screenshot({ path: join(process.env.HIGGSFLOW_MCP_SHOTS, "vertical.png"), fullPage: true });
   await page.click("#v_go");
   await page.waitForSelector("#v_out video");
   assert.equal(existsSync(join(home, "红狐狸", "film-vertical.mp4")), true);
@@ -159,7 +159,7 @@ test("Studio panel: #s_max persists, broken chain/match stops, Cast offers 15 Fl
     while (generated.length === before) await page.waitForTimeout(100);
     assert.deepEqual([generated.at(-1).image_resolution, generated.at(-1).thinking], choice ?? [undefined, undefined]);
   }
-  if (process.env.FLOW_MCP_SHOTS) await page.screenshot({ path: join(process.env.FLOW_MCP_SHOTS, "frames.png"), fullPage: true });
+  if (process.env.HIGGSFLOW_MCP_SHOTS) await page.screenshot({ path: join(process.env.HIGGSFLOW_MCP_SHOTS, "frames.png"), fullPage: true });
   // The film picker shows a still of each film, and so does the list of chosen clips.
   await page.click('button[data-tab="cut"]');
   await page.click("#c_addfilm");
@@ -178,9 +178,9 @@ test("Studio panel: #s_max persists, broken chain/match stops, Cast offers 15 Fl
     const over = await page.evaluate(() => Math.round(document.querySelector("main").getBoundingClientRect().right) - document.documentElement.clientWidth);
     assert.ok(over <= 0, `the ${tab} tab is ${over} px wider than the phone`);
   }
-  if (process.env.FLOW_MCP_SHOTS) {
+  if (process.env.HIGGSFLOW_MCP_SHOTS) {
     await page.click('button[data-tab="cast"]');
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.screenshot({ path: join(process.env.FLOW_MCP_SHOTS, "phone.png") });
+    await page.screenshot({ path: join(process.env.HIGGSFLOW_MCP_SHOTS, "phone.png") });
   }
 });

@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function scratch(t) {
-  const dir = mkdtempSync(join(tmpdir(), "flow-mcp-test-"));
+  const dir = mkdtempSync(join(tmpdir(), "higgsflow-mcp-test-"));
   const clean = () => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   if (t) t.after(clean);
   else process.on("exit", clean);
@@ -19,7 +19,7 @@ export function scratch(t) {
 // opening a browser window.
 export async function startClient(t, { home, port, env = {} }) {
   const child = spawn(process.execPath, [join(import.meta.dirname, "../dist/index.js")], {
-    env: { ...process.env, FLOW_MCP_PORT: String(port), FLOW_MCP_HOME: home, FLOW_MCP_OUTPUT: home, FLOW_MCP_CDP_PORT: "9", FLOW_MCP_CHROME: process.execPath, ...env },
+    env: { ...process.env, HIGGSFLOW_MCP_PORT: String(port), HIGGSFLOW_MCP_HOME: home, HIGGSFLOW_MCP_OUTPUT: home, HIGGSFLOW_MCP_CDP_PORT: "9", HIGGSFLOW_MCP_CHROME: process.execPath, ...env },
     stdio: ["pipe", "pipe", "ignore"],
   });
   const exited = new Promise((r) => child.once("exit", r));

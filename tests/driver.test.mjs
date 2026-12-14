@@ -113,7 +113,7 @@ test("two images that share a title: the title is refused, the id trashes that o
 
 test("titles: the whole one wins, one longer one will do, several are refused", async () => {
   await project({ tiles: [{ title: "Kite at dawn", prompt: "longer" }, { title: "Kite", prompt: "exact" }, { title: "Boat one", prompt: "b1" }, { title: "Boat two", prompt: "b2" }] });
-  const fetch = (name, stem) => flow.downloadAsset(name, `${process.env.FLOW_MCP_OUTPUT}/${stem}`, "original");
+  const fetch = (name, stem) => flow.downloadAsset(name, `${process.env.HIGGSFLOW_MCP_OUTPUT}/${stem}`, "original");
   await fetch("Kite", "kite");
   assert.deepEqual((await look()).log, ["download original: exact"]);
   await fetch("Kite at", "dawn");
@@ -177,7 +177,7 @@ test("a batch whose model runs out half-way finishes on Nano Banana 2.1, and eve
   assert.deepEqual(saved, Object.fromEntries(scenes.map((s, i) => [`scene-${51 + i}.jpeg`, `upscaled: ${s}`])));
   assert.equal((await look()).model, "🍌 Nano Banana 2.1");
   assert.match(job.note, /Fell back from Nano Banana 3/);
-  const usage = JSON.parse(readFileSync(`${process.env.FLOW_MCP_HOME}/usage.json`, "utf8"));
+  const usage = JSON.parse(readFileSync(`${process.env.HIGGSFLOW_MCP_HOME}/usage.json`, "utf8"));
   assert.ok(Date.now() - usage.nb3_refused_at < 10 * 60_000, "the limit is remembered");
   // Earlier batches in this file count too, so compare with what is on disk for this one: 2 from each model.
   assert.equal(usage.models["Nano Banana 2.1"], 2);
@@ -279,7 +279,7 @@ test("collections are listed as collections, never as pictures", async () => {
 test("the agent asks before spending again after a program closed in the middle", async () => {
   await project({ tiles: [{ title: "Shot one" }], confirm: "Never" });
   const { writeFileSync } = await import("node:fs");
-  writeFileSync(`${process.env.FLOW_MCP_HOME}/agent-unattended`, "");
+  writeFileSync(`${process.env.HIGGSFLOW_MCP_HOME}/agent-unattended`, "");
   await run({ prompt: "a red fox", file_stem: "scene-41" });
   assert.equal((await look()).confirm, "Always");
 });

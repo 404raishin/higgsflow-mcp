@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { scratch, startClient } from "./helpers.mjs";
 
 const freePort = () => new Promise((r) => { const s = createServer().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => r(port)); }); });
-const hasty = { env: { FLOW_MCP_PATIENCE_MS: "20" } };
+const hasty = { env: { HIGGSFLOW_MCP_PATIENCE_MS: "20" } };
 const started = async (client) => {
   const out = JSON.parse((await client.call("flow_assets")).text);
   assert.equal(out.still_working, true);

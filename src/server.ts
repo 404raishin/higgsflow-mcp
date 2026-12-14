@@ -11,8 +11,9 @@ import { OUTPUT_ROOT, schemas, type Core } from "./core.js";
 import { cleanError } from "./errors.js";
 import { safeName } from "./files.js";
 import { keepTask, type Task, TASK_ID } from "./tasks.js";
+import { HEALTH_NAME, isOurs, setting } from "./names.js";
 
-export const PORT = Number(process.env.FLOW_MCP_PORT ?? 8787);
+export const PORT = Number(setting("PORT") ?? 8787);
 export const TOKEN_FILE = join(HOME_DIR, "token");
 const UPLOAD_DIR = join(HOME_DIR, "uploads");
 const STUDIO_HTML = fileURLToPath(new URL("../studio/index.html", import.meta.url));
@@ -91,7 +92,7 @@ function sendMedia(req: IncomingMessage, res: ServerResponse, file: string) {
 
 export type ServerRole = "owner" | "client" | "none";
 
-// Serves the Studio panel and a JSON API on localhost. Returns "client" when another flow-mcp process already
+// Serves the Studio panel and a JSON API on localhost. Returns "client" when another higgsflow-mcp process already
 // owns the port (that process owns the Flow tab and the queue), "none" when the port is taken by something else.
 // `token` is passed on by a process that takes over, so a Studio page that is already open keeps working.
 export async function startServer(
@@ -113,7 +114,7 @@ export async function startServer(
       if (!allowedHosts.has(req.headers.host ?? "")) return json(res, 403, { error: "Bad host." });
       const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
 
-      if (req.method === "GET" && url.pathname === "/api/health") return json(res, 200, { name: "flow-mcp" });
+      if (req.method === "GET" && url.pathname === "/api/health") return json(res, 200, { name: HEALTH_NAME });
       if (url.pathname === "/favicon.ico") return void res.writeHead(204).end();
       if (req.method === "GET" && url.pathname === "/") {
         res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
@@ -187,8 +188,8 @@ export async function startServer(
     try {
       const res = await fetch(`http://127.0.0.1:${PORT}/api/health`, { signal: AbortSignal.timeout(3000) });
       const other = (await res.json().catch(() => null)) as { name?: string } | null;
-      if (other?.name === "flow-mcp") return "client";
-      // Any valid HTTP response from something that is NOT flow-mcp (HTML, 404, another JSON API) means the port
+      if (isOurs(other?.name)) return "client";
+      // Any valid HTTP response from something that is NOT higgsflow-mcp (HTML, 404, another JSON API) means the port
       // belongs to another program.
       return "none";
     } catch {

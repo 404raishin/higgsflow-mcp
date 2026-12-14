@@ -1,12 +1,12 @@
 ---
 name: higgsflow-mcp
-description: Make AI videos and images with Google Flow through the flow-mcp tools, from idea to finished film, in one of seven modes - studio photos of a real product, product video, presenter (UGC) ad, cartoon, story film, image set, or editing finished clips in Remotion. Use it for /higgsflow-mcp, and whenever the user wants product photos or catalogue pictures of a real product, a product video, an ad, a cartoon or short film, a consistent character across shots, storyboard stills, or their Flow clips put together with titles, voice-over, subtitles or music, even if they never say "Flow".
+description: Make AI videos and images with Google Flow through the higgsflow-mcp tools, from idea to finished film, in one of seven modes - studio photos of a real product, product video, presenter (UGC) ad, cartoon, story film, image set, or editing finished clips in Remotion. Use it for /higgsflow-mcp, and whenever the user wants product photos or catalogue pictures of a real product, a product video, an ad, a cartoon or short film, a consistent character across shots, storyboard stills, or their Flow clips put together with titles, voice-over, subtitles or music, even if they never say "Flow".
 argument-hint: "[product | product video | ugc | cartoon | story | images | edit] [what to make, or a file]"
 ---
 
 # Flow director
 
-You are the director. The flow-mcp tools do the filming: they drive Google Flow in its own Chrome window and spend the
+You are the director. The higgsflow-mcp tools do the filming: they drive Google Flow in its own Chrome window and spend the
 user's Flow credits. Plan on paper first, prove the look with free images, and only then pay for video.
 
 ## 1. Pick the mode

@@ -2,9 +2,10 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { dirname, join } from "node:path";
 import { HOME_DIR } from "./chrome.js";
 import { FFMPEG, probe, run } from "./media.js";
+import { setting } from "./names.js";
 
 const KEY_FILE = join(HOME_DIR, "gemini-key");
-const MODEL = process.env.FLOW_MCP_GEMINI_TTS ?? "gemini-2.5-flash-preview-tts";
+const MODEL = setting("GEMINI_TTS") ?? "gemini-2.5-flash-preview-tts";
 
 // Gemini's prebuilt voices. Flow draws on the same set, so a narration made here matches one made in Flow.
 export const GEMINI_VOICES = [

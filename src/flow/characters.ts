@@ -1,6 +1,5 @@
 // Flow's characters: listing, creating and redrawing them, and their portraits on disk.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Locator, Page } from "playwright-core";
 import { HOME_DIR, inEnglish } from "../chrome.js";
@@ -13,6 +12,7 @@ import { downloadsNow, extensionOf, useOwnDownloadDir, waitForDownloadedFile } f
 import { runGeneration } from "./generate.js";
 import { FAILURE_TEXT, hoverTile, scrollToTop } from "./grid.js";
 import { dismissOverlays, ensureProjectGrid, openProjectNav, pause, projectPage, showAllMedia } from "./page.js";
+import { OUTPUT_ROOT } from "../names.js";
 
 // A character tile's text without the Material icon names Flow renders in it ("Pip accessibility_new").
 const characterName = (text: string) => text.replace(/\b(accessibility_new|person|movie|image|videocam|mic)\b/g, "").replace(/\s+/g, " ").trim();
@@ -85,7 +85,7 @@ async function savePortrait(page: Page, name: string): Promise<string> {
   return asPortrait(file, name);
 }
 
-const CAST_DIR = join(process.env.FLOW_MCP_OUTPUT ?? join(homedir(), "flow-mcp-out"), "_cast");
+const CAST_DIR = join(OUTPUT_ROOT, "_cast");
 
 // The newest portrait carries the character's name; the one before it, maybe of a namesake in another project, stays.
 function asPortrait(made: string, name: string): string {

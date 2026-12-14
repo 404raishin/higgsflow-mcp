@@ -1,13 +1,14 @@
 // The prompt box: its settings (model, aspect ratio, length, outputs), ingredients, uploads and typing.
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import type { Locator, Page } from "playwright-core";
 import type { Job, SceneParams } from "../queue.js";
 import { normalizeModelName } from "../usage.js";
 import { scrollToTop } from "./grid.js";
 import { clearBackdrops, pause } from "./page.js";
+import { OUTPUT_ROOT } from "../names.js";
 
 export const settingsTrigger = (page: Page) => page.getByRole("button", { name: "Settings trigger" });
 
@@ -246,8 +247,8 @@ export function stageCopy(file: string, dest: string): void {
       return;
     } catch {
       throw new Error(
-        `The system will not let flow-mcp read ${file} (${code}). On a Mac, Desktop, Documents and Downloads are ` +
-          `protected for each app: copy the file to a folder outside them (for example ${join(homedir(), "flow-mcp-out")}) and pass that path.`,
+        `The system will not let higgsflow-mcp read ${file} (${code}). On a Mac, Desktop, Documents and Downloads are ` +
+          `protected for each app: copy the file to a folder outside them (for example ${OUTPUT_ROOT}) and pass that path.`,
       );
     }
   }
@@ -270,7 +271,7 @@ export async function uploadAsset(page: Page, job: Job, file: string, label: str
   // If someone trashed the asset in Flow since, attaching it fails; restart the server to forget it.
   if (known) return known;
   const name = `fm-${job.id}-${label}${extname(file).toLowerCase()}`;
-  const staging = mkdtempSync(join(tmpdir(), "flow-mcp-"));
+  const staging = mkdtempSync(join(tmpdir(), "higgsflow-mcp-"));
   try {
     stageCopy(file, join(staging, name));
     await scrollToTop(page);

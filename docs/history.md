@@ -891,3 +891,6 @@
   stood. The guide `product-photos.md` and preset `img-product-studio` come from this. `flow_frame_photos` gives a set one
   size: on grey it only cuts, because both ways of adding backdrop showed (stretched edge: colour blocks; mirrored: a
   second shadow).
+- RENAMED (2026-12-14): everything is called higgsflow-mcp now, also the settings (`HIGGSFLOW_MCP_*`), `~/.higgsflow-mcp` and
+  `~/higgsflow-mcp-out`. The old names still work (`src/names.ts`), because other apps can hold a copy of the old version open:
+  both must use one home folder and know each other on the port, so `/api/health` still answers `flow-mcp`.

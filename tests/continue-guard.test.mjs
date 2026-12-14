@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { scratch } from "./helpers.mjs";
 
-process.env.FLOW_MCP_HOME = scratch();
-process.env.FLOW_MCP_OUTPUT = process.env.FLOW_MCP_HOME;
-process.env.FLOW_MCP_PAUSE_MIN_S = "0";
-process.env.FLOW_MCP_PAUSE_MAX_S = "0";
+process.env.HIGGSFLOW_MCP_HOME = scratch();
+process.env.HIGGSFLOW_MCP_OUTPUT = process.env.HIGGSFLOW_MCP_HOME;
+process.env.HIGGSFLOW_MCP_PAUSE_MIN_S = "0";
+process.env.HIGGSFLOW_MCP_PAUSE_MAX_S = "0";
 
 const { LocalCore } = await import("../dist/core.js");
 const base = { project: "Film", prompt: "she waves", aspect_ratio: "16:9", mode: "exact", acknowledge_cost: true };

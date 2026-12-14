@@ -11,6 +11,7 @@ import { downloadTile } from "./downloads.js";
 import { quietMs, RELOAD_MS, reloadGrid, runGeneration, stepDown } from "./generate.js";
 import { mediaTile, promptOf, scanGrid, scrollToTop, topTiles } from "./grid.js";
 import { checkTab, clearBackdrops, ensureProjectGrid, jobPage, markSent, pause, readCredits, step, tabGone } from "./page.js";
+import { setting } from "../names.js";
 
 // The agent's switch was renamed "Agent" -> "Flow Agent" (seen 2026-11-21); either name, and nothing else, is it.
 const agentToggle = (page: Page) => page.getByRole("button", { name: /^(Flow )?Agent$/ });
@@ -425,7 +426,7 @@ async function agentCollect(page: Page, job: Job, scenes: string[], files: strin
     indexes.map((i) => scenes[i]),
     prompts,
   );
-  const drop = Number(process.env.FLOW_MCP_SIMULATE_MISSING ?? 0); // test hook: pretend this scene number failed
+  const drop = Number(setting("SIMULATE_MISSING") ?? 0); // test hook: pretend this scene number failed
   mkdirSync(s.output_dir, { recursive: true });
   const wanted: { scene: number; id: string; stem: string }[] = [];
   for (const [n, tileIndexes] of assigned.entries()) {
@@ -612,7 +613,7 @@ export async function runAgentBatch(job: Job): Promise<string[]> {
   // Anything the agent still has not delivered is generated one by one, which is slower but exact.
   const missing = scenes.map((_, i) => i).filter((i) => !done.has(i));
   const failed: number[] = [];
-  const stillFails = Number(process.env.FLOW_MCP_SIMULATE_FAILED ?? 0); // test hook: pretend this scene failed for good
+  const stillFails = Number(setting("SIMULATE_FAILED") ?? 0); // test hook: pretend this scene failed for good
   // A scene made one by one keeps its references: the uploaded copies when there are some, else the original files.
   const refsFor = (i: number): string[] | undefined => {
     const refs = s.agent_refs ?? [];

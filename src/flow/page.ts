@@ -5,6 +5,7 @@ import { getFlowPage, inEnglish, lastProject, projectRoot, rememberProject, sign
 import { type Job, saveJobs, type Sent } from "../queue.js";
 import { settingsTrigger } from "./composer.js";
 import { scrollToTop } from "./grid.js";
+import { setting } from "../names.js";
 
 export interface FlowState {
   url: string;
@@ -113,7 +114,7 @@ export async function dismissOverlays(page: Page): Promise<void> {
 async function closeWhatsNew(page: Page): Promise<boolean> {
   const modal = page.locator("flow-change-log-modal");
   if (!(await modal.count().catch(() => 0))) return false;
-  if (process.env.FLOW_MCP_DEBUG) console.error("[flow-mcp] closing Flow's What's new popup");
+  if (setting("DEBUG")) console.error("[higgsflow-mcp] closing Flow's What's new popup");
   const start = modal.getByRole("button", { name: "Get started" });
   const slides = modal.frameLocator("iframe");
   for (let i = 0; i < 15 && !(await start.isEnabled().catch(() => false)); i++) {
@@ -265,13 +266,13 @@ export async function ensureProjectGrid(page: Page): Promise<void> {
 // The name a finished tile gets in Flow.
 export const titleFor = (job: Job, label = job.params.file_stem) => `${basename(job.params.output_dir)}-${label}`;
 
-// Progress the panel and flow_wait show; with FLOW_MCP_DEBUG set, also a timed line on stderr to find slow steps.
+// Progress the panel and flow_wait show; with HIGGSFLOW_MCP_DEBUG set, also a timed line on stderr to find slow steps.
 const t0s = new WeakMap<Job, number>();
 export function step(job: Job, text: string | undefined): void {
   job.progress = text;
-  if (!process.env.FLOW_MCP_DEBUG || !text) return;
+  if (!setting("DEBUG") || !text) return;
   if (!t0s.has(job)) t0s.set(job, Date.now());
-  console.error(`[flow-mcp ${job.id}] ${((Date.now() - t0s.get(job)!) / 1000).toFixed(1)}s ${text}`);
+  console.error(`[higgsflow-mcp ${job.id}] ${((Date.now() - t0s.get(job)!) / 1000).toFixed(1)}s ${text}`);
 }
 
 // A fresh Flow project, so a film can start from scratch without anyone clicking. Mapped live (2026-10-30): Flow's home

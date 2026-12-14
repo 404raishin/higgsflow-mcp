@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { scratch, sleep, startClient } from "./helpers.mjs";
 
-process.env.FLOW_MCP_PAUSE_MIN_S = "0";
-process.env.FLOW_MCP_PAUSE_MAX_S = "0";
+process.env.HIGGSFLOW_MCP_PAUSE_MIN_S = "0";
+process.env.HIGGSFLOW_MCP_PAUSE_MAX_S = "0";
 const { JobQueue } = await import("../dist/queue.js");
 
 const now = new Date().toISOString();
@@ -176,7 +176,7 @@ test("dead agent re-queue branch is gone: errors always stop as failed", async (
   assert.equal(job.status, "failed");
 });
 
-test("with role none, Flow tools refuse and tell the user to set FLOW_MCP_PORT", async (t) => {
+test("with role none, Flow tools refuse and tell the user to set HIGGSFLOW_MCP_PORT", async (t) => {
   const foreign = createServer((req, res) => {
     res.writeHead(200, { "content-type": "application/json" });
     res.end('{"name":"other-app"}');
@@ -188,10 +188,10 @@ test("with role none, Flow tools refuse and tell the user to set FLOW_MCP_PORT",
   const client = await startClient(t, { home: scratch(t), port });
   const st = await client.call("flow_status", {});
   assert.equal(st.error, true);
-  assert.match(st.text, /FLOW_MCP_PORT/);
+  assert.match(st.text, /HIGGSFLOW_MCP_PORT/);
   const gen = await client.call("flow_generate", { project: "T", scenes: [{ prompt: "a", type: "image" }] });
   assert.equal(gen.error, true);
-  assert.match(gen.text, /FLOW_MCP_PORT/);
+  assert.match(gen.text, /HIGGSFLOW_MCP_PORT/);
   const voices = await client.call("flow_voices", {});
   assert.equal(voices.error, false, "local-only tools still work");
 });

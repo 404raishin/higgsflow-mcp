@@ -84,7 +84,7 @@ test("an extension above max_credits is never started, and one that added nothin
 
 test("a character is made from a picture on disk, with its voice, and listed afterwards", async () => {
   await project({ tiles: [{ title: "Shot one" }] });
-  const picture = join(process.env.FLOW_MCP_HOME, "pip.jpg");
+  const picture = join(process.env.HIGGSFLOW_MCP_HOME, "pip.jpg");
   writeFileSync(picture, Buffer.from([0xff, 0xd8, 0xff, 0xe0]));
   const made = await flow.createCharacter({ name: "Pip", image: picture, voice: "Aoede", personality: "cheerful" });
   assert.equal(made.name, "Pip");

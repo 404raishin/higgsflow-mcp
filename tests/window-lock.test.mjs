@@ -5,10 +5,10 @@ import { scratch, sleep } from "./helpers.mjs";
 const P1 = "https://flow.google.com/project/11111111-1111-4111-8111-111111111111";
 const P2 = "https://flow.google.com/project/22222222-2222-4222-8222-222222222222";
 
-process.env.FLOW_MCP_HOME = scratch();
-process.env.FLOW_MCP_OUTPUT = process.env.FLOW_MCP_HOME;
-process.env.FLOW_MCP_PAUSE_MIN_S = "0";
-process.env.FLOW_MCP_PAUSE_MAX_S = "0";
+process.env.HIGGSFLOW_MCP_HOME = scratch();
+process.env.HIGGSFLOW_MCP_OUTPUT = process.env.HIGGSFLOW_MCP_HOME;
+process.env.HIGGSFLOW_MCP_PAUSE_MIN_S = "0";
+process.env.HIGGSFLOW_MCP_PAUSE_MAX_S = "0";
 
 const { LocalCore } = await import("../dist/core.js");
 

@@ -79,10 +79,10 @@ test("a port that accepts connections but never answers gives a clear health err
 
   const home = scratch(t);
   writeFileSync(join(home, "token"), "t");
-  const client = await startClient(t, { home, port, env: { FLOW_MCP_HEALTH_TIMEOUT_MS: "500" } });
+  const client = await startClient(t, { home, port, env: { HIGGSFLOW_MCP_HEALTH_TIMEOUT_MS: "500" } });
   healthy = false;
   const answer = await client.call("flow_generate", { project: "T", scenes: [{ prompt: "a", type: "image" }] });
   assert.equal(answer.error, true);
   assert.match(answer.text, /did not answer \/api\/health/i);
-  assert.match(answer.text, /FLOW_MCP_PORT/);
+  assert.match(answer.text, /HIGGSFLOW_MCP_PORT/);
 });
