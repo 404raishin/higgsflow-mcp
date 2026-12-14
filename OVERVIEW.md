@@ -56,7 +56,7 @@ Tested on Mac and on Windows 11.
 
 ---
 
-## The toolkit: 27 tools
+## The toolkit: 29 tools
 
 ### Getting set up
 
@@ -78,7 +78,7 @@ Tested on Mac and on Windows 11.
 | **Continue a Shot** | Picks up on the real last frame of a clip you already made, so the two play as one unbroken take and you cannot see the join. This is how you follow someone across a cut without them changing |
 | **Extend a Shot** | Makes a clip you already have longer, 3 to 10 seconds at a time, carrying straight on from where it ends. Do it again and again for one long continuous shot. It reads Flow's price first and stops if it's over your limit. Google needs a paid AI plan for this one |
 | **Restyle Clip** | Takes a clip you already made and changes it: relight it, change the weather, swap a background. Costs about 5 credits for each second of the clip. Flow shows no price beforehand, so it works one out itself, stops if that is over your limit, and always asks you first |
-| **Camera Move Library** | 104 ready-written prompt presets: camera moves, product shots, transitions, image commands, 18 product-video recipes, 16 camera angles, 16 lighting looks, and 6 colour looks |
+| **Camera Move Library** | 106 ready-written prompt presets: camera moves, product shots, transitions, image commands, 18 product-video recipes, 16 camera angles, 16 lighting looks, and 6 colour looks |
 
 **One rule worth knowing before you use Continue a Shot.** Flow makes you pick one of two things, and it will not do both:
 
@@ -86,6 +86,13 @@ Tested on Mac and on Windows 11.
 - **A locked character**: the face or avatar you attach is held steady, but the opening frame is only approximately the old one, so there is a small visible jump.
 
 This is a limit in Flow itself, not something we can program around. The exact join is the better choice almost every time, because the frame you are continuing from already has the person in it.
+
+### Product photos
+
+| Name | What it does |
+|---|---|
+| **Photo Crop** | Cuts a snapshot of a product to the product and turns it upright, so Flow copies its labels and colours correctly. Your own photo is not changed |
+| **Photo Framer** | Gives a finished set of product pictures the same size and margin, without redrawing anything |
 
 ### Your cast
 

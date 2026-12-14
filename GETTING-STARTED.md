@@ -142,10 +142,10 @@ Skip this if you'll only use Higgsflow Studio.
 1. In the Claude app: **Settings** → **Developer** → **Edit Config**. It shows you a file called
    `claude_desktop_config.json`. Open it in a text editor.
 2. Paste this in, using the full path to your `higgsflow-mcp` folder. If the file already has an
-   `"mcpServers"` section, add the `"flow"` part inside it rather than making a second one.
+   `"mcpServers"` section, add the `"higgsflow-mcp"` part inside it rather than making a second one.
 
    ```json
-   { "mcpServers": { "flow": { "command": "node", "args": ["/Users/yourname/higgsflow-mcp/dist/index.js"] } } }
+   { "mcpServers": { "higgsflow-mcp": { "command": "node", "args": ["/Users/yourname/higgsflow-mcp/dist/index.js"] } } }
    ```
 
    On Windows the path looks like `"C:\\Users\\yourname\\higgsflow-mcp\\dist\\index.js"`, with double
