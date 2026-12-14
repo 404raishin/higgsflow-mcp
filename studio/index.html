@@ -4,158 +4,159 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Higgsflow Studio</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23d1fe17'/%3E%3Cpath d='M7 8h4v16H7zM21 8h4v16h-4zM13 11l6 5-6 5z' fill='%23141414'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;800;900&family=Hanken+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
 <style>
 [hidden]{display:none!important}
 :root{
-  --ink:#14110e; --ink2:#1d1915; --ink3:#2a241e; --line:#3a322a;
-  --bone:#f3eadb; --dim:#b3a793; --tally:#ff5a1f; --go:#9fe06a; --warn:#ffc53d; --bad:#ff4d4d;
-  --display:"Big Shoulders Display",Impact,sans-serif; --body:"Hanken Grotesk",system-ui,sans-serif; --mono:"JetBrains Mono",ui-monospace,monospace;
-  --r:12px;
+  color-scheme:dark;
+  --bg:#000; --pane:#0f1011; --card:#191b1d; --field:#25282b; --raise:#33373b; --line:rgba(255,255,255,.09);
+  --text:#f7f7f8; --dim:#9fa2a7; --lime:#d1fe17; --lime-edge:#829b19; --onlime:#1a1a1a; --warn:#ffc53d; --bad:#ff6b78;
+  --display:"Space Grotesk",system-ui,sans-serif; --body:Inter,system-ui,sans-serif;
+  --bar:56px;
 }
 *{box-sizing:border-box;margin:0}
-html{background:var(--ink);color:var(--bone);font:500 17px/1.4 var(--body);-webkit-text-size-adjust:100%}
-body{min-height:100vh;padding:0 16px 104px;background:
-  radial-gradient(1200px 500px at 85% -10%,rgba(255,90,31,.16),transparent 60%),
-  radial-gradient(900px 600px at -10% 30%,rgba(255,197,61,.06),transparent 60%),var(--ink)}
-body::before{content:"";position:fixed;inset:0;pointer-events:none;opacity:.07;z-index:50;
-  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E")}
-.wrap{max-width:1240px;margin:0 auto}
-.clapper{height:12px;margin:0 -16px;background:repeating-linear-gradient(-55deg,var(--bone) 0 22px,var(--ink) 22px 44px)}
-header{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;justify-content:space-between;padding:12px 0 10px}
-h1{font:900 clamp(34px,8.5vw,52px)/.9 var(--display);letter-spacing:.01em;text-transform:uppercase}
-h1 span{color:var(--tally)}
-.status{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font:700 15px var(--mono)}
-.pill{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border:2px solid var(--line);border-radius:99px;background:var(--ink2)}
-.tally{width:12px;height:12px;border-radius:50%;background:var(--dim)}
-.tally.ready{background:var(--go);box-shadow:0 0 14px var(--go)}
-.tally.rolling{background:var(--tally);box-shadow:0 0 16px var(--tally);animation:blink 1s steps(2) infinite}
+html{background:var(--bg);color:var(--text);font:400 14px/1.5 var(--body);-webkit-text-size-adjust:100%;-webkit-font-smoothing:antialiased}
+body{min-height:100vh;min-height:100dvh}
+button,input,select,textarea{font-family:inherit}
+:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
+a{color:var(--lime)}
+
+/* ---- top bar: name, tabs, status. On a phone the first row scrolls away and the tabs stay. ---- */
+header{position:sticky;top:-50px;z-index:30;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-areas:"brand status" "tabs tabs";align-items:center;background:var(--bg)}
+h1{grid-area:brand;display:flex;align-items:center;gap:10px;height:50px;padding-left:14px;font:700 16px/1 var(--display);letter-spacing:-.02em;white-space:nowrap}
+h1 svg{width:30px;height:30px;flex:none}
+.status{grid-area:status;display:flex;gap:6px;align-items:center;justify-content:flex-end;padding-right:14px;font-weight:500;font-size:13px;white-space:nowrap;min-width:0}
+.pill{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 12px;border-radius:10px;background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px var(--line)}
+.pill.plan{display:none}
+.tally{width:8px;height:8px;border-radius:50%;background:var(--dim)}
+.tally.ready{background:var(--lime)}
+.tally.rolling{background:var(--lime);animation:blink 1s steps(2) infinite}
 .tally.down{background:var(--bad)}
 @keyframes blink{50%{opacity:.25}}
-.hint{margin-top:12px;padding:12px 14px;border-left:5px solid var(--warn);background:var(--ink2);border-radius:var(--r);font-size:17px}
-.cols{display:grid;grid-template-columns:minmax(0,1fr);gap:22px;margin-top:16px}
-@media(min-width:1040px){.cols{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);align-items:start}.side{position:sticky;top:18px;max-height:calc(100vh - 36px);overflow-y:auto;overscroll-behavior:contain;padding-right:4px}}
-h2{font:800 30px/1 var(--display);text-transform:uppercase;letter-spacing:.03em;margin:0 0 10px;display:flex;align-items:baseline;gap:10px}
-h2 small{font:700 14px var(--mono);color:var(--dim);letter-spacing:0}
-section{margin-bottom:24px}
-.card{background:var(--ink2);border:2px solid var(--line);border-radius:var(--r);padding:14px;animation:rise .45s both}
-@keyframes rise{from{opacity:0;transform:translateY(14px)}}
-label.f{display:block;font:700 13px var(--mono);color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin:12px 0 5px}
-label.f:first-child{margin-top:0}
-input[type=text],input[type=number],select,textarea{width:100%;font:500 17px var(--body);color:var(--bone);background:var(--ink);border:2px solid var(--line);border-radius:10px;padding:10px 12px;outline:none;-webkit-appearance:none;appearance:none}
-select{background-image:linear-gradient(45deg,transparent 50%,var(--dim) 50%),linear-gradient(135deg,var(--dim) 50%,transparent 50%);background-position:calc(100% - 20px) 50%,calc(100% - 13px) 50%;background-size:7px 7px;background-repeat:no-repeat;padding-right:38px}
-textarea{min-height:96px;resize:vertical;line-height:1.4}
-input:focus,select:focus,textarea:focus{border-color:var(--tally)}
-.seg{display:flex;flex-wrap:wrap;gap:6px}
-.seg button{flex:1 1 0;min-width:0;min-height:42px;padding:0 10px;font:700 16px var(--mono);color:var(--bone);background:var(--ink);border:2px solid var(--line);border-radius:10px;cursor:pointer}
-.seg button.on{background:var(--bone);color:var(--ink);border-color:var(--bone)}
-.seg button:disabled{opacity:.3;cursor:not-allowed}
-.grid2{display:grid;gap:0 12px}
-.grid2 label.f:first-child{margin-top:12px}
-@media(min-width:620px){.grid2{grid-template-columns:1fr 1fr}}
-.scene{position:relative;margin-bottom:12px;padding-top:12px}
-.scene .no{position:absolute;top:-2px;right:14px;font:900 60px/1 var(--display);color:var(--ink3);pointer-events:none;-webkit-text-stroke:2px var(--line)}
-.scene>label.f:first-of-type{padding-right:80px}
-.scene .bar{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
-.btn{min-height:46px;padding:0 16px;font:800 19px var(--display);letter-spacing:.06em;text-transform:uppercase;color:var(--bone);background:var(--ink3);border:2px solid var(--line);border-radius:10px;cursor:pointer}
-.btn:hover{border-color:var(--bone)}
-.btn.ghost{background:transparent}
-.btn.small{min-height:40px;font-size:17px;padding:0 12px}
-.btn:disabled{opacity:.35;cursor:not-allowed}
-.phrase{margin-top:8px;padding:10px 12px;border-radius:10px;background:var(--ink);border:2px dashed var(--line);color:var(--dim);font-size:16px}
-.phrase b{color:var(--warn);font-weight:700}
-.slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
-.slot{position:relative;min-height:92px;border:2px dashed var(--line);border-radius:10px;background:var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:8px;text-align:center;cursor:pointer;font:700 15px var(--mono);color:var(--dim);overflow:hidden}
-.slot:hover{border-color:var(--tally);color:var(--bone)}
-.slot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.75}
-.slot .tag{position:relative;background:rgba(20,17,14,.85);padding:4px 10px;border-radius:8px;color:var(--bone);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.slot .two{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
-.slot .two button{min-height:38px;padding:0 10px;font:700 14px var(--mono);color:var(--bone);background:var(--ink3);border:2px solid var(--line);border-radius:10px;cursor:pointer}
-.slot .two button:hover{border-color:var(--tally)}
-.cliplist{display:flex;flex-direction:column;gap:6px}
-.take{display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
-.take:last-child{border-bottom:0}
-.take b{font:700 15px var(--mono);color:var(--bone);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.take small{display:block;font:600 13px var(--mono);color:var(--dim);margin-top:2px}
-.take audio{grid-column:1/-1;width:100%;max-width:100%}
-.cliprow{display:flex;align-items:center;gap:10px;min-height:44px;padding:4px 6px 4px 12px;border:2px solid var(--line);border-radius:10px;background:var(--ink)}
-.cliprow b{font:800 16px var(--mono);color:var(--tally);min-width:1.5em}
-.cliprow span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:700 15px var(--mono);color:var(--bone)}
-video.thumb{flex:none;width:64px;height:40px;object-fit:cover;border-radius:6px;background:#000;pointer-events:none}
-.lib button.film{display:flex;align-items:center;gap:12px;justify-content:flex-start;text-align:left}
-.lib button.film video.thumb{width:112px;height:64px}
-.lib button.film span{flex:1;min-width:0;overflow-wrap:anywhere}
-.cliprow button{flex:none;width:34px;height:34px;border-radius:50%;border:0;background:var(--bad);color:#fff;font:800 20px var(--body);cursor:pointer}
-.slot .x{position:absolute;top:5px;right:5px;width:32px;height:32px;border-radius:50%;border:0;background:var(--bad);color:#fff;font:800 20px var(--body);cursor:pointer;z-index:2}
-.check{display:flex;align-items:center;gap:10px;margin-top:12px;font-size:17px;cursor:pointer}
-.check input{width:24px;height:24px;flex:none;accent-color:var(--tally)}
-.add{width:100%;min-height:50px;border-style:dashed;font-size:21px}
-.rollbar{position:fixed;left:0;right:0;bottom:0;z-index:40;padding:8px 16px calc(8px + env(safe-area-inset-bottom));background:var(--ink);border-top:2px solid var(--line)}
-.rollbar .in{max-width:1240px;margin:0 auto;display:flex;gap:12px;align-items:center}
-.est{flex:1;min-width:0;font:700 15px var(--mono);color:var(--dim)}
-.est b{display:block;font:900 28px/1 var(--display);color:var(--bone);letter-spacing:.03em}
-.roll{min-height:56px;padding:0 30px;font:900 30px var(--display);letter-spacing:.08em;text-transform:uppercase;color:var(--ink);background:var(--tally);border:0;border-radius:12px;cursor:pointer;box-shadow:0 8px 30px rgba(255,90,31,.35)}
-.roll:active{transform:translateY(2px)}
-.roll:disabled{background:var(--ink3);color:var(--dim);box-shadow:none;cursor:not-allowed}
-.job{display:grid;gap:8px;padding:12px 0;border-top:2px solid var(--line)}
-.job:first-child{border-top:0;padding-top:0}
-.job .top{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-.badge{font:700 14px var(--mono);text-transform:uppercase;letter-spacing:.06em;padding:4px 10px;border-radius:8px;background:var(--ink3)}
-.badge.running{background:var(--tally);color:var(--ink)} .badge.done{background:var(--go);color:var(--ink)} .badge.failed{background:var(--bad);color:#fff} .badge.cancelled{opacity:.5}
-.job .name{font:800 21px var(--display);letter-spacing:.04em;text-transform:uppercase}
-.job p{color:var(--dim);font-size:16px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.job .err{color:var(--bad);-webkit-line-clamp:4}
-.job video,.job img.out{width:100%;max-height:420px;object-fit:contain;border-radius:12px;background:#000}
-.meter{height:8px;border-radius:9px;background:var(--ink3);overflow:hidden}.meter i{display:block;height:100%;background:var(--tally);transition:width .6s}
-.pacing{font:700 15px var(--mono);color:var(--warn);margin-bottom:10px}
-.empty{color:var(--dim);font-size:16px}
-.gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-top:10px}
-.gal figure{margin:0;border-radius:10px;overflow:hidden;background:#000;border:2px solid var(--line);cursor:pointer}
-.gal figure:hover{border-color:var(--tally)}
-.gal video,.gal img{display:block;width:100%;aspect-ratio:1;object-fit:cover}
-.gal figcaption{padding:6px 8px;font:700 13px var(--mono);color:var(--bone);background:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-/* The buttons sit on top, and every clip and still fits the same fixed frame below them, so the viewer is the same
-   size whatever is open and nothing can push the buttons off screen. */
-#viewer{width:min(960px,calc(100vw - 24px));max-height:96vh;max-height:96dvh}
-#viewer .viewbar{display:flex;gap:8px;justify-content:space-between;align-items:center;margin-bottom:10px}
-#viewerBody{height:min(calc(96vh - 150px),720px);height:min(calc(96dvh - 150px),720px);border-radius:10px;background:#000;overflow:hidden}
-#viewer video,#viewer img{display:block;width:100%;height:100%;object-fit:contain}
-#viewerPath{margin-top:8px;font-size:14px;word-break:break-all;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.lib{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;max-height:420px;overflow:auto;margin-top:10px}
-.lib button{display:flex;gap:10px;align-items:center;justify-content:space-between;text-align:left;min-height:44px;padding:8px 12px;font:500 17px var(--body);color:var(--bone);background:var(--ink);border:2px solid var(--line);border-radius:10px;cursor:pointer}
-.lib button:hover{border-color:var(--tally)} .lib button.on{border-color:var(--go)}
-.lib em{font:700 14px var(--mono);font-style:normal;color:var(--dim);text-transform:uppercase}
-dialog{margin:auto;width:min(640px,calc(100vw - 24px));max-height:86vh;border:2px solid var(--line);border-radius:14px;background:var(--ink2);color:var(--bone);padding:16px}
-dialog::backdrop{background:rgba(0,0,0,.7)}
-.toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);z-index:60;max-width:calc(100vw - 32px);padding:12px 18px;border-radius:10px;background:var(--bone);color:var(--ink);font-weight:700;font-size:17px;box-shadow:0 12px 40px rgba(0,0,0,.5)}
-.toast.bad{background:var(--bad);color:#fff}
-input[type=range]{width:100%;accent-color:var(--tally);height:30px}
-</style>
-<style>
-.tabs{position:sticky;top:0;z-index:30;display:flex;gap:6px;overflow-x:auto;padding:8px 0;margin:0 -16px;padding-left:16px;padding-right:16px;background:var(--ink);border-bottom:2px solid var(--line);-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.tabs{grid-area:tabs;display:flex;gap:2px;overflow-x:auto;padding:4px 10px 8px;scrollbar-width:none;border-bottom:1px solid var(--line)}
 .tabs::-webkit-scrollbar{display:none}
-.tabs button{flex:0 0 auto;min-height:46px;padding:2px 14px;font:800 19px/1.05 var(--display);letter-spacing:.06em;text-transform:uppercase;color:var(--dim);background:var(--ink2);border:2px solid var(--line);border-radius:10px;cursor:pointer;white-space:nowrap}
-.tabs button.on{background:var(--tally);border-color:var(--tally);color:var(--ink)}
-.tabs button small{display:block;font:700 12px var(--mono);letter-spacing:0;text-transform:none;opacity:.8}
-.panel{display:none;animation:rise .35s both}
+.tabs button{flex:none;height:38px;padding:0 12px;font-weight:500;font-size:14px;color:var(--dim);background:none;border:0;border-radius:8px;cursor:pointer}
+.tabs button:hover{color:var(--text)}
+.tabs button.on{color:var(--text);background:rgba(255,255,255,.1)}
+
+/* ---- the controls, and the work beside them ---- */
+#offline:not(:empty),#hint:not(:empty){padding:10px 14px 0}
+.hint{padding:12px 14px;border:1px solid var(--warn);border-radius:12px;background:var(--card)}
+main{padding:14px 14px 120px;container-type:inline-size}
+body[data-roll="off"] main{padding-bottom:24px}
+.panel{display:none}
 .panel.on{display:block}
-.step{font:700 13px var(--mono);color:var(--tally);letter-spacing:.14em;text-transform:uppercase;margin-bottom:3px}
-.lede{color:var(--dim);font-size:16px;margin:0 0 12px;max-width:70ch}
-.rowbtns{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
-audio{width:100%;margin-top:8px;filter:invert(1) hue-rotate(180deg)}
-.cast-card{display:flex;gap:12px;align-items:center;padding:8px;border:2px solid var(--line);border-radius:10px;background:var(--ink);margin-bottom:8px}
-.cast-card img{width:52px;height:52px;object-fit:cover;border-radius:10px;background:#fff;flex:0 0 auto}
-.cast-card b{display:block;font:800 20px var(--display);letter-spacing:.04em}
+h2{font:700 20px/1.15 var(--display);text-transform:uppercase;letter-spacing:-.02em;margin:0 0 10px;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
+h2 small{font:500 13px var(--body);color:var(--dim);letter-spacing:0;text-transform:none}
+.panel>h2:first-child{font-size:30px;line-height:1;letter-spacing:-.035em;color:var(--lime);margin:8px 0 8px}
+.lede{color:var(--dim);margin:0 0 14px;max-width:70ch}
+.lede b{color:var(--text);font-weight:600}
+.card{background:var(--card);border-radius:16px;padding:14px}
+label.f{display:block;font-weight:500;font-size:13px;color:var(--dim);margin:14px 0 6px}
+.card>label.f:first-child{margin-top:0}
+input[type=text],input[type=number],input[type=password],select,textarea{width:100%;font-weight:500;font-size:16px;color:var(--text);background-color:var(--field);border:1px solid transparent;border-radius:10px;padding:9px 12px;outline:none;-webkit-appearance:none;appearance:none}
+::placeholder{color:#85898e}
+select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%239fa2a7' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");background-position:calc(100% - 10px) 50%;background-repeat:no-repeat;padding-right:32px;text-overflow:ellipsis;cursor:pointer}
+option,optgroup{background:var(--card);color:var(--text)}
+textarea{min-height:96px;resize:vertical;line-height:1.5}
+input:hover,select:hover,textarea:hover{border-color:var(--line)}
+input:focus,select:focus,textarea:focus{border-color:var(--lime)}
+input[type=range]{width:100%;accent-color:var(--lime);height:28px;cursor:pointer}
+.seg{display:flex;flex-wrap:wrap;gap:2px;padding:3px;border-radius:10px;background:var(--field)}
+.seg button{flex:1 1 auto;min-height:34px;padding:0 3px;font-weight:500;font-size:13px;color:var(--dim);background:none;border:0;border-radius:8px;cursor:pointer;white-space:nowrap}
+.seg button:hover{color:var(--text)}
+.seg button.on{background:#4a4f54;color:#fff}
+.seg button:disabled{opacity:.4;cursor:not-allowed}
+.grid2,.pickrow{display:grid;gap:0 12px;align-items:end}
+.grid2>div,.pickrow>div{min-width:0}
+.grid2>div:only-child{grid-column:1/-1}
+@container(min-width:360px){.grid2,.pickrow{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.empty{color:var(--dim);font-size:13px;overflow-wrap:anywhere}
+.phrase{margin-top:8px;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.04);color:var(--dim);font-size:13px}
+.phrase b{color:var(--warn);font-weight:600}
+.check{display:flex;align-items:center;gap:10px;margin-top:14px;cursor:pointer}
+.check input{width:20px;height:20px;flex:none;accent-color:var(--lime)}
+summary{color:var(--dim);font-weight:500;padding:6px 0}
+
+/* ---- buttons: lime and raised makes something, grey does the rest ---- */
+.btn{min-height:36px;padding:0 14px;font-weight:500;font-size:14px;color:var(--text);background:var(--field);border:1px solid transparent;border-radius:10px;cursor:pointer}
+.btn:hover{background:var(--raise)}
+.btn.ghost{background:none;border-color:rgba(255,255,255,.16)}
+.btn.ghost:hover{background:rgba(255,255,255,.06)}
+.btn.small{font-size:13px;padding:0 12px}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn:not(.small):not(.ghost),.roll{min-height:48px;padding:0 20px 3px;font-weight:600;font-size:16px;color:var(--onlime);background:linear-gradient(rgba(255,255,20,0),#ffff14) var(--lime);border:0;border-radius:12px;box-shadow:inset 0 -3px 0 var(--lime-edge);cursor:pointer}
+.btn:not(.small):not(.ghost):hover,.roll:hover{background:var(--lime)}
+.btn:not(.small):not(.ghost):active,.roll:active{padding-bottom:0;box-shadow:inset 0 -1px 0 var(--lime-edge)}
+.btn:not(.small):not(.ghost):disabled,.roll:disabled{opacity:1;color:#85898e;background:var(--field);box-shadow:none;cursor:not-allowed}
+.btn.add{width:100%;min-height:48px;border-style:dashed}
+.rowbtns{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.rowbtns .btn:not(.small):not(.ghost){flex:1}
+.rowbtns.go{position:sticky;bottom:0;z-index:3;margin:14px -14px 0;padding:10px 14px;background:var(--card);align-items:center}
+/* Nothing under it yet: the button closes the card. */
+.go+:empty{display:none}
+.go:has(+:empty){margin-bottom:-14px;padding-bottom:14px;border-radius:0 0 16px 16px}
+.rollbar{position:fixed;left:0;right:0;bottom:0;z-index:20;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:var(--card)}
+.rollbar .in{display:flex;gap:14px;align-items:center}
+.est{flex:1;min-width:0;font-size:13px;color:var(--dim)}
+.est b{display:block;font:700 18px/1.2 var(--display);letter-spacing:-.02em;color:var(--text)}
+.roll{min-width:170px}
+
+/* ---- frames and shots ---- */
+.scene{position:relative;margin-bottom:10px}
+.scene .no{position:absolute;top:10px;right:12px;min-width:26px;height:26px;display:grid;place-items:center;border-radius:8px;background:var(--field);font:700 13px/1 var(--display);color:var(--text)}
+.scene>label.f:first-of-type{margin-top:0;padding-right:44px}
+.scene>textarea{margin-top:4px}
+.scene .bar{display:flex;gap:6px;margin-top:14px}
+.scene .bar .btn:nth-child(3){margin-left:auto}
+.slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:8px}
+.slot{position:relative;min-height:96px;border:1px dashed rgba(255,255,255,.18);border-radius:12px;background:rgba(255,255,255,.03);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:10px 6px;text-align:center;font-weight:500;font-size:13px;color:var(--text);overflow:hidden}
+.slot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.slot .tag{position:relative;background:rgba(0,0,0,.75);padding:3px 8px;border-radius:8px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.slot .two{display:flex;gap:4px;flex-wrap:wrap;justify-content:center}
+.slot .two button{min-height:30px;padding:0 9px;font-weight:500;font-size:12px;color:var(--text);background:var(--field);border:0;border-radius:8px;cursor:pointer}
+.slot .two button:hover{background:var(--raise)}
+.slot .x,.cliprow button{flex:none;width:28px;height:28px;border-radius:8px;border:0;background:rgba(0,0,0,.75);color:#fff;font-size:18px;line-height:1;cursor:pointer}
+.slot .x{position:absolute;top:6px;right:6px;z-index:2}
+.slot .x:hover,.cliprow button:hover{background:var(--bad);color:#000}
+
+/* ---- rows: clips, takes, characters, lists ---- */
+.cliplist{display:flex;flex-direction:column;gap:6px}
+.cliprow{display:flex;align-items:center;gap:10px;min-height:48px;padding:4px 8px 4px 12px;border-radius:10px;background:var(--field)}
+.cliprow b{font-weight:600;color:var(--lime);min-width:1em}
+.cliprow span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+video.thumb{flex:none;width:64px;height:40px;object-fit:cover;border-radius:8px;background:#000;pointer-events:none}
+.take{display:grid;grid-template-columns:1fr auto;gap:8px 10px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.take:first-child{padding-top:0}.take:last-child{border-bottom:0;padding-bottom:0}
+.take b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.take small{display:block;font-size:13px;color:var(--dim)}
+audio{width:100%;height:40px;margin-top:8px}
+.take audio{grid-column:1/-1;margin:0}
+.cast-card{display:flex;gap:10px;align-items:center;padding:8px;border-radius:12px;background:var(--field);margin-bottom:8px}
+.cast-card img{width:48px;height:48px;object-fit:cover;border-radius:10px;background:var(--raise);flex:none}
+.cast-card b{display:block;font-weight:600}
 .cast-card .grow{flex:1;min-width:0}
-.pickrow{display:grid;gap:8px}
-.capstyles{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:8px}
-.capstyle{display:flex;flex-direction:column;gap:5px;padding:8px;text-align:left;color:var(--bone);background:var(--ink);border:2px solid var(--line);border-radius:10px;cursor:pointer;font:500 15px var(--body)}
-.capstyle:hover{border-color:var(--bone)}
-.capstyle.on{border-color:var(--tally);box-shadow:inset 0 0 0 2px var(--tally)}
-.capstyle b{font:800 19px var(--display);letter-spacing:.05em;text-transform:uppercase}
-.capstyle small{color:var(--dim);font-size:14px;line-height:1.3}
+.cast-card .empty{display:block;font-size:12px;line-height:1.35}
+.lib{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;max-height:420px;overflow:auto;margin-top:10px}
+.lib button{display:flex;gap:12px;align-items:center;justify-content:space-between;text-align:left;min-height:42px;padding:8px 12px;font-weight:500;font-size:14px;color:var(--text);background:var(--field);border:1px solid transparent;border-radius:10px;cursor:pointer}
+.lib button:hover{background:var(--raise)}
+.lib button.on{border-color:var(--lime)}
+.lib button span{min-width:0;overflow-wrap:anywhere}
+.lib em{font-style:normal;font-size:12px;color:var(--dim)}
+.lib button.film{justify-content:flex-start}
+.lib button.film video.thumb{width:112px;height:64px}
+.lib button.film span{flex:1}
+
+/* ---- captions and vertical ---- */
+.capstyles{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
+.capstyle{display:flex;flex-direction:column;gap:4px;padding:8px;text-align:left;color:var(--text);background:var(--field);border:1px solid transparent;border-radius:12px;cursor:pointer}
+.capstyle:hover{background:var(--raise)}
+.capstyle.on{border-color:var(--lime)}
+.capstyle b{font-weight:600;font-size:14px}
+.capstyle small{color:var(--dim);font-size:12px;line-height:1.35}
 .demo{height:62px;border-radius:8px;display:flex;align-items:center;justify-content:center;padding:0 8px;text-align:center;background:linear-gradient(135deg,#46576b,#151b22);color:#fff;overflow:hidden}
 .demo em,.demo i{font-style:normal}
 .d-bold{font:900 21px/1.05 "Arial Black",Impact,sans-serif;text-transform:uppercase;text-shadow:2px 2px 0 #000,-2px 2px 0 #000,2px -2px 0 #000,-2px -2px 0 #000,0 3px 0 #000}
@@ -167,41 +168,110 @@ audio{width:100%;margin-top:8px;filter:invert(1) hue-rotate(180deg)}
 .d-clean{font:700 18px system-ui,sans-serif;text-shadow:0 1px 4px #000}
 .d-boxed{font:700 18px system-ui,sans-serif}
 .d-boxed span{background:rgba(0,0,0,.78);padding:.12em .45em;border-radius:.28em}
-.swatches{display:flex;gap:10px;flex-wrap:wrap}
-.swatches button{width:44px;height:44px;border-radius:50%;border:3px solid var(--line);cursor:pointer}
-.swatches button.on{border-color:var(--bone);box-shadow:0 0 0 3px var(--tally)}
-.capprev{border-radius:10px;background:#000;overflow:hidden;display:flex;align-items:center;justify-content:center;min-height:110px;padding:0}
-.capprev img{display:block;max-width:100%;max-height:72vh;object-fit:contain;cursor:crosshair}
+.swatches{display:flex;gap:10px;flex-wrap:wrap;padding:3px}
+.swatches button{width:34px;height:34px;border-radius:50%;border:0;cursor:pointer}
+.swatches button.on{box-shadow:0 0 0 3px var(--card),0 0 0 5px var(--text)}
+.capprev{border-radius:12px;background:#000;overflow:hidden;display:flex;align-items:center;justify-content:center;min-height:120px}
+.capprev img{display:block;max-width:100%;max-height:60vh;object-fit:contain;cursor:crosshair}
 .capprev .empty{padding:16px;text-align:center}
-@media(min-width:760px){.pickrow{grid-template-columns:1fr 1fr}}
+
+/* ---- the work: gallery and queue ---- */
+.side{display:grid;gap:14px;padding:0 14px 120px;align-content:start}
+body[data-roll="off"] .side{padding-bottom:24px}
+.side .card{background:none;padding:0}
+#galTrashDir{color:var(--dim)}
+#galTrashDir:hover{color:var(--bad);border-color:var(--bad)}
+.galbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.galbar select{flex:1 1 200px;min-width:0;max-width:320px;font-size:14px}
+.gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin-top:12px}
+.gal figure{position:relative;border-radius:12px;overflow:hidden;background:var(--card);cursor:pointer}
+.gal video,.gal img{display:block;width:100%;aspect-ratio:1;object-fit:cover}
+.gal figcaption{position:absolute;inset:auto 0 0;padding:26px 10px 8px;font-weight:500;font-size:12px;background:linear-gradient(transparent,rgba(0,0,0,.8));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gal figure:hover{box-shadow:0 0 0 2px var(--lime)}
+.blank{grid-column:1/-1;display:grid;place-content:center;justify-items:center;gap:8px;min-height:220px;padding:20px;text-align:center;color:var(--dim)}
+.blank h3{font:700 clamp(22px,2.6vw,36px)/1.05 var(--display);letter-spacing:-.035em;text-transform:uppercase;color:var(--text);text-wrap:balance}
+#jobs{display:grid;gap:8px;max-height:340px;overflow-y:auto;border-radius:14px}
+.job{display:grid;gap:8px;padding:12px;border-radius:14px;background:var(--card)}
+.job .top{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.job .name{flex:1 1 100%;font-weight:600;overflow-wrap:anywhere}
+.badge{font-weight:500;font-size:12px;padding:3px 8px;border-radius:7px;background:var(--field);color:var(--text)}
+.badge.running{background:var(--lime);color:var(--onlime)} .badge.done{color:var(--lime)} .badge.failed{color:var(--bad)} .badge.cancelled{color:var(--dim)}
+.job p{color:var(--dim);font-size:13px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.job .err{color:var(--bad);-webkit-line-clamp:4}
+.job video,.job img.out{width:100%;max-height:420px;object-fit:contain;border-radius:10px;background:#000}
+.meter{height:4px;border-radius:9px;background:var(--field);overflow:hidden}.meter i{display:block;height:100%;background:var(--lime);transition:width .6s}
+.pacing{font-size:13px;color:var(--warn);margin-bottom:8px}
+#imgUse,#tidy{margin-top:10px}
+
+/* ---- dialogs ---- */
+dialog{margin:auto;width:min(640px,calc(100vw - 24px));max-height:86vh;border:1px solid var(--line);border-radius:18px;background:var(--pane);color:var(--text);padding:16px}
+dialog::backdrop{background:rgba(0,0,0,.75)}
+/* The buttons sit on top, and every clip and still fits the same fixed frame below them, so the viewer is the same
+   size whatever is open and nothing can push the buttons off screen. */
+#viewer{width:min(960px,calc(100vw - 24px));max-height:96vh;max-height:96dvh}
+#viewer .viewbar{display:flex;gap:8px;align-items:center;margin-bottom:10px}
+#viewer .viewbar .btn:last-child{margin-left:auto}
+#viewerBody{height:min(calc(96vh - 150px),720px);height:min(calc(96dvh - 150px),720px);border-radius:12px;background:#000;overflow:hidden}
+#viewer video,#viewer img{display:block;width:100%;height:100%;object-fit:contain}
+#viewerPath{margin-top:8px;word-break:break-all;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);z-index:60;width:max-content;max-width:calc(100vw - 32px);padding:12px 16px;border-radius:12px;background:var(--text);color:#141414;font-weight:600;box-shadow:0 12px 40px rgba(0,0,0,.6)}
+.toast.bad{background:var(--bad)}
+
+/* ---- wide screens: one fixed window, the controls on the left with their button always in reach ---- */
+@media(min-width:1040px){
+  body{height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+  header{position:static;flex:none;height:var(--bar);grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"brand tabs status";gap:14px}
+  h1{height:auto}
+  .tabs{padding:0;border:0}
+  .tabs button{height:32px;padding:0 10px}
+  .tabs button.on{background:none}
+  .cols{flex:1;min-height:0;display:grid;grid-template-columns:clamp(400px,31vw,460px) minmax(0,1fr);gap:10px;padding:0 10px 10px}
+  .left,.side{min-height:0;border-radius:18px;background:var(--pane)}
+  .left{display:flex;flex-direction:column;overflow:hidden}
+  main,body[data-roll="off"] main{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px;scrollbar-width:thin;scrollbar-color:#3a3d41 transparent}
+  .rollbar{position:static;padding:12px;background:var(--pane);border-top:1px solid var(--line)}
+  .side,body[data-roll="off"] .side{overflow-y:auto;overscroll-behavior:contain;padding:18px;gap:24px;scrollbar-width:thin;scrollbar-color:#3a3d41 transparent}
+  input[type=text],input[type=number],input[type=password],select,textarea{font-size:14px}
+  .gal{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}
+  .blank{min-height:56vh}
+  #galCard{order:-1}
+}
+@media(min-width:1280px){
+  .pill.plan{display:inline-flex}
+  .side,body[data-roll="off"] .side{grid-template:minmax(0,1fr)/minmax(0,1fr) 324px;gap:0;padding:0;overflow:hidden}
+  .side section{overflow-y:auto;overscroll-behavior:contain;padding:18px;scrollbar-width:thin;scrollbar-color:#3a3d41 transparent}
+  .side section:first-child{padding-left:0}
+  body .side:has(#galCard[hidden]){grid-template-columns:minmax(0,1fr)}
+  .side:has(#galCard[hidden]) section>*{max-width:640px}
+  .side:has(#galCard[hidden]) section:first-child{padding-left:18px}
+  #jobs{max-height:none;overflow:visible}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 </style></head>
 <body>
-<div class="clapper"></div>
-<div class="wrap">
-  <header>
-    <h1>Higgsflow <span>Studio</span></h1>
-    <div class="status" id="status"><span class="pill"><i class="tally"></i>Connecting…</span></div>
-  </header>
-  <div id="offline"></div>
-  <div id="hint"></div>
-
+<header>
+  <h1><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#d1fe17"/><path d="M7 8h4v16H7zM21 8h4v16h-4zM13 11l6 5-6 5z" fill="#141414"/></svg>Higgsflow Studio</h1>
   <nav class="tabs" id="tabs">
-    <button data-tab="cast" class="on">Cast<small>characters</small></button>
-    <button data-tab="frames">Frames<small>still images</small></button>
-    <button data-tab="shots">Shots<small>video clips</small></button>
-    <button data-tab="narrate">Voice<small>narration</small></button>
-    <button data-tab="restyle">Restyle<small>edit a clip</small></button>
-    <button data-tab="cut">Cut<small>assemble film</small></button>
-    <button data-tab="vertical">Vertical<small>wide to 9:16</small></button>
-    <button data-tab="captions">Captions<small>words on screen</small></button>
-    <button data-tab="library">Library<small>in Flow</small></button>
+    <button data-tab="cast" class="on" title="Characters">Cast</button>
+    <button data-tab="frames" title="Still images">Frames</button>
+    <button data-tab="shots" title="Video clips">Shots</button>
+    <button data-tab="narrate" title="Narration">Voice</button>
+    <button data-tab="restyle" title="Edit a clip">Restyle</button>
+    <button data-tab="cut" title="Assemble film">Cut</button>
+    <button data-tab="vertical" title="Wide to 9:16">Vertical</button>
+    <button data-tab="captions" title="Words on screen">Captions</button>
+    <button data-tab="library" title="In Flow">Library</button>
   </nav>
+  <div class="status" id="status"><span class="pill"><i class="tally"></i>Connecting…</span></div>
+</header>
+<div id="offline"></div>
+<div id="hint"></div>
 
-  <div class="cols">
+<div class="cols">
+  <div class="left">
     <main>
       <!-- CAST -->
       <section class="panel on" data-panel="cast">
-        <div class="step">Step 1</div>
         <h2>Cast</h2>
         <p class="lede">Make a character once and every scene can reuse it. Flow draws the portrait from your description, then locks that exact design into any frame or clip that references it.</p>
         <div class="card">
@@ -215,14 +285,13 @@ audio{width:100%;margin-top:8px;filter:invert(1) hue-rotate(180deg)}
             <div><label class="f">Personality (optional)</label><input type="text" id="castMood" placeholder="Cheerful, clumsy, always in a hurry"></div>
             <div><label class="f">Voice (optional)</label><select id="castVoice"></select></div>
           </div>
-          <div class="rowbtns"><button class="btn" id="castCreate">Create character</button><button class="btn ghost small" id="castReload">Reload</button></div>
+          <div class="rowbtns go"><button class="btn" id="castCreate">Create character</button><button class="btn ghost small" id="castReload">Reload</button></div>
           <p class="empty" id="castInfo" style="margin-top:12px"></p>
         </div>
       </section>
 
       <!-- FRAMES -->
       <section class="panel" data-panel="frames">
-        <div class="step">Step 2</div>
         <h2>Frames <small>free</small></h2>
         <p class="lede">Still images: storyboard frames, or the first and last frame of a clip. Turn on <b>Match previous frame</b> so each frame inherits the one before it — that is what keeps a character identical across a set.</p>
         <div class="card">
@@ -251,7 +320,6 @@ audio{width:100%;margin-top:8px;filter:invert(1) hue-rotate(180deg)}
 
       <!-- SHOTS -->
       <section class="panel" data-panel="shots">
-        <div class="step">Step 3</div>
         <h2>Shots</h2>
         <p class="lede">Video clips. Give a shot a first and last frame and Flow animates between them; chain a shot onto the one before it for a continuous move. Flow charges by length — the estimate is live at the bottom.</p>
         <div class="card">
@@ -298,7 +366,6 @@ audio{width:100%;margin-top:8px;filter:invert(1) hue-rotate(180deg)}
 
       <!-- NARRATE -->
       <section class="panel" data-panel="narrate">
-        <div class="step">Step 4</div>
         <h2>Voice</h2>
         <p class="lede">Record narration for free, at any length. <b>Kokoro</b> runs on <span data-place="computer">this Mac</span>: no key, no daily limit, 28 voices. <b>Google AI Studio</b> gives you the same voices Flow uses and takes a delivery note. Neither spends credits.</p>
         <div class="card">
@@ -317,7 +384,7 @@ audio{width:100%;margin-top:8px;filter:invert(1) hue-rotate(180deg)}
           <div id="n_speedWrap"><label class="f" for="n_speed">Speed <span id="n_speedOut" style="text-transform:none;letter-spacing:0"></span></label><input type="range" id="n_speed" min="70" max="130" step="5" value="100"></div>
           <div id="n_styleWrap"><label class="f">Delivery (optional)</label><input type="text" id="n_style" placeholder="slowly and warmly, like a documentary narrator"></div>
           <p class="empty" id="n_fit" style="margin-top:10px"></p>
-          <div class="rowbtns"><button class="btn" id="n_go">Record take</button></div>
+          <div class="rowbtns go"><button class="btn" id="n_go">Record take</button></div>
           <div id="n_out" style="margin-top:16px"></div>
         </div>
         <h2 style="margin-top:18px">Your narrations <small>saved on <span data-place="computer">this Mac</span></small></h2>
@@ -326,7 +393,6 @@ audio{width:100%;margin-top:8px;filter:invert(1) hue-rotate(180deg)}
 
       <!-- RESTYLE -->
       <section class="panel" data-panel="restyle">
-        <div class="step">Optional</div>
         <h2>Restyle</h2>
         <p class="lede">Change an existing clip without reshooting it: relight it, change the weather or time of day, remove or restyle something. Flow shows no price before an edit. Measured: 3 to 5 credits for each second of the clip. The edited version takes the clip's place in Flow, where its History keeps the one before.</p>
         <div class="card">
@@ -336,14 +402,13 @@ audio{width:100%;margin-top:8px;filter:invert(1) hue-rotate(180deg)}
           <select id="e_asset" style="margin-top:10px"></select>
           <label class="f">What to change</label><textarea id="e_change" style="min-height:100px" placeholder="Change the time of day to a golden hour sunset with long shadows"></textarea>
           <label class="f">Most credits to spend <small>about 5 for each second of the clip</small></label><input type="number" id="e_max" min="0" value="25">
-          <div class="rowbtns"><button class="btn" id="e_go">Restyle clip</button></div>
+          <div class="rowbtns go"><button class="btn" id="e_go">Restyle clip</button></div>
           <p class="empty" id="e_info" style="margin-top:12px"></p>
         </div>
       </section>
 
       <!-- CUT -->
       <section class="panel" data-panel="cut">
-        <div class="step">Step 5</div>
         <h2>Cut <small>free · local</small></h2>
         <p class="lede">Join a project's clips in order, keep their own sound, and lay music and narration over the top. If the narration runs longer than the footage, the last frame is held so nothing is cut off.</p>
         <div class="card">
@@ -363,14 +428,13 @@ audio{width:100%;margin-top:8px;filter:invert(1) hue-rotate(180deg)}
           <label class="f">Clip sound <span id="c_clipVolOut">100%</span></label><input type="range" id="c_clipvol" min="0" max="100" value="100">
           <p class="empty" style="margin-top:4px">The clips' own audio. Turn it down to around 20–30% so the narration sits on top.</p>
           <label class="check"><input type="checkbox" id="c_hold" checked>Hold the last frame until the narration finishes</label>
-          <div class="rowbtns"><button class="btn" id="c_go">Assemble film</button></div>
+          <div class="rowbtns go"><button class="btn" id="c_go">Assemble film</button></div>
           <div id="c_out" style="margin-top:16px"></div>
         </div>
       </section>
 
       <!-- CAPTIONS -->
       <section class="panel" data-panel="vertical">
-        <div class="step">Step 6</div>
         <h2>Vertical <small>free · local</small></h2>
         <p class="lede">Turn a finished wide film into a tall 9:16 one for Reels, Shorts and TikTok. Nothing is generated in Flow. Use the film without captions and add them afterwards, so the words fit the tall frame.</p>
         <div class="card">
@@ -385,13 +449,12 @@ audio{width:100%;margin-top:8px;filter:invert(1) hue-rotate(180deg)}
           <div id="v_xWrap"><label class="f" for="v_x">Which part to keep</label><input type="range" id="v_x" min="0" max="100" value="50" aria-label="Which part of the wide picture to keep, from left to right"></div>
           <label class="f">Preview <span id="v_note" style="text-transform:none;letter-spacing:0"></span></label>
           <div class="capprev"><img id="v_preview" alt="Your film in the tall frame" style="cursor:default" hidden><p class="empty" id="v_previewEmpty">Pick a wide video to see it in the tall frame.</p></div>
-          <div class="rowbtns"><button type="button" class="btn" id="v_go" disabled>Make it vertical</button></div>
+          <div class="rowbtns go"><button type="button" class="btn" id="v_go" disabled>Make it vertical</button></div>
           <div id="v_out" style="margin-top:16px"></div>
         </div>
       </section>
 
       <section class="panel" data-panel="captions">
-        <div class="step">Step 7</div>
         <h2>Captions <small>free · local</small></h2>
         <p class="lede">Put the spoken words on screen, the way short-form videos do, on wide or vertical videos. Nothing is uploaded: <span data-place="computer">this Mac</span> listens to the video and times every word itself.</p>
         <div id="cap_setup"></div>
@@ -421,14 +484,13 @@ audio{width:100%;margin-top:8px;filter:invert(1) hue-rotate(180deg)}
           <label class="f" for="cap_text">The words <span id="cap_textNote" style="text-transform:none;letter-spacing:0"></span></label>
           <textarea id="cap_text" placeholder="The words appear here once the video has been listened to."></textarea>
           <p class="empty" style="margin-top:6px">Fix anything misheard: each word keeps its timing. Press Enter to start a new caption at that point.</p>
-          <div class="rowbtns"><button class="btn" id="cap_go">Add captions</button></div>
+          <div class="rowbtns go"><button class="btn" id="cap_go">Add captions</button></div>
           <div id="cap_out" style="margin-top:16px"></div>
         </div>
       </section>
 
       <!-- LIBRARY -->
       <section class="panel" data-panel="library">
-        <div class="step">Reference</div>
         <h2>Library</h2>
         <p class="lede">Everything already in the open Flow project. Download anything without regenerating it — the 1080p and 2K upscales are free.</p>
         <div class="card">
@@ -439,6 +501,11 @@ audio{width:100%;margin-top:8px;filter:invert(1) hue-rotate(180deg)}
         </div>
       </section>
     </main>
+    <div class="rollbar"><div class="in">
+      <div class="est"><b id="estNum">Ready</b><span id="estSub">pick a tab to begin</span></div>
+      <button class="roll" id="roll">Generate</button>
+    </div></div>
+  </div>
 
     <aside class="side">
       <section>
@@ -450,22 +517,16 @@ audio{width:100%;margin-top:8px;filter:invert(1) hue-rotate(180deg)}
       <section id="galCard">
         <h2>Gallery <small>saved on <span data-place="computer">this Mac</span></small></h2>
         <div class="card">
-          <select id="galProject"></select>
-          <div class="rowbtns" style="margin-top:8px"><button type="button" class="btn small ghost" id="galTrashDir" style="border-color:var(--bad);color:var(--bad)">Move this folder to <span data-place="bin">the Mac's Trash</span></button></div>
+          <div class="galbar"><select id="galProject" aria-label="Project folder"></select><button type="button" class="btn small ghost" id="galTrashDir">Move this folder to <span data-place="bin">the Mac's Trash</span></button></div>
           <p class="empty" id="galInfo" style="margin-top:10px"></p>
           <div class="gal" id="gal"></div>
         </div>
       </section>
     </aside>
-  </div>
 </div>
 
-<div class="rollbar"><div class="in">
-  <div class="est"><b id="estNum">Ready</b><span id="estSub">pick a tab to begin</span></div>
-  <button class="roll" id="roll">Roll</button>
-</div></div>
 
-<dialog id="picker"><h2 style="font-size:34px">Pick from Flow</h2><p class="empty">Media already in the open Flow project.</p><div class="lib" id="pickList"></div><div style="margin-top:16px"><button class="btn small ghost" onclick="picker.close()">Close</button></div></dialog>
+<dialog id="picker"><h2>Pick from Flow</h2><p class="empty">Media already in the open Flow project.</p><div class="lib" id="pickList"></div><div style="margin-top:16px"><button class="btn small ghost" onclick="picker.close()">Close</button></div></dialog>
 <dialog id="viewer"><div class="viewbar"><button type="button" class="btn small" id="viewerSendShot" hidden>Send to Shots (first frame)</button><button type="button" class="btn small ghost" id="viewerTrash" style="border-color:var(--bad);color:var(--bad)">Move to <span data-place="bin">the Mac's Trash</span></button><button type="button" class="btn small" onclick="viewer.close()" autofocus>Close</button></div><div id="viewerBody"></div><p class="empty" id="viewerPath"></p></dialog>
 <input type="file" id="file" hidden>
 <script>
@@ -518,7 +579,10 @@ let TECH = [], VOICES = { kokoro: [], gemini: [], flow: [] }, CAST = null, castP
 /* ---------- tabs ---------- */
 function showTab(name) {
   S.tab = name; save();
+  document.body.dataset.roll = name === "frames" || name === "shots" ? "on" : "off";
+  $(".rollbar").hidden = document.body.dataset.roll === "off";
   $$("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === name));
+  $("#tabs").scrollLeft = $("#tabs .on").offsetLeft - 80;
   $$(".panel").forEach((p) => p.classList.toggle("on", p.dataset.panel === name));
   // Each tab shows the files it can use. Voice has its own narration list and Library its own Flow list, so the
   // gallery would only be in the way there.
@@ -528,7 +592,7 @@ function showTab(name) {
   if (name === "vertical" && LIVE && S.vertical.video && !vertShown) vertPreview();
   if (GAL.length) renderGallery();
   estimate();
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  window.scrollTo({ top: 0 }); $("main").scrollTop = 0;
 }
 $("#tabs").addEventListener("click", (e) => { const b = e.target.closest("button[data-tab]"); if (b) showTab(b.dataset.tab); });
 // A link can open a tab directly, e.g. http://127.0.0.1:8787/#captions.
@@ -699,7 +763,7 @@ function sceneCards(group) {
         <div><label class="f">Look / palette</label><select data-k="look"><option value="">None</option>${looks.map((x) => `<option value="${x.id}" ${x.id === sc.look ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></div>
         ${!video ? `<div><label class="f">Image tier</label><select data-k="img_quality"><option value="" ${!sc.img_quality ? "selected" : ""}>Auto (smart)</option><option value="draft" ${sc.img_quality === "draft" ? "selected" : ""}>Draft (Nano Banana 2.1)</option><option value="hero" ${sc.img_quality === "hero" ? "selected" : ""}>Hero (Nano Banana 3)</option></select></div>` : `<div style="display:flex;align-items:flex-end"><label class="check" style="margin:0"><input type="checkbox" data-k="silent" ${sc.silent ? "checked" : ""}>Silent video (no audio/BGM)</label></div>`}
       </div>
-      <details style="margin-top:8px" ${hasCinema ? "open" : ""}><summary style="cursor:pointer;font-size:12px;color:var(--muted)">Cinema Studio optics (camera, lens, focal, aperture)</summary>
+      <details style="margin-top:8px" ${hasCinema ? "open" : ""}><summary style="cursor:pointer">Cinema Studio optics (camera, lens, focal, aperture)</summary>
         <div class="grid2" style="margin-top:6px">
           <div><label class="f">Camera body</label><select data-k="cinema_camera"><option value="">Default</option>${CINEMA_CAMS.map((c) => `<option value="${esc(c)}" ${sc.cinema_camera === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
           <div><label class="f">Lens</label><select data-k="cinema_lens"><option value="">Default</option>${CINEMA_LENS_LIST.map((l) => `<option value="${esc(l)}" ${sc.cinema_lens === l ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
@@ -1182,7 +1246,6 @@ const sceneCost = (sc) => {
 function estimate() {
   const tab = S.tab;
   const btn = $("#roll");
-  btn.textContent = tab === "shots" ? "Roll" : tab === "frames" ? "Render" : "Roll";
   if (tab === "frames") {
     const ready = S.frames.scenes.filter((s) => s.prompt.trim()).length;
     $("#estNum").textContent = "0 credits";
@@ -1194,11 +1257,6 @@ function estimate() {
     $("#estNum").textContent = `≈ ${total} credits`;
     $("#estSub").textContent = `${ready.length} shot(s) ready`;
     btn.disabled = busy || !ready.length;
-  } else {
-    const narrateCost = "Free";
-    $("#estNum").textContent = { cast: "Free", narrate: narrateCost, restyle: "≈ 20 credits", cut: "Free", vertical: "Free", library: "Free" }[tab] ?? "";
-    $("#estSub").textContent = { cast: "characters cost nothing", narrate: S.narrate.engine === "gemini" ? "Google AI Studio, free" : `Kokoro, on ${PLACE.computer}`, restyle: "use Restyle clip", cut: "use Assemble film", vertical: "use Make it vertical", library: "downloads cost nothing" }[tab] ?? "";
-    btn.disabled = true;
   }
 }
 $("#roll").onclick = async () => {
@@ -1277,11 +1335,15 @@ $("#n_takes").addEventListener("click", async (e) => {
   const b = e.target.closest("[data-taketrash]"); if (!b) return;
   if (await discardLocal(b.dataset.taketrash, `"${b.dataset.taketrash.split(/[\\/]/).pop()}"`)) loadGallery();
 });
+const galleryBlank = () => {
+  const [title, how] = { cast: ["Your characters start here", "Describe someone and press Create character."], frames: ["Your frames show up here", "Describe a frame and press Generate. Images are free."], shots: ["Your shots show up here", "Describe a shot and press Generate."] }[S.tab] ?? ["No clips in this folder", "Make one in Shots, or pick another folder."];
+  return `<div class="blank"><h3>${title}</h3><p>${how}</p></div>`;
+};
 function renderGallery() {
   const p = GAL.find((x) => x.name === $("#galProject").value);
   $("#galInfo").textContent = p ? p.dir : `Finished work is saved on ${PLACE.computer} and listed here.`;
   const want = GALLERY_KINDS[S.tab] ?? ["image", "video"];
-  $("#gal").innerHTML = (p?.files ?? []).map((f, n) => !want.includes(f.kind) ? "" : `<figure data-n="${n}">${f.kind === "video" ? `<video muted playsinline preload="metadata" src="${media(f.path)}#t=0.1"></video>` : `<img loading="lazy" src="${media(f.path)}">`}<figcaption>${esc(f.name)}</figcaption></figure>`).join("");
+  $("#gal").innerHTML = (p?.files ?? []).map((f, n) => !want.includes(f.kind) ? "" : `<figure data-n="${n}">${f.kind === "video" ? `<video muted playsinline preload="metadata" src="${media(f.path)}#t=0.1"></video>` : `<img loading="lazy" src="${media(f.path)}">`}<figcaption>${esc(f.name)}</figcaption></figure>`).join("") || galleryBlank();
 }
 $("#galProject").onchange = renderGallery;
 $("#gal").addEventListener("click", (e) => {
@@ -1341,7 +1403,7 @@ function renderStatus(st) {
   const text = !f.signedIn ? "Not signed in" : !f.inProject ? "No project open" : active ? "Working" : "Ready";
   if (f.credits_remaining !== undefined) renderStatus.credits = f.credits_remaining;
   if (f.plan) renderStatus.plan = f.plan;
-  $("#status").innerHTML = `<span class="pill"><i class="tally ${cls}"></i>${text}</span>${renderStatus.plan ? `<span class="pill">${esc(renderStatus.plan)}</span>` : ""}${renderStatus.credits !== undefined ? `<span class="pill">${renderStatus.credits.toLocaleString()} credits</span>` : ""}`;
+  $("#status").innerHTML = `<span class="pill"><i class="tally ${cls}"></i>${text}</span>${renderStatus.plan ? `<span class="pill plan">${esc(renderStatus.plan)}</span>` : ""}${renderStatus.credits !== undefined ? `<span class="pill">${renderStatus.credits.toLocaleString()} credits</span>` : ""}`;
   $("#hint").innerHTML = f.hint ? `<div class="hint">${esc(f.hint)}</div>` : "";
   $("#pacing").innerHTML = st.pacing ? `<div class="pacing">⏱ ${esc(st.pacing)}</div>` : "";
   renderImageUse(st.image_usage);
