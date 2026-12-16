@@ -21,10 +21,36 @@ const VERSION = (() => {
 })();
 
 const local = new LocalCore();
+
+// What the localhost API (the Studio panel, or another app's copy of this server) last asked of this process, so it is
+// not shut down under someone who is still using it.
+const served = { calls: 0, last: 0 };
+const watch = (core: LocalCore): LocalCore =>
+  new Proxy(core, {
+    get(target, key) {
+      const value = Reflect.get(target, key, target);
+      if (typeof value !== "function") return value;
+      return (...args: unknown[]) => {
+        served.last = Date.now();
+        const out = value.apply(target, args);
+        if (out instanceof Promise) {
+          served.calls++;
+          const done = () => {
+            served.calls--;
+            served.last = Date.now();
+          };
+          void out.then(done, done);
+        }
+        return out;
+      };
+    },
+  });
+const shared = watch(local);
+
 let role: "owner" | "client" | "none" = "none";
 let refusedReason: string | undefined;
 try {
-  role = await startServer(local, undefined, { onOwner: () => local.keepJobs(PORT) });
+  role = await startServer(shared, undefined, { onOwner: () => local.keepJobs(PORT) });
   if (role === "none") {
     refusedReason = `Port ${PORT} is used by another program, so higgsflow-mcp cannot coordinate access to Flow safely. Set HIGGSFLOW_MCP_PORT to a free port and restart.`;
   }
@@ -77,7 +103,7 @@ function refuseFlow(base: Core, reason: string): Core {
   };
 }
 
-const core: Core = refusedReason ? refuseFlow(local, refusedReason) : role === "client" ? new RemoteCore(local) : local;
+const core: Core = refusedReason ? refuseFlow(local, refusedReason) : role === "client" ? new RemoteCore(shared) : local;
 const studio = role === "none" || refusedReason ? undefined : `http://127.0.0.1:${PORT}`;
 
 const server = new McpServer(
@@ -128,11 +154,20 @@ const shortStatus = (data: unknown, all: boolean): unknown => {
 };
 let playbookSent = false;
 
+// Work this process is doing for its own AI app, including slow calls that already answered still_working.
+let working = 0;
+const track = <T>(work: Promise<T>): Promise<T> => {
+  working++;
+  const done = () => void working--;
+  void work.then(done, done);
+  return work;
+};
+
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
 // Replies are compact JSON: indentation cost the AI app a fifth more tokens on every call and helps no one.
 const reply = async (work: Promise<unknown>, extra: object = {}): Promise<ToolResult> => {
   try {
-    const data = compactJobs(await work);
+    const data = compactJobs(await track(work));
     const body = Array.isArray(data) ? data : { ...(data as object), ...extra };
     return { content: [{ type: "text", text: JSON.stringify(body) }] };
   } catch (err) {
@@ -151,7 +186,7 @@ const tasks = new Map<string, Task>();
 
 const patient = async (tool: string, start: () => Promise<unknown>): Promise<unknown> => {
   const task: Task = { task_id: `task-${randomUUID().slice(0, 8)}`, tool, started: new Date().toISOString(), status: "running", pid: process.pid };
-  const work = currentTask.run({ id: task.task_id, tool }, start);
+  const work = track(currentTask.run({ id: task.task_id, tool }, start));
   const settled = work.then(
     (result) => {
       task.status = "done";
@@ -569,5 +604,53 @@ server.registerTool(
   },
   (args) => reply(patient("flow_frame_photos", () => core.frame_photos(args))),
 );
+
+// Shutting down. The AI app closes stdin when it quits or drops this server; before this, the process that owned the port
+// lived on for good after that, holding the port and Chrome with code that was never updated again. It still finishes
+// what it is doing first: a tool call, a running generation (credits are being spent on it), queued jobs while they
+// keep moving, and the localhost API while the Studio panel or another app's copy is using it. A queue stalled for
+// QUEUE_STALL_MS is left in jobs.json, where the next owner carries on with it.
+// SIGTERM and SIGINT are a request to stop now, and are obeyed at once, as before; jobs.json is already saved.
+const CHECK_MS = 5_000;
+const QUIET_MS = 2 * 60_000;
+const QUEUE_STALL_MS = 10 * 60_000;
+let closing = false;
+
+const exit = async (code: number) => {
+  await Promise.race([server.close().catch(() => {}), new Promise((r) => setTimeout(r, 1_000))]);
+  process.exit(code);
+};
+
+const closeWhenIdle = async () => {
+  if (closing) return;
+  closing = true;
+  let lastMoved = Date.now();
+  let told = "";
+  for (;;) {
+    let why = "";
+    if (working > 0) why = "a tool call is still running";
+    else if (served.calls > 0 || Date.now() - served.last < QUIET_MS) why = "the Studio panel or another app is using it";
+    else {
+      const { jobs = [] } = (await local.wait({ timeout_seconds: 0 }).catch(() => ({}))) as { jobs?: { status: string }[] };
+      if (jobs.some((j) => j.status === "running")) {
+        lastMoved = Date.now();
+        why = "a generation is running";
+      } else if (jobs.some((j) => j.status === "queued") && Date.now() - lastMoved < QUEUE_STALL_MS) why = "jobs are still queued";
+    }
+    if (!why) break;
+    if (why !== told) process.stderr.write(`higgsflow-mcp: the app closed the connection; exiting once nothing is in progress (${why}).\n`);
+    told = why;
+    await new Promise((r) => setTimeout(r, CHECK_MS));
+  }
+  await exit(0);
+};
+
+process.stdin.once("end", closeWhenIdle);
+process.stdin.once("close", closeWhenIdle);
+// The app is gone when stdout breaks (EPIPE); writing on would throw.
+process.stdout.on("error", closeWhenIdle);
+for (const signal of ["SIGTERM", "SIGINT"] as const) process.once(signal, () => void exit(0));
+// A stray rejected promise must not take down a server that may be in the middle of a paid generation.
+process.on("unhandledRejection", (err) => process.stderr.write(`higgsflow-mcp: unhandled error: ${cleanError(err)}\n`));
 
 await server.connect(new StdioServerTransport());
