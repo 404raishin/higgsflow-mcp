@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { LocalCore, schemas, type Core } from "./core.js";
@@ -9,6 +10,15 @@ import { RemoteCore } from "./remote.js";
 import { PORT, startServer } from "./server.js";
 import { currentTask, dropTask, keepTask, keptTasks, readTask, type Task, TASK_ID } from "./tasks.js";
 import { setting } from "./names.js";
+
+// The version AI apps see in initialize, from package.json so it cannot drift from the release.
+const VERSION = (() => {
+  try {
+    return String(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version ?? "0.0.0");
+  } catch {
+    return "0.0.0";
+  }
+})();
 
 const local = new LocalCore();
 let role: "owner" | "client" | "none" = "none";
@@ -70,7 +80,15 @@ function refuseFlow(base: Core, reason: string): Core {
 const core: Core = refusedReason ? refuseFlow(local, refusedReason) : role === "client" ? new RemoteCore(local) : local;
 const studio = role === "none" || refusedReason ? undefined : `http://127.0.0.1:${PORT}`;
 
-const server = new McpServer({ name: "higgsflow-mcp", version: "0.3.0" });
+const server = new McpServer(
+  { name: "higgsflow-mcp", title: "Higgsflow (Google Flow)", version: VERSION },
+  {
+    instructions:
+      "Drives Google Flow in the user's own Chrome, plus free local video tools. Call flow_status first. Tools that spend the user's Flow credits say so: tell the user the cost and get their OK first. A call never holds on for more than about 45 s: a reply with still_working and a task_id is not a failure, so pass the task_id to flow_wait and do not repeat the call.",
+    // The largest real call (flow_captions with 5000 timed words) is about 20000 elements.
+    maxToolInputElements: 50_000,
+  },
+);
 
 const shortPrompt = (prompt: string) => {
   const clean = prompt.replace(/^NO SUBTITLES, NO CAPTIONS, NO TEXT OF ANY KIND ON SCREEN\.\s*/i, "").replace(/\s+/g, " ").trim();
@@ -111,13 +129,14 @@ const shortStatus = (data: unknown, all: boolean): unknown => {
 let playbookSent = false;
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
+// Replies are compact JSON: indentation cost the AI app a fifth more tokens on every call and helps no one.
 const reply = async (work: Promise<unknown>, extra: object = {}): Promise<ToolResult> => {
   try {
     const data = compactJobs(await work);
     const body = Array.isArray(data) ? data : { ...(data as object), ...extra };
-    return { content: [{ type: "text", text: JSON.stringify(body, null, 2) }] };
+    return { content: [{ type: "text", text: JSON.stringify(body) }] };
   } catch (err) {
-    return { content: [{ type: "text", text: JSON.stringify({ error: cleanError(err) }, null, 2) }], isError: true };
+    return { content: [{ type: "text", text: JSON.stringify({ error: cleanError(err) }) }], isError: true };
   }
 };
 
@@ -208,7 +227,7 @@ server.registerTool(
     const book = playbook ?? !playbookSent;
     playbookSent ||= book;
     const waiting = keptTasks().filter((t) => !t.collected);
-    return reply(core.status(args).then((s) => shortStatus(s, all_jobs ?? false)), {
+    return reply(patient("flow_status", () => core.status(args).then((s) => shortStatus(s, all_jobs ?? false))), {
       studio,
       ...(book ? { playbook: PLAYBOOK } : playbook === undefined ? { playbook: "Sent with an earlier flow_status; playbook: true sends it again." } : {}),
       ...(waiting.length ? { slow_calls: waiting.map(({ task_id, tool, started, status }) => ({ task_id, tool, started, status })) } : {}),
@@ -235,7 +254,7 @@ server.registerTool(
     description:
       "Wait for queued jobs (default: all), or for the task_id of a call that answered still_working, then return their status, results and file paths. Comes back within about 40 s even when they are still running: call again until finished is true.",
     inputSchema: schemas.wait,
-    annotations: { readOnlyHint: true, openWorldHint: true },
+    annotations: { readOnlyHint: true, openWorldHint: false },
   },
   (args) => reply(waitFor(args)),
 );
@@ -246,7 +265,7 @@ server.registerTool(
     title: "Cancel a queued Flow job",
     description: "Cancel a job that has not started yet. A running generation cannot be cancelled.",
     inputSchema: schemas.cancel,
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   (args) => reply(core.cancel(args)),
 );
@@ -255,7 +274,7 @@ server.registerTool(
   "flow_retry",
   {
     title: "Retry failed Flow jobs",
-    description: "Put failed jobs back in the queue with the same settings and file names (default: all failed jobs). Scenes already retry once on their own when Flow reports a failure. A clip refused because it cost more than its max_credits needs a higher max_credits here, with the user's OK. An image batch that finished with some images still failed (its job lists failed_scenes) is not run again whole: only those images are made again, saved under their own scene numbers.",
+    description: "Put failed jobs back in the queue with the same settings and file names (default: all failed jobs). Scenes already retry once on their own when Flow reports a failure. Retried videos spend credits again (images are free), so ask the user first. A clip refused because it cost more than its max_credits needs a higher max_credits here, with the user's OK. An image batch that finished with some images still failed (its job lists failed_scenes) is not run again whole: only those images are made again, saved under their own scene numbers.",
     inputSchema: schemas.retry,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   },
@@ -268,7 +287,7 @@ server.registerTool(
     title: "Tidy the job list",
     description: "Drop finished and cancelled jobs from the list that flow_status shows. Saved files and Flow itself are not touched. Queued and running jobs always stay, and so does any job whose result may still be waiting in Flow. Failed jobs stay too unless include_failed is true, which also drops a result that has been waiting for more than a day.",
     inputSchema: schemas.clear_jobs,
-    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   },
   (args) => reply(core.clear_jobs(args)),
 );
@@ -277,7 +296,7 @@ server.registerTool(
   "flow_assets",
   {
     title: "List project media",
-    description: "List the images, videos, scenes and collections in the open Flow project (title and kind). An agent image batch moves its images into a collection, so they no longer show one by one: pass `collection` to see them, and fetch them with flow_download's `collection`. Image and video titles can be used as 'asset:<title>' in flow_generate or with flow_download.",
+    description: "List the images, videos, scenes and collections in the open Flow project (title and kind). An agent image batch moves its images into a collection, so they no longer show one by one: pass `collection` to see them, and fetch them with flow_download's `collection`. Image and video titles can be used as 'asset:<title>' in flow_generate or with flow_download. Free.",
     inputSchema: schemas.assets,
     annotations: { readOnlyHint: true, openWorldHint: true },
   },
@@ -291,7 +310,8 @@ server.registerTool(
     description:
       "Download media that already exists in the Flow project, without regenerating it (no credits, including 1080p/2K upscales). Matches by the start of the title. `collection` fetches a whole Flow collection as ONE ZIP (originals, each under its own title): agent image batches put their images in a collection named <folder>-<job id> and download it that way.",
     inputSchema: schemas.download,
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    // Not idempotent: a second call saves the same media again under the next free numbers.
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   },
   (args) => reply(patient("flow_download", () => core.download(args))),
 );
@@ -386,7 +406,7 @@ server.registerTool(
     title: "Start a new Flow project",
     description: "Create a new, empty Google Flow project and open it in the Flow window, optionally with a name - for starting a film or ad from scratch. Free. Characters belong to a project, so make them again in the new one.",
     inputSchema: schemas.new_project,
-    annotations: { openWorldHint: true },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   },
   (args) => reply(patient("flow_new_project", () => core.new_project(args))),
 );
@@ -395,7 +415,7 @@ server.registerTool(
   "flow_characters",
   {
     title: "List characters",
-    description: "List the reusable characters in the open Flow project. Each can be used in a scene as 'asset:<name>'.",
+    description: "List the reusable characters in the open Flow project. Each can be used in a scene as 'asset:<name>'. Free.",
     inputSchema: schemas.characters,
     annotations: { readOnlyHint: true, openWorldHint: true },
   },
@@ -523,7 +543,7 @@ server.registerTool(
     inputSchema: schemas.contact_sheet,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
-  (args) => reply(core.contact_sheet(args)),
+  (args) => reply(patient("flow_contact_sheet", () => core.contact_sheet(args))),
 );
 
 server.registerTool(
@@ -535,7 +555,7 @@ server.registerTool(
     inputSchema: schemas.crop_photo,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
-  (args) => reply(core.crop_photo(args)),
+  (args) => reply(patient("flow_crop_photo", () => core.crop_photo(args))),
 );
 
 server.registerTool(
@@ -547,7 +567,7 @@ server.registerTool(
     inputSchema: schemas.frame_photos,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
-  (args) => reply(core.frame_photos(args)),
+  (args) => reply(patient("flow_frame_photos", () => core.frame_photos(args))),
 );
 
 await server.connect(new StdioServerTransport());
