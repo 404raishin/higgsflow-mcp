@@ -119,3 +119,19 @@ test("media answers 304 while a file is unchanged, and the whole new file once i
   assert.equal(stale.status, 200);
   assert.equal(await stale.text(), "abcdefghijklmnop");
 });
+
+test("an upload is written to disk as it arrives and can be read back", async (t) => {
+  const home = scratch(t);
+  const port = await freePort();
+  await startClient(t, { home, port });
+  const token = readFileSync(join(home, "token"), "utf8").trim();
+  const body = Buffer.alloc(3 * 1024 * 1024 + 7, 1);
+  body.write("start", 0);
+  const res = await fetch(`http://127.0.0.1:${port}/api/upload?name=${encodeURIComponent("my clip.mp4")}`, { method: "POST", headers: { "x-flow-token": token }, body });
+  assert.equal(res.status, 200);
+  const { path } = await res.json();
+  assert.match(path, /my_clip\.mp4$/);
+  assert.ok(readFileSync(path).equals(body));
+  const back = await fetch(`http://127.0.0.1:${port}/media?token=${token}&path=${encodeURIComponent(path)}`, { headers: { range: "bytes=0-4" } });
+  assert.equal(await back.text(), "start");
+});

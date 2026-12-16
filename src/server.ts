@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { createReadStream, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createReadStream, createWriteStream, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { basename, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { pipeline } from "node:stream";
@@ -43,6 +43,30 @@ function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
     });
     req.on("end", () => ok(Buffer.concat(chunks)));
     req.on("error", fail);
+  });
+}
+
+// Straight to disk as it arrives: a 200 MB clip held whole in memory, then written in one blocking call, stalled every
+// other request (and the queue's own timers) for the length of the write.
+function saveBody(req: IncomingMessage, path: string, limit: number): Promise<void> {
+  return new Promise((ok, fail) => {
+    let size = 0;
+    const out = createWriteStream(path);
+    const stop = (err: Error) => {
+      req.unpipe(out);
+      out.destroy();
+      req.destroy();
+      rmSync(path, { force: true });
+      fail(err);
+    };
+    req.on("data", (c: Buffer) => {
+      size += c.length;
+      if (size > limit) stop(new Error("Body too large."));
+    });
+    req.on("error", stop);
+    out.on("error", stop);
+    out.on("finish", ok);
+    req.pipe(out);
   });
 }
 
@@ -144,7 +168,7 @@ export async function startServer(
       if (req.method === "POST" && url.pathname === "/api/upload") {
         const name = safeName(basename(url.searchParams.get("name") ?? "upload"));
         const path = join(UPLOAD_DIR, `${randomBytes(4).toString("hex")}-${name}`);
-        writeFileSync(path, await readBody(req, MAX_UPLOAD));
+        await saveBody(req, path, MAX_UPLOAD);
         return json(res, 200, { path });
       }
 
