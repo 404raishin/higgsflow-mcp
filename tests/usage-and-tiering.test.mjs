@@ -1,9 +1,9 @@
 import "./isolate.mjs";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, existsSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { test } from "node:test";
+import { scratch } from "./helpers.mjs";
 import {
   canonicalImageModel,
   getImageUsage,
@@ -111,8 +111,8 @@ test("images are counted over the last 24 hours, across midnight and a restart",
   }
 });
 
-test("flow_download names single images image-NN instead of clip-NN", async () => {
-  const scratch = mkdtempSync(join(tmpdir(), "flow-dl-img-"));
+test("flow_download names single images image-NN instead of clip-NN", async (t) => {
+  const dir = scratch(t);
   const core = new LocalCore({
     downloadAsset: async (_name, stem) => {
       const p = `${stem}.jpeg`;
@@ -120,8 +120,46 @@ test("flow_download names single images image-NN instead of clip-NN", async () =
       return [p];
     },
   });
-  const res = await core.download({ project: basename(scratch), assets: ["HeroFrame"], quality: "original" });
+  const res = await core.download({ project: basename(dir), assets: ["HeroFrame"], quality: "original" });
   assert.equal(res.files.length, 1);
   assert.match(basename(res.files[0]), /^image-01\.jpeg$/);
   assert.ok(existsSync(res.files[0]));
+});
+
+test("a usage.json with bad entries is read without failing every image job", () => {
+  const file = join(process.env.HIGGSFLOW_MCP_HOME, "usage.json");
+  try {
+    for (const bad of ['{"log": {}}', '{"log": [null, {"at": "soon", "model": "x", "images": 1}, {"at": 1, "model": 2, "images": 1}]}', "{"]) {
+      writeFileSync(file, bad);
+      resetUsageMemoryForTest();
+      assert.doesNotThrow(() => resolveImageModel({ isAgentBatch: true }), bad);
+      assert.deepEqual(getImageUsage().models, {}, bad);
+    }
+    const now = Date.now();
+    writeFileSync(file, JSON.stringify({ log: [{ at: now, model: "Nano Banana 3", images: 2 }, { at: now, model: "Nano Banana 3", images: "9" }] }));
+    resetUsageMemoryForTest();
+    assert.deepEqual(getImageUsage().models, { "Nano Banana 3": 2 });
+    recordImageUsage("Nano Banana 2.1", 1);
+    assert.deepEqual(readdirSync(process.env.HIGGSFLOW_MCP_HOME).filter((f) => f.startsWith("usage.json.")), [], "no half-written file is left beside it");
+  } finally {
+    resetUsageMemoryForTest();
+  }
+});
+
+test("a clock set back does not keep Nano Banana 3 marked as used up for longer than an hour", () => {
+  const now = Date.now;
+  const start = now();
+  try {
+    resetUsageMemoryForTest();
+    Date.now = () => start + 30 * 60 * 60_000; // refused while the clock ran 30 hours ahead
+    markNb3Exhausted();
+    Date.now = () => start; // then the clock is put right
+    assert.equal(isNb3Exhausted(), false);
+    assert.equal(resolveImageModel({ quality: "hero" }).model, undefined);
+    Date.now = () => start + 30 * 60 * 60_000 - 10 * 60_000; // ten minutes before the stamp still counts
+    assert.equal(isNb3Exhausted(), true);
+  } finally {
+    Date.now = now;
+    resetUsageMemoryForTest();
+  }
 });

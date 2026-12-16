@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HOME_DIR } from "./chrome.js";
 
@@ -22,11 +22,22 @@ const REFUSAL_LASTS_MS = 60 * 60_000;
 
 let memoryStore: UsageStore | undefined;
 
+// Within `span` of now, either way. Times are epoch milliseconds, so time zones and summer time do not move them; a clock
+// set back (by hand, or a computer that was off for weeks) can leave a time in the future, which must not count for
+// longer than the span itself - a refusal stamped tomorrow kept Nano Banana 3 "used up" for a day.
+const within = (at: number, span: number) => Math.abs(Date.now() - at) < span;
+
 function loadStore(): UsageStore {
   memoryStore ??= readStore();
-  memoryStore.log = memoryStore.log.filter((e) => Date.now() - e.at < DAY_MS);
+  memoryStore.log = memoryStore.log.filter((e) => within(e.at, DAY_MS));
   return memoryStore;
 }
+
+// Only well-formed entries: one bad line ("log": {} or a count written as text) made every image job fail on load.
+const isEntry = (e: unknown): e is UsageStore["log"][number] => {
+  const x = e as UsageStore["log"][number] | null;
+  return Boolean(x) && Number.isFinite(x!.at) && typeof x!.model === "string" && Number.isFinite(x!.images);
+};
 
 function readStore(): UsageStore {
   if (!existsSync(USAGE_FILE)) return { log: [] };
@@ -34,7 +45,7 @@ function readStore(): UsageStore {
     const was = JSON.parse(readFileSync(USAGE_FILE, "utf8")) as Partial<UsageStore> & { models?: Record<string, number> };
     // Until 2026-12-14 the file held one count per calendar day, with no times: those count from when it was written.
     const at = statSync(USAGE_FILE).mtimeMs;
-    const log = was.log ?? Object.entries(was.models ?? {}).map(([model, images]) => ({ at, model, images }));
+    const log = (Array.isArray(was.log) ? was.log : Object.entries(was.models ?? {}).map(([model, images]) => ({ at, model, images }))).filter(isEntry);
     return { log, nb3_refused_at: Number(was.nb3_refused_at) || undefined };
   } catch {
     return { log: [] }; // an unreadable file: start counting afresh
@@ -44,7 +55,9 @@ function readStore(): UsageStore {
 function persistStore(store: UsageStore): void {
   try {
     mkdirSync(HOME_DIR, { recursive: true });
-    writeFileSync(USAGE_FILE, JSON.stringify(store, null, 2));
+    // Written beside and swapped in, so a program closed halfway never leaves half a file (which reset the counts).
+    writeFileSync(`${USAGE_FILE}.part`, JSON.stringify(store, null, 2));
+    renameSync(`${USAGE_FILE}.part`, USAGE_FILE);
   } catch {
     // best-effort local telemetry
   }
@@ -86,7 +99,8 @@ export function markNb3Exhausted(): void {
 }
 
 export function isNb3Exhausted(): boolean {
-  return Date.now() - (loadStore().nb3_refused_at ?? 0) < REFUSAL_LASTS_MS;
+  const at = loadStore().nb3_refused_at;
+  return at !== undefined && within(at, REFUSAL_LASTS_MS);
 }
 
 export function resetUsageMemoryForTest(): void {
