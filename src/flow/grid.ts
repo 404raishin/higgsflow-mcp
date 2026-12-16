@@ -26,9 +26,19 @@ export const TILE_ID_JS = `(tile) => {
 
 // The grid is virtualised and the top bar hides once it is scrolled, so every step starts from the top,
 // where new tiles appear.
+// The grid only needs a moment to draw when it actually moved; already at the top, nothing changes on the page.
 export async function scrollToTop(page: Page): Promise<void> {
-  await page.evaluate(() => document.querySelectorAll(".page-container").forEach((e) => (e.scrollTop = 0)));
-  await pause(page, 400);
+  const moved = await page.evaluate(() => {
+    let moved = false;
+    document.querySelectorAll(".page-container").forEach((e) => {
+      if (e.scrollTop > 0) {
+        e.scrollTop = 0;
+        moved = true;
+      }
+    });
+    return moved;
+  });
+  if (moved) await pause(page, 400);
 }
 
 // One screen down; false at the end of the grid.
@@ -185,6 +195,12 @@ async function retryErrorTile(page: Page, tile: Locator): Promise<boolean> {
 
 export type MediaKind = "image" | "video";
 
+// How often a waiting job reads the grid, how long it waits after it has done something on the page, and how long a
+// finished video's title must stay the same before it is trusted.
+export const LOOK_MS = 1000;
+export const ACTED_MS = 2000;
+export const TITLE_SETTLE_MS = 2000;
+
 // Our own uploads (first and last frames, references) are never the result, nor is a tile of the wrong kind such as the
 // still that "Save frame" makes on the way to a continuation.
 export const couldBe = (t: Tile, kind: MediaKind): boolean => !t.label.startsWith("fm-") && (t.kind === kind || (t.failed !== undefined && t.kind === "other"));
@@ -203,10 +219,15 @@ export async function waitForNewMedia(
   let retriesLeft = job?.params.retries ?? 1;
   let failures = 0;
   let seen = "";
+  let seenAt = 0;
   const others = new Set<string>();
   const checked = new Set<string>();
+  // Looking is cheap and changes nothing on the page, so the grid is read every second. A round that did something on
+  // the page (the menu, Reuse prompt, Retry) is still followed by the old two seconds before the next one.
+  let wait = LOOK_MS;
   while (Date.now() < deadline) {
-    await pause(page, 2000);
+    await pause(page, wait);
+    wait = LOOK_MS;
     checkTab();
     const added = await newTiles(page, before);
     const mine = (added?.tiles ?? []).filter((t) => couldBe(t, kind) && !others.has(t.id ?? ""));
@@ -214,6 +235,7 @@ export async function waitForNewMedia(
       // Somebody scrolled the grid or picked a filter in the left-hand menu.
       await showAllMedia(page);
       await scrollToTop(page);
+      wait = ACTED_MS;
       continue;
     }
     const ready = mine.filter((t) => !t.busy && t.failed === undefined && t.id);
@@ -226,15 +248,17 @@ export async function waitForNewMedia(
           if (stored !== lettersOnly(prompt)) others.add(unsure.id!);
         }
         await clearPrompt(page);
+        wait = ACTED_MS;
         continue;
       }
     }
     if (ready.length >= count) {
       const picked = ready.slice(0, count).map((t) => t.id!);
       // A video has no media id and is tracked by its title, which Flow may still change right after finishing: take
-      // it only once the same titles show twice running, or the download looks for a name that no longer exists.
-      const settled = !picked.some((id) => id.startsWith("title:")) || picked.join("|") === seen;
+      // it only once the same titles have shown for two seconds, or the download looks for a name that no longer exists.
+      const settled = !picked.some((id) => id.startsWith("title:")) || (picked.join("|") === seen && Date.now() - seenAt >= TITLE_SETTLE_MS);
       if (settled) return picked;
+      if (picked.join("|") !== seen) seenAt = Date.now();
       seen = picked.join("|");
       if (job) job.progress = "Flow is finishing the video";
       continue;
@@ -258,7 +282,10 @@ export async function waitForNewMedia(
     if (retriesLeft > 0) {
       retriesLeft--;
       if (job) job.progress = "Flow failed, retrying";
-      if (await retryErrorTile(page, page.locator("flow-grid-tile-container").nth(failed[0].at))) continue;
+      if (await retryErrorTile(page, page.locator("flow-grid-tile-container").nth(failed[0].at))) {
+        wait = ACTED_MS;
+        continue;
+      }
     }
     if (ready.length) return ready.map((t) => t.id!);
     if (job) job.sent = undefined;
