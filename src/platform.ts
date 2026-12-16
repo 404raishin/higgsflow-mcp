@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, renameSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
+import { move } from "./files.js";
 import { homedir } from "node:os";
 import { basename, extname, join } from "node:path";
 
@@ -15,8 +16,10 @@ export const BIN = IS_MAC ? "the Mac's Trash" : IS_WIN ? "the Recycle Bin" : "th
 
 export const FFMPEG_HINT = IS_MAC ? "brew install ffmpeg" : IS_WIN ? "winget install Gyan.FFmpeg" : "sudo apt install ffmpeg";
 
-// PowerShell single-quoted string: the only character that needs escaping is the quote itself.
-export const psQuote = (s: string) => `'${s.replace(/'/g, "''")}'`;
+// PowerShell single-quoted string: the only character that needs escaping is the quote itself, but PowerShell takes the
+// typographic quotes ‘ ’ ‚ ‛ as that quote too. "Maya’s film" (a Mac types ’ by itself) ended the string early, and
+// whatever followed ran as a command. Each is doubled, as PowerShell itself does.
+export const psQuote = (s: string) => `'${s.replace(/['\u2018\u2019\u201A\u201B]/g, "$&$&")}'`;
 
 export function powershell(script: string, timeout = 120_000): string {
   return execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script], {
@@ -34,7 +37,8 @@ export function moveToBin(target: string): string {
     const name = basename(target);
     const ext = extname(name);
     const dest = existsSync(join(bin, name)) ? join(bin, `${name.slice(0, name.length - ext.length)}-${Date.now()}${ext}`) : join(bin, name);
-    renameSync(target, dest);
+    // A films folder on an external drive cannot be renamed into the home Trash (EXDEV): it is copied there instead.
+    move(target, dest);
     return dest;
   }
   if (IS_WIN) {
@@ -51,7 +55,7 @@ export function moveToBin(target: string): string {
     const bin = join(homedir(), ".local", "share", "Trash", "files");
     mkdirSync(bin, { recursive: true });
     const dest = join(bin, `${basename(target)}-${Date.now()}`);
-    renameSync(target, dest);
+    move(target, dest);
     return dest;
   }
 }

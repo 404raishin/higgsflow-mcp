@@ -1,5 +1,5 @@
-import { copyFileSync, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, extname, join, resolve } from "node:path";
+import { copyFileSync, cpSync, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 // A name the user typed, as a file or folder name. Letters of every alphabet stay: when they all became "_", two
 // projects with Chinese names shared one folder and overwrote each other. Leading dots go, so ".." stays inside.
@@ -15,28 +15,51 @@ export function filmName(name: string): string {
 // The same file, however its path was written (Windows takes either slash and any case).
 export const samePath = (a: string, b: string) => resolve(a).toLowerCase() === resolve(b).toLowerCase();
 
+// True when `file` lies somewhere below `dir` (not `dir` itself). relative() takes either slash on Windows and comes back
+// absolute for another drive. A name that only starts with two dots ("..draft.mp4") is still inside: a plain
+// startsWith("..") refused it.
+export function isInside(dir: string, file: string): boolean {
+  const rel = relative(resolve(dir), resolve(file));
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+
 // "final.mp4", or "final-2.mp4" and so on when that name is taken.
 export function freeName(file: string): string {
   const ext = extname(file);
   for (let i = 1, name = file; ; name = `${file.slice(0, file.length - ext.length)}-${++i}${ext}`) if (!existsSync(name)) return name;
 }
 
-// The films folder can be on another drive, where a rename is refused.
-function move(from: string, to: string): void {
+// The films folder can be on another drive, where a rename is refused: the file (or a whole folder) is copied over and
+// the original removed only once the copy is complete.
+export function move(from: string, to: string): void {
   try {
     renameSync(from, to);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "EXDEV") throw err;
-    copyFileSync(from, to);
-    rmSync(from, { force: true });
+    if (statSync(from).isDirectory()) cpSync(from, to, { recursive: true, errorOnExist: true, force: false, preserveTimestamps: true });
+    else copyFileSync(from, to);
+    rmSync(from, { recursive: true, force: true });
   }
 }
 
 const sameBytes = (a: string, b: string) => statSync(a).size === statSync(b).size && readFileSync(a).equals(readFileSync(b));
 
+// The very same file on disk, also when the two names differ only in case on a Mac or a PC.
+function sameFile(a: string, b: string): boolean {
+  try {
+    const x = statSync(a);
+    const y = statSync(b);
+    return x.dev === y.dev && x.ino === y.ino && x.ino !== 0;
+  } catch {
+    return false;
+  }
+}
+
 // Moves a take onto its name without ever replacing another one: what Flow made cost credits. Fetching the same file
 // again changes nothing.
 export function keepTake(made: string, file: string): string {
+  // Already under that name: comparing it with itself found "the same bytes" and deleted the only copy.
+  if (resolve(made) === resolve(file) || sameFile(made, file)) return file;
   if (existsSync(file) && sameBytes(made, file)) {
     rmSync(made, { force: true });
     return file;
