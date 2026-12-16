@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
 import { assemble } from "./assemble.js";
 import { GEMINI_VOICES, geminiKey, saveGeminiKey, speakWithGemini } from "./gemini.js";
@@ -12,7 +12,7 @@ import { toRemotion } from "./remotion.js";
 import { contactSheet, isContactSheet } from "./inspect.js";
 import { CLASSIC_ASPECTS, IMAGE_ASPECTS, characterLook, currentTitle, createCharacter, createProject, downloadAsset, downloadCollection, trashAsset, editCharacter, getFlowState, listCollection, listAssets, forgetCharacter, listCharacters, rememberCharacter, runJob } from "./flow.js";
 import { HOME_DIR, openProject, OUTPUT_ROOT, projectRoot } from "./chrome.js";
-import { keepTake, safeName } from "./files.js";
+import { isInside, keepTake, safeName } from "./files.js";
 import { cropPhoto, framePhotos } from "./photo.js";
 import { JobQueue, saveJobs, type Job, type SceneParams } from "./queue.js";
 import { BIN, COMPUTER, moveToBin } from "./platform.js";
@@ -27,10 +27,7 @@ export const projectDir = (project: string) => resolve(OUTPUT_ROOT, safeName(pro
 
 // Crops of the user's own photos. Everything else in the films folder was drawn by Flow.
 const PHOTOS_DIR = join(OUTPUT_ROOT, "_photos");
-const insideOf = (dir: string, file: string) => {
-  const rel = relative(dir, file);
-  return isAbsolute(file) && !rel.startsWith("..") && !isAbsolute(rel);
-};
+const insideOf = (dir: string, file: string) => isAbsolute(file) && isInside(dir, file);
 const drawnByFlow = (file: string) => insideOf(OUTPUT_ROOT, file) && !insideOf(PHOTOS_DIR, file);
 
 const imageDetail = {
@@ -602,6 +599,9 @@ export const schemas = Object.fromEntries(Object.entries(shapes).map(([k, v]) =>
 
 type Args<K extends keyof typeof shapes> = z.infer<z.ZodObject<(typeof shapes)[K]>>;
 
+// How often flow_wait looks at the in-memory queue. Nothing here touches Flow, so this is not pacing.
+const WAIT_POLL_MS = 250;
+
 const SILENT = " Silent video: no audio, no background music, no sound effects, no dialogue.";
 
 export const jobView = ({ id, status, params, files, attempts, credits, quoted_credits, progress, note, error, failed_scenes }: Job) => ({
@@ -840,9 +840,11 @@ export class LocalCore implements Core {
       job_ids
         ? job_ids.map((id) => this.queue.get(id)).filter((j): j is Job => Boolean(j))
         : this.queue.list().filter((j) => !j.restored || j.status === "queued" || j.status === "running");
+    // The queue lives in this process, so looking costs nothing: look often, and never sleep past the deadline. A fixed
+    // 3 s nap answered up to 3 s after the last job had finished, and up to 3 s after the caller's own limit.
     const deadline = Date.now() + timeout_seconds * 1000;
     while (Date.now() < deadline && found().some((j) => j.status === "queued" || j.status === "running")) {
-      await new Promise((r) => setTimeout(r, 3000));
+      await new Promise((r) => setTimeout(r, Math.min(WAIT_POLL_MS, Math.max(1, deadline - Date.now()))));
     }
     const jobs = job_ids
       ? job_ids.map((id) => {
@@ -866,6 +868,10 @@ export class LocalCore implements Core {
   async cancel({ job_id }: Args<"cancel">) {
     const job = this.queue.cancel(job_id);
     if (!job) throw new Error(`No job with id ${job_id}. Use flow_status to list jobs.`);
+    // Only a job that has not started can be cancelled. Handing back a running job's view without a word read as if it
+    // had been stopped, while Flow went on making (and charging for) it.
+    if (job.status === "running") return { ...jobView(job), note: "Already running, so it was not cancelled: Flow may already be making it. flow_wait gives its result." };
+    if (job.status !== "cancelled") return { ...jobView(job), note: `Already ${job.status}, so there was nothing to cancel.` };
     return jobView(job);
   }
 
@@ -892,6 +898,8 @@ export class LocalCore implements Core {
         const base = Number(p.file_stem.match(/\d+/)?.[0] ?? 1);
         const numbers = p.agent_numbers ?? p.agent_scenes.map((_, i) => base + i);
         const pick = job.failed_scenes.map((n) => numbers.indexOf(n)).filter((i) => i >= 0);
+        // Scene numbers this batch never had (a hand-edited jobs.json) would make an empty job saved as "scene-undefined".
+        if (!pick.length) continue;
         job.failed_scenes = undefined;
         jobs.push(
           this.enqueue(
@@ -908,10 +916,20 @@ export class LocalCore implements Core {
         );
         continue;
       }
+      // Only a failed or cancelled job goes back in line. A running or finished one used to be listed as retried too,
+      // as if another take had been queued.
+      const was = job?.status;
       const again = this.queue.retry(id, max_credits);
-      if (again) jobs.push(again);
+      if (again && (was === "failed" || was === "cancelled")) jobs.push(again);
     }
-    if (!jobs.length) throw new Error("Nothing to retry: no failed jobs, and no batch with failed images. A job from before a restart is retried only by its own id (see flow_status).");
+    if (!jobs.length) {
+      const named = (job_ids ?? []).map((id) => `${id} (${this.queue.get(id)?.status ?? "unknown"})`);
+      throw new Error(
+        named.length
+          ? `Nothing to retry: only a failed or cancelled job, or a batch with failed images, can be retried. Asked for ${named.join(", ")}.`
+          : "Nothing to retry: no failed jobs, and no batch with failed images. A job from before a restart is retried only by its own id (see flow_status).",
+      );
+    }
     return { jobs: jobs.map(jobView) };
   }
 
@@ -975,9 +993,25 @@ export class LocalCore implements Core {
       .filter((d) => d.isDirectory())
       .map((d) => {
         const dir = join(OUTPUT_ROOT, d.name);
-        const files = readdirSync(dir)
+        // One folder that cannot be read, or a file that is moved away (a take being renamed) or is a broken link, must
+        // not empty the whole list: it is left out instead.
+        const mtime = (f: string) => {
+          try {
+            return statSync(join(dir, f)).mtimeMs;
+          } catch {
+            return undefined;
+          }
+        };
+        let names: string[] = [];
+        try {
+          names = readdirSync(dir);
+        } catch {
+          // unreadable folder: shown as empty, so it drops out below
+        }
+        const files = names
           .filter((f) => media.test(f) && !f.endsWith("-lastframe.jpg") && !isContactSheet(f))
-          .map((f) => ({ name: f, path: join(dir, f), kind: /\.(mp4|webm|mov)$/i.test(f) ? "video" : /\.(m4a|mp3|wav|aiff?)$/i.test(f) ? "audio" : "image", mtime: statSync(join(dir, f)).mtimeMs }))
+          .map((f) => ({ name: f, path: join(dir, f), kind: /\.(mp4|webm|mov)$/i.test(f) ? "video" : /\.(m4a|mp3|wav|aiff?)$/i.test(f) ? "audio" : "image", mtime: mtime(f) }))
+          .filter((f): f is typeof f & { mtime: number } => f.mtime !== undefined)
           .sort((a, b) => a.name.localeCompare(b.name));
         return { name: d.name, dir, files, mtime: Math.max(0, ...files.map((f) => f.mtime)) };
       })
@@ -1114,9 +1148,8 @@ export class LocalCore implements Core {
   // erased. Anything outside the films folder is refused, so a bad path can never reach the rest of the Mac.
   async discard({ path }: Args<"discard">) {
     const target = resolve(path);
-    // relative() works with either separator; a path that climbs out ("..") or lands on another drive is refused.
-    const rel = relative(OUTPUT_ROOT, target);
-    if (!rel || rel.startsWith("..") || isAbsolute(rel)) throw new Error("Only things inside your films folder can be moved to the bin from here.");
+    // A path that climbs out ("..") or lands on another drive is refused, and so is the films folder itself.
+    if (!isInside(OUTPUT_ROOT, target)) throw new Error("Only things inside your films folder can be moved to the bin from here.");
     if (!existsSync(target)) throw new Error("That file is already gone.");
     return { trashed: target, to: moveToBin(target), bin: BIN };
   }
@@ -1285,8 +1318,7 @@ export async function captionPreviewHere(a: Args<"caption_preview">) {
 
 // Next to the video when it is already one of the user's films, otherwise in a folder of its own.
 function folderFor(video: string, project: string | undefined, otherwise: string): string {
-  const rel = relative(OUTPUT_ROOT, dirname(video));
-  const inFilms = rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+  const inFilms = isInside(OUTPUT_ROOT, dirname(video));
   return project ? projectDir(project) : inFilms ? dirname(video) : projectDir(otherwise);
 }
 
