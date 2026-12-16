@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
+import type { Browser, BrowserContext, Page } from "playwright-core";
 import { setting } from "./names.js";
 
 export const FLOW_URL = "https://flow.google.com/";
@@ -153,6 +153,8 @@ async function launchChrome(): Promise<void> {
 async function getBrowser(): Promise<Browser> {
   if (browser?.isConnected()) return browser;
   if (!(await cdpUp())) await launchChrome();
+  // Loaded on first use: playwright-core is most of the time it takes the MCP server to start.
+  const { chromium } = await import("playwright-core");
   try {
     browser = await chromium.connectOverCDP(CDP_URL);
   } catch (e) {

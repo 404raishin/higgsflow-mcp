@@ -14,12 +14,13 @@ OmniFlow (lingoflow.pro/omniflow), using subscription credits instead of the API
 - `src/core.ts` all tool logic, strict Zod schemas (`schemas`), FIFO Flow window lock (`LocalCore`)
 - `src/server.ts` localhost HTTP API + Studio page + range-safe `/media`
 - `src/remote.ts` `RemoteCore` over `http.request` (used when another process owns `HIGGSFLOW_MCP_PORT`)
-- `src/index.ts` stdio MCP server (29 tools), 45 s `patient()` wrapper, compact MCP job/technique replies
+- `src/index.ts` stdio MCP server (29 tools), 45 s `patient()` wrapper, version from package.json, exits when its app closes stdin and nothing is in progress, compact MCP job/technique replies
 - `src/studio.ts` standalone panel launcher · `studio/index.html` Studio UI (single file, vanilla JS, mobile-first)
 - `src/names.ts` settings (`HIGGSFLOW_MCP_*`) and the name copies know each other by on `/api/health`. Nothing here may read a setting on load: tests set them after importing `media.js`
 - `src/files.ts` shared naming / non-overwriting file helpers · `src/media.ts` shared ffmpeg/ffprobe helpers
 - `src/chain.ts`, `src/assemble.ts`, `src/presenter.ts`, `src/captions.ts`, `src/vertical.ts`, `src/reframe.ts` (finds shots, their subject and wide words by itself), `src/remotion.ts` local video/audio pipelines
 - `src/kokoro.ts`, `src/kokoro-worker.ts`, `src/gemini.ts` local Kokoro and Google AI Studio TTS
+- `src/platform.ts` Windows/macOS/Linux helpers (Recycle Bin, quoting) · `src/login.ts` opens the dedicated Chrome profile so the user signs in to Google by hand (`npm run login`)
 - `src/techniques.ts`, `src/presets.ts`, `src/playbook.ts` 106 presets, stacking, Cinema Studio optics + prompt guidance returned by `flow_status`
 - `src/usage.ts` image model tiering, daily-limit fallback (Nano Banana 3 -> 2.1 only), `usage.json` · `src/errors.ts` error clean-up · `src/inspect.ts` contact sheets · `src/photo.ts` product photos cut for use as references (into `<output>/_photos`), finished sets framed alike
 - `tests/` automated test suite (`npm test`): film, numbering, queue, takeover, window-lock, continue-guard, server, panel, headless driver stand-in (`driver`, `driver-views`). `npm run test:quick` needs no Chrome or ffmpeg and is what GitHub runs.
