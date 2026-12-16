@@ -3,7 +3,17 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 
 // A name the user typed, as a file or folder name. Letters of every alphabet stay: when they all became "_", two
 // projects with Chinese names shared one folder and overwrote each other. Leading dots go, so ".." stays inside.
-export const safeName = (name: string) => name.normalize("NFC").replace(/[^\p{L}\p{M}\p{N}._-]+/gu, "_").replace(/^\.+/, "") || "_";
+// On Windows a name may not end in a dot (it is dropped, so "Film." and "Film" shared a folder), and CON, PRN, AUX, NUL,
+// COM1-9 and LPT1-9 (with or without an extension) are devices, not files: a project called "con" could not be saved.
+const WIN_DEVICE = /^(con|prn|aux|nul|com[1-9\u00B9\u00B2\u00B3]|lpt[1-9\u00B9\u00B2\u00B3])(\.|$)/i;
+export function safeName(name: string, windows = process.platform === "win32"): string {
+  let safe = name.normalize("NFC").replace(/[^\p{L}\p{M}\p{N}._-]+/gu, "_").replace(/^\.+/, "");
+  if (windows) {
+    safe = safe.replace(/\.+$/, "");
+    if (WIN_DEVICE.test(safe)) safe = `_${safe}`;
+  }
+  return safe || "_";
+}
 
 // The name of a film made here. Names like scene-03 belong to takes, which a film must never replace.
 export function filmName(name: string): string {

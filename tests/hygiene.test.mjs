@@ -182,3 +182,13 @@ test("past work is listed even when one file has vanished or one folder cannot b
   const listed = out.projects.find((p) => p.name === "Listed");
   assert.deepEqual(listed.files.map((f) => f.name), ["scene-01.mp4"]);
 });
+
+test("names Windows cannot save (devices, a trailing dot) are changed there, and only there", async () => {
+  const { safeName } = await import("../dist/files.js");
+  for (const [name, win] of [["con", "_con"], ["NUL.txt", "_NUL.txt"], ["Com1", "_Com1"], ["lpt9.mp4", "_lpt9.mp4"], ["Film.", "Film"], ["...", "_"], ["console", "console"], ["Concert", "Concert"]]) {
+    assert.equal(safeName(name, true), win, name);
+  }
+  assert.equal(safeName("con", false), "con");
+  assert.equal(safeName("Film.", false), "Film.");
+  assert.equal(safeName("咖啡 店", false), "咖啡_店");
+});
