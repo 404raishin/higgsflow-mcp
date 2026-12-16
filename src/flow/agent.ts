@@ -314,6 +314,32 @@ async function agentRound(
   return agentCollect(page, job, scenes, files, done, textBefore);
 }
 
+// Waits until the agent has finished: no Stop button and no "NN%" on any tile for eight seconds. Only looks at the page,
+// so after the first look it looks every second (it was every three). Past its time it presses Stop, keeps whatever finished and says true.
+async function agentIdle(page: Page, job: Job, images: number, label = ""): Promise<boolean> {
+  // The agent shows a Stop button while it works and "NN%" on every tile it is rendering.
+  const deadline = Date.now() + (3 * 60_000 + images * 30_000);
+  const stop = page.getByRole("button", { name: "Stop", exact: true });
+  let idleSince = 0;
+  // The first look waits three seconds as before, for the agent to show that it has started.
+  for (let look = 0; ; look++) {
+    await pause(page, look ? 1000 : 3000);
+    checkTab();
+    const pending = (await topTiles(page)).filter((t) => t.percent);
+    const working = pending.length > 0 || (await stop.isVisible().catch(() => false));
+    step(job, working ? (pending.length ? `${pending.length} rendering${label}` : `the agent is working${label}`) : "the agent has finished");
+    if (working) idleSince = 0;
+    else if (!idleSince) idleSince = Date.now();
+    else if (Date.now() - idleSince > 8000) return false;
+    if (Date.now() > deadline) {
+      // A tile that hangs must not sink the batch: stop the agent and keep whatever finished.
+      if (await stop.isVisible().catch(() => false)) await stop.click().catch(() => {});
+      await pause(page, 2000);
+      return true;
+    }
+  }
+}
+
 // The second half of a round: waits for what the agent was asked (job.sent), matches it to the scenes and downloads it.
 // Also where a batch goes on after the tab or the program went away: Flow keeps drawing without them.
 async function agentCollect(page: Page, job: Job, scenes: string[], files: string[], done: Set<number>, textBefore?: Set<string>): Promise<RoundOutcome> {
@@ -339,28 +365,7 @@ async function agentCollect(page: Page, job: Job, scenes: string[], files: strin
     }
   }
 
-  // The agent shows a Stop button while it works and "NN%" on every tile it is rendering.
-  const deadline = Date.now() + (3 * 60_000 + indexes.length * 30_000);
-  const stop = page.getByRole("button", { name: "Stop", exact: true });
-  let idleSince = 0;
-  let timedOut = false;
-  for (;;) {
-    await pause(page, 3000);
-    checkTab();
-    const pending = (await topTiles(page)).filter((t) => t.percent);
-    const working = pending.length > 0 || (await stop.isVisible().catch(() => false));
-    step(job, working ? (pending.length ? `${pending.length} rendering` : "the agent is working") : "the agent has finished");
-    if (working) idleSince = 0;
-    else if (!idleSince) idleSince = Date.now();
-    else if (Date.now() - idleSince > 8000) break;
-    if (Date.now() > deadline) {
-      // A tile that hangs must not sink the batch: stop the agent and keep whatever finished.
-      timedOut = true;
-      if (await stop.isVisible().catch(() => false)) await stop.click().catch(() => {});
-      await pause(page, 2000);
-      break;
-    }
-  }
+  let timedOut = await agentIdle(page, job, indexes.length);
 
   let fresh = (await scanGrid(page)).filter((t) => t.id && !before.has(t.id) && !t.name.startsWith("fm-") && t.kind === "image");
   const said = (await page.locator("body").innerText().catch(() => ""))
@@ -382,24 +387,7 @@ async function agentCollect(page: Page, job: Job, scenes: string[], files: strin
         stepDown(job);
         await switchBtn.click({ timeout: 5000 }).catch(() => {});
         await pause(page, 3000);
-        const switchDeadline = Date.now() + (3 * 60_000 + indexes.length * 30_000);
-        let switchIdle = 0;
-        for (;;) {
-          await pause(page, 3000);
-          checkTab();
-          const pending = (await topTiles(page)).filter((t) => t.percent);
-          const working = pending.length > 0 || (await stop.isVisible().catch(() => false));
-          step(job, working ? (pending.length ? `${pending.length} rendering (${NB21_LABEL})` : `the agent is working (${NB21_LABEL})`) : "the agent has finished");
-          if (working) switchIdle = 0;
-          else if (!switchIdle) switchIdle = Date.now();
-          else if (Date.now() - switchIdle > 8000) break;
-          if (Date.now() > switchDeadline) {
-            timedOut = true;
-            if (await stop.isVisible().catch(() => false)) await stop.click().catch(() => {});
-            await pause(page, 2000);
-            break;
-          }
-        }
+        if (await agentIdle(page, job, indexes.length, ` (${NB21_LABEL})`)) timedOut = true;
         fresh = (await scanGrid(page)).filter((t) => t.id && !before.has(t.id) && !t.name.startsWith("fm-") && t.kind === "image");
       }
     }

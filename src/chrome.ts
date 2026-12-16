@@ -142,9 +142,10 @@ async function launchChrome(): Promise<void> {
   );
   child.unref();
   justLaunched = true;
-  for (let i = 0; i < 40; i++) {
+  // Asks Chrome's own port every 250 ms for up to 20 s; asking changes nothing in the browser.
+  for (const until = Date.now() + 20_000; Date.now() < until; ) {
     if (await cdpUp()) return;
-    await new Promise((r) => setTimeout(r, 500));
+    await new Promise((r) => setTimeout(r, 250));
   }
   throw new Error(`Chrome started but CDP port ${CDP_PORT} never came up.`);
 }

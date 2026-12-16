@@ -150,7 +150,8 @@ async function closeSettings(page: Page): Promise<void> {
     if (!(await popover.count())) return;
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
     await page.keyboard.press("Escape");
-    await pause(page, 400);
+    // Gone as soon as it is gone; the old 400 ms is the most this waits.
+    await popover.first().waitFor({ state: "detached", timeout: 400 }).catch(() => undefined);
   }
   if (await popover.count()) await page.getByRole("button", { name: "Settings trigger" }).click({ timeout: 5000 }).catch(() => undefined);
 }

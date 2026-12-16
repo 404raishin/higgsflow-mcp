@@ -16,8 +16,8 @@ export type DownloadQuality = "original" | "upscaled";
 export async function downloadMedia(page: Page, mediaId: string, targetStem: string, quality: DownloadQuality = "original", job?: Job): Promise<string[]> {
   // A tile that has just finished rendering is still settling and the grid re-renders around it, so give it a moment.
   await scrollToTop(page);
-  await pause(page, 2500);
   const matches = matchingTiles(page, mediaId);
+  await settled(page, matches, 2500);
   await matches.first().waitFor({ state: "visible", timeout: 30_000 }).catch(() => {
     throw new Error(
       `The finished file is in Flow but could not be found again in the grid${mediaId.startsWith("title:") ? ` (looked for "${mediaId.slice(6)}")` : ""}. ` +
@@ -29,6 +29,31 @@ export async function downloadMedia(page: Page, mediaId: string, targetStem: str
   // virtualised grid unmounts and remounts it between steps.
   const title = (await tile.getAttribute("aria-label").catch(() => null)) ?? undefined;
   return downloadTile(page, tileByIdOrTitle(page, mediaId, title), targetStem, quality, { name: title, id: mediaId }, job);
+}
+
+// Waits until the grid and these tiles have kept their places for three looks in a row (750 ms), and at most `ceilingMs`,
+// which is what this wait used to be as a plain pause. Only reads the page. With no such tile yet it waits the whole
+// ceiling, as before.
+export async function settled(page: Page, tiles: Locator, ceilingMs: number): Promise<void> {
+  const deadline = Date.now() + ceilingMs;
+  let last = "";
+  let same = 0;
+  for (;;) {
+    const now = await tiles
+      .evaluateAll((els) =>
+        els.length
+          ? `${document.querySelectorAll("flow-grid-tile-container").length}:` +
+            els.map((e) => { const b = e.getBoundingClientRect(); return [b.top, b.left, b.width, b.height].map(Math.round).join(","); }).join("|")
+          : "",
+      )
+      .catch(() => "");
+    same = now && now === last ? same + 1 : 0;
+    last = now;
+    if (same >= 3) return;
+    const left = deadline - Date.now();
+    if (left <= 0) return;
+    await pause(page, Math.min(250, left));
+  }
 }
 
 type TileResolver = () => Promise<Locator>;
@@ -59,6 +84,9 @@ const DOWNLOAD_DIR = join(HOME_DIR, "downloads");
 // job ran, and moved it into the project (replayed 2026-12-12 with a stand-in bank statement).
 const arrived = new Map<string, { name: string; file?: string }>();
 const downloadSessions = new WeakMap<Page, CDPSession>();
+// Whoever waits for a file is woken the moment Chrome reports one finished, instead of at its next look.
+const waiting = new Set<() => void>();
+const finished = () => [...waiting].forEach((wake) => wake());
 
 // Playwright keeps a download in a per-connection temp file it can delete from under us; pointing Chrome itself at a
 // directory we own makes the bytes ours the moment they land.
@@ -75,7 +103,10 @@ export async function useOwnDownloadDir(page: Page): Promise<void> {
     // The path is where Chrome really put it, also when another client has reset the folder: its own Downloads then.
     cdp.on("Browser.downloadProgress", (e) => {
       const file = (e as { filePath?: string }).filePath ?? join(DOWNLOAD_DIR, e.guid);
-      if (e.state === "completed") arrived.set(e.guid, { name: arrived.get(e.guid)?.name ?? "", file });
+      if (e.state === "completed") {
+        arrived.set(e.guid, { name: arrived.get(e.guid)?.name ?? "", file });
+        finished();
+      }
     });
   }
   await cdp.send("Browser.setDownloadBehavior", { behavior: "allowAndName", downloadPath: DOWNLOAD_DIR, eventsEnabled: true });
@@ -103,7 +134,15 @@ let owed = false;
 export async function waitForDownloadedFile(page: Page, before: Set<string>, timeoutMs: number, tile?: { name?: string; id?: string }): Promise<string> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    await pause(page, 250);
+    let wake = () => {};
+    const news = new Promise<void>((r) => (wake = r));
+    waiting.add(wake);
+    try {
+      // Still a look every 250 ms (a file can be reported before it is on disk), and the page's own timer, so a closed tab ends the wait.
+      await Promise.race([pause(page, 250), news]);
+    } finally {
+      waiting.delete(wake);
+    }
     for (const [id, { name, file }] of arrived) if (!before.has(id) && file && existsSync(file) && (!owed || !tile || belongsTo(name, tile))) return file;
   }
   owed = true;
