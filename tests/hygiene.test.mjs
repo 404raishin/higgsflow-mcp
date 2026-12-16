@@ -1,6 +1,6 @@
 import "./isolate.mjs";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -113,6 +113,7 @@ test("a file or folder moves to another drive by copying, and nothing is lost", 
   writeFileSync(join(here, "one.mp4"), "one");
   move(join(here, "one.mp4"), join(there, "one.mp4"));
   assert.equal(readFileSync(join(there, "one.mp4"), "utf8"), "one");
+  assert.deepEqual(readdirSync(there).sort(), ["Film", "one.mp4"], "nothing half-copied is left beside them");
 });
 
 test("cancel says when a job had already started, and retry only re-queues failed or cancelled jobs", async () => {

@@ -46,8 +46,16 @@ export function move(from: string, to: string): void {
     renameSync(from, to);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "EXDEV") throw err;
-    if (statSync(from).isDirectory()) cpSync(from, to, { recursive: true, errorOnExist: true, force: false, preserveTimestamps: true });
-    else copyFileSync(from, to);
+    // Copied beside and renamed into place, so a full disk halfway leaves no broken take under the real name.
+    const part = `${to}.part`;
+    try {
+      if (statSync(from).isDirectory()) cpSync(from, part, { recursive: true, errorOnExist: true, force: false, preserveTimestamps: true });
+      else copyFileSync(from, part);
+      renameSync(part, to);
+    } catch (copyErr) {
+      rmSync(part, { recursive: true, force: true });
+      throw copyErr;
+    }
     rmSync(from, { recursive: true, force: true });
   }
 }
