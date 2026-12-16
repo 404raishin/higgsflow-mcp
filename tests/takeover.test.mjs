@@ -27,7 +27,9 @@ test("when the owner closes, another app takes its place and keeps the jobs", as
 
   // Nobody asks anything now: whoever is left must still take over, or queued clips would never be made.
   await second.stop();
-  await sleep(12_000);
+  // The others look every 10 s. Waiting for the answer instead of a fixed 12 s nap is quicker and never fails on a slow machine.
+  const deadline = Date.now() + 30_000;
+  while (!(await health()) && Date.now() < deadline) await sleep(250);
   assert.equal(await health(), true);
   assert.match((await ask(third)).text, /old1/);
 });

@@ -13,16 +13,25 @@ const started = async (client) => {
   assert.equal(out.still_working, true);
   return out.task_id;
 };
+// Stands in for Chrome's DevTools port: it answers, slowly, with nothing to connect to. The owner's call then fails in
+// well under a second instead of waiting 20 s for a Chrome that never starts, and still outlasts the 20 ms patience.
+async function slowNoChrome(t) {
+  const server = createServer((_req, res) => setTimeout(() => res.end("{}"), 300));
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  t.after(() => new Promise((r) => { server.closeAllConnections(); server.close(r); }));
+  return { HIGGSFLOW_MCP_CDP_PORT: String(server.address().port) };
+}
 const wait = async (client, id) => JSON.parse((await client.call("flow_wait", { job_ids: [id], timeout_seconds: 60 })).text);
 
 test("the answer of a slow call outlives the process that asked for it", async (t) => {
   const home = scratch(t);
   const port = await freePort();
-  await startClient(t, { home, port });
-  const asking = await startClient(t, { home, port, ...hasty });
+  const env = await slowNoChrome(t);
+  await startClient(t, { home, port, env });
+  const asking = await startClient(t, { home, port, env: { ...env, ...hasty.env } });
   const id = await started(asking);
   await asking.stop();
-  const next = await startClient(t, { home, port });
+  const next = await startClient(t, { home, port, env });
   const out = await wait(next, id);
   assert.equal(out.finished, true);
   // No Chrome in a test, so the answer is the owner's error; what counts is that it arrived.
