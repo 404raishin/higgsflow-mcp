@@ -121,6 +121,7 @@ This is a limit in Flow itself, not something we can program around. The exact j
 | **Word Finder** | Listens to any video or audio on your computer and writes down every word with the moment it is said. Free, nothing uploaded. Used to check a voice take said the right words, and to cut it into lines |
 | **Film Cutter** | Joins clips into one film using FFmpeg, a free video toolkit: the clips you made, or any video you pick, in the order you choose. Lays the narration on top, adds a looping music bed, and lets you turn the clips' own sound down so it doesn't drown out the voice. Sizes everything to match your best clip, and can hold the last frame if the voice runs longer than the footage. A narration can also be placed line by line, so each sentence lands exactly when its title appears |
 | **Talking Presenter** | Builds an explainer from one talking-presenter video: full frame (with an optional slow zoom) or a circle in a corner over other clips, keeping the presenter's sound throughout |
+| **Contact Sheet** | Lays the frames of a clip out on one picture, a few seconds at a time, so you can check every frame for a product changing shape, extra limbs or stray text before you show it. On your computer, free |
 | **Remotion Handoff** | Copies finished clips, voice lines and music into a Remotion project as an editable composition with subtitles, for films that need titles, motion graphics or later edits |
 
 ---

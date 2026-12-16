@@ -74,7 +74,8 @@ judged by eye from one frame every 0.5 s.
   the old one without touching the composition file. Not yet run on a real film or called over MCP.
 
 To install the skill, link the folder into the skills folder of the app, so there is only one copy to edit
-(Claude Code: `~/.claude/skills/higgsflow-mcp`).
+(Claude Code: `~/.claude/skills/higgsflow-mcp`). `npm run install-skills` copies it instead, and leaves a linked
+folder alone.
 
 ## Caveats
 
@@ -94,11 +95,13 @@ To install the skill, link the folder into the skills folder of the app, so ther
   PATH, then restart the app.
 - `npm audit` went from 13 warnings to 4. The 4 left come from `sharp` (through `kokoro-js`), which has no compatible fix
   yet, and `tar`, used only by an install script that is skipped.
-- The higgsflow-mcp README says Windows was never tested; the paths above now are.
+- A comment in `src/platform.ts` still says the Windows branches were never run; the paths above now have been.
 
 - Interruptions are handled since 2026-12-12: the Flow tab can be closed or moved during a job, and the app that runs
   Flow can be closed while another one is open. Tested with free images. A paid video was not interrupted for real.
 - The Flow window stays minimised. It comes up when a sign-in is needed. Set `HIGGSFLOW_MCP_WINDOW=show` to keep it open.
+
+## V2 (in progress)
 
 ## Next steps
 
