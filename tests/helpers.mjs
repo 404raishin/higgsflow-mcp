@@ -2,10 +2,29 @@
 // npm test uses --test-force-exit because the Chrome that draws captions and end cards stays open for 90 s on purpose.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Waits until `ready()` is true, looking every 10 ms: quicker than a fixed nap, and it does not fail on a slow machine.
+export async function until(ready, { timeout = 5000, what = "the condition" } = {}) {
+  const deadline = Date.now() + timeout;
+  while (!(await ready())) {
+    if (Date.now() > deadline) throw new Error(`Timed out after ${timeout} ms waiting for ${what}.`);
+    await sleep(10);
+  }
+}
+
+// A port nothing listens on right now, so tests never share one (other test runs may be going on at the same time).
+export const freePort = () =>
+  new Promise((r) => {
+    const s = createServer().listen(0, "127.0.0.1", () => {
+      const { port } = s.address();
+      s.close(() => r(port));
+    });
+  });
 
 export function scratch(t) {
   const dir = mkdtempSync(join(tmpdir(), "higgsflow-mcp-test-"));

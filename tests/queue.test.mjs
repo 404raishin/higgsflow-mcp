@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { test } from "node:test";
-import { scratch, sleep, startClient } from "./helpers.mjs";
+import { freePort, scratch, startClient, until } from "./helpers.mjs";
 
 process.env.HIGGSFLOW_MCP_PAUSE_MIN_S = "0";
 process.env.HIGGSFLOW_MCP_PAUSE_MAX_S = "0";
@@ -16,6 +16,8 @@ const saved = (id, status, more = {}) => ({
   params: { prompt: "x", type: "video", max_credits: 5, output_dir: "out", file_stem: "scene-01" }, ...more,
 });
 
+const idle = (queue) => () => !queue.list().some((j) => j.status === "queued" || j.status === "running");
+
 // Starts a queue on a job list that another program left behind `age` ms ago, and tells what it ran.
 async function open(t, age, jobs, port) {
   const file = join(scratch(t), "jobs.json");
@@ -26,7 +28,7 @@ async function open(t, age, jobs, port) {
     return ["clip.mp4"];
   });
   await queue.keepIn(file, port);
-  await sleep(200);
+  await until(idle(queue), { what: "the queue to finish" });
   return { queue, ran, file };
 }
 
@@ -41,7 +43,7 @@ test("jobs left hours ago wait for the user, and a retry keeps the sent mark", a
   assert.deepEqual(ran, []);
   assert.equal(queue.get("next").status, "failed");
   queue.retry("cut");
-  await sleep(200);
+  await until(idle(queue), { what: "the retry" });
   assert.deepEqual(ran, [{ id: "cut", sent: true }]);
 });
 
@@ -56,7 +58,7 @@ test("a clip refused over its price is retried with a higher cap, an image's cap
 test("a finished job survives a restart", async (t) => {
   const first = await open(t, 0, []);
   const { id } = first.queue.add(saved("", "").params);
-  await sleep(200);
+  await until(() => first.queue.get(id).status === "done", { what: "the job" });
   const second = new JobQueue(async () => []);
   await second.keepIn(first.file);
   assert.deepEqual(second.get(id).files, ["clip.mp4"]);
@@ -84,10 +86,10 @@ test("tidying keeps the finished shot that a waiting one starts from", async () 
   const params = saved("", "").params;
   const first = queue.add(params);
   const spare = queue.add(params);
-  await sleep(100);
+  await until(idle(queue), { what: "the first two jobs" });
   const running = queue.add({ ...params, prompt: "hold" });
   const next = queue.add({ ...params, chain_from: first.id });
-  await sleep(100);
+  await until(() => running.status === "running", { what: "the held job to start" });
   assert.deepEqual(queue.clear(true), { cleared: 1, kept: 3 });
   assert.equal(queue.get(spare.id), undefined);
   assert.deepEqual(queue.list().map((j) => j.id), [first.id, running.id, next.id]);
@@ -172,7 +174,7 @@ test("dead agent re-queue branch is gone: errors always stop as failed", async (
     throw new Error("agent finished without creating anything");
   });
   const job = queue.add({ ...saved("", "").params, retries: 3 });
-  await sleep(200);
+  await until(idle(queue), { what: "the job to stop" });
   assert.equal(runs, 1);
   assert.equal(job.status, "failed");
 });
@@ -199,7 +201,7 @@ test("with role none, Flow tools refuse and tell the user to set HIGGSFLOW_MCP_P
 
 test("flow_wait reports unknown job ids with advice and keeps resumed restored jobs in the default list", async (t) => {
   const home = scratch(t);
-  const client = await startClient(t, { home, port: 8797 });
+  const client = await startClient(t, { home, port: await freePort() });
   const unknown = await client.call("flow_wait", { job_ids: ["ghost999"], timeout_seconds: 5 });
   assert.equal(unknown.error, false);
   const body = JSON.parse(unknown.text);

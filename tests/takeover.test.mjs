@@ -3,9 +3,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { test } from "node:test";
-import { scratch, sleep, startClient } from "./helpers.mjs";
+import { freePort, scratch, sleep, startClient } from "./helpers.mjs";
 
-const PORT = 8797;
+const PORT = await freePort();
 const health = () => fetch(`http://127.0.0.1:${PORT}/api/health`).then((r) => r.ok, () => false);
 
 test("when the owner closes, another app takes its place and keeps the jobs", async (t) => {

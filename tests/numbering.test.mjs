@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { scratch, startClient } from "./helpers.mjs";
+import { freePort, scratch, startClient } from "./helpers.mjs";
 
 const stems = ({ text }) => JSON.parse(text).jobs.map((j) => j.scene);
 
 test("scenes queued after a batch get numbers the batch does not use", async (t) => {
-  const client = await startClient(t, { home: scratch(t), port: 8797 });
+  const client = await startClient(t, { home: scratch(t), port: await freePort() });
   const batch = await client.call("flow_agent_images", { project: "Film", scenes: ["a red kite", "a blue boat", "a green lamp"] });
   assert.deepEqual(stems(batch), ["scene-01"]);
   const one = await client.call("flow_generate", { project: "Film", scenes: [{ prompt: "a yellow tram", type: "image" }] });
@@ -46,7 +46,7 @@ test("retry batches with agent_numbers reserve their highest scene number", asyn
       ],
     }),
   );
-  const client = await startClient(t, { home, port: 8797 });
+  const client = await startClient(t, { home, port: await freePort() });
   const one = await client.call("flow_generate", { project: "Film", scenes: [{ prompt: "next", type: "image" }] });
   assert.deepEqual(stems(one), ["scene-13"]);
   const batch = await client.call("flow_agent_images", { project: "Film", scenes: ["x"] });
@@ -55,7 +55,7 @@ test("retry batches with agent_numbers reserve their highest scene number", asyn
 
 test("an image whose reference was drawn by Flow says that mistakes are copied; the user's own photo and a crop do not", async (t) => {
   const home = scratch(t);
-  const client = await startClient(t, { home, port: 8797 });
+  const client = await startClient(t, { home, port: await freePort() });
   const photo = join(scratch(t), "photo.jpg"); // startClient keeps the films in `home`
   const note = async (...reference_images) => {
     const { text } = await client.call("flow_generate", { project: "Lamp", scenes: [{ prompt: "the lamp on a wall", type: "image", reference_images }] });
