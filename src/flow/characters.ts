@@ -164,8 +164,10 @@ export async function editCharacter(name: string, change?: string, job?: Job, mo
         await start.click();
 
         const deadline = Date.now() + 4 * 60_000;
-        for (;;) {
-          await pause(page, 3000);
+        // The first look waits three seconds as before (a notice of an earlier try may still be fading); after that the
+        // page is only read, so once a second is enough to see the new portrait.
+        for (let look = 0; ; look++) {
+          await pause(page, look ? 1000 : 3000);
           // A refusal takes the picture away: without a limit of its own, this waited 30 s for it each time round.
           const now = await portraitImg.getAttribute("src", { timeout: 1000 }).catch(() => null);
           const mainText = (await page.locator("main").first().innerText().catch(() => "")).replaceAll(told, "");
