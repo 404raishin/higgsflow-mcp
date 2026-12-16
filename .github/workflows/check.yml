@@ -1,4 +1,5 @@
-# Builds the code and runs the tests that need neither Chrome nor ffmpeg. The rest (npm test) run on a developer's PC.
+# Builds the code and runs the tests that need neither Chrome nor ffmpeg, on Windows and Linux. The rest (npm test) run
+# on a developer's PC.
 name: check
 on:
   push:
@@ -7,7 +8,11 @@ permissions:
   contents: read
 jobs:
   check:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -16,4 +21,10 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npm run typecheck
       - run: npm run test:quick
+      # Reports known advisories in what the server ships with. It does not fail the build: most of them are in the
+      # optional voice libraries and have no compatible fix yet (see docs/PROGRESS.md).
+      - name: npm audit (runtime dependencies)
+        run: npm audit --omit=dev --audit-level=high
+        continue-on-error: true

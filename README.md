@@ -211,11 +211,13 @@ All optional, set as environment variables.
 | `HIGGSFLOW_MCP_OUTPUT` | Where finished files go |
 | `HIGGSFLOW_MCP_HOME` | Where the sign-in, jobs and settings are kept (`~/.higgsflow-mcp`) |
 | `HIGGSFLOW_MCP_REMOTION` | Your Remotion project |
-| `HIGGSFLOW_MCP_FFMPEG`, `HIGGSFLOW_MCP_WHISPER`, `HIGGSFLOW_MCP_CHROME` | Full paths, if the programs are not found by themselves |
+| `HIGGSFLOW_MCP_FFMPEG`, `HIGGSFLOW_MCP_FFPROBE`, `HIGGSFLOW_MCP_WHISPER`, `HIGGSFLOW_MCP_CHROME` | Full paths, if the programs are not found by themselves |
+| `HIGGSFLOW_MCP_WHISPER_MODEL` | Full path of a whisper.cpp speech model to use instead of the one downloaded by itself |
 | `HIGGSFLOW_MCP_PORT` | Port of the panel (8787) |
 | `HIGGSFLOW_MCP_CDP_PORT` | Port of the Chrome window (9333) |
 | `HIGGSFLOW_MCP_PAUSE_MIN_S`, `HIGGSFLOW_MCP_PAUSE_MAX_S` | The pause between jobs, in seconds |
 | `HIGGSFLOW_MCP_WINDOW` | `show` keeps the Flow window open instead of on the taskbar |
+| `HIGGSFLOW_MCP_PATIENCE_MS` | How long a call waits before it hands back a task id to collect later (45000). Lower it for an app that gives up sooner |
 | `GEMINI_API_KEY` | Google AI Studio key, if you do not save it in the panel |
 
 ## If something goes wrong
@@ -234,7 +236,7 @@ open it again.
 
 ## Development
 
-`npm run test:quick` needs neither Chrome nor FFmpeg and runs on every push. `npm test` runs everything against a
+`npm run test:quick` needs neither Chrome nor FFmpeg and runs on every push, on Windows and Linux. `npm test` runs everything against a
 stand-in for the Flow page, so it spends no credits. [CLAUDE.md](CLAUDE.md) describes the code and the Flow page.
 
 ## Credits
