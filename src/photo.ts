@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
 import { freeName, safeName } from "./files.js";
-import { FFMPEG, probe, run } from "./media.js";
+import { FFMPEG, inParallel, probe, run } from "./media.js";
 
 export interface CropOptions {
   image: string;
@@ -81,35 +81,45 @@ async function productBox(image: string, width: number, height: number) {
  * the picture, and the whole set gets the tightest margin any one of them needs.
  */
 export async function framePhotos({ images, size = 2000, fill = 0.82 }: FrameOptions) {
-  const pictures = [];
-  for (const image of images) {
+  // Each picture is measured on its own, so they are measured side by side.
+  const pictures = await inParallel(images, async (image) => {
     const { width, height } = await probe(image);
     const box = await productBox(image, width, height);
     const [middleX, middleY, long] = [box.left + box.width / 2, box.top + box.height / 2, Math.max(box.width, box.height)];
     const room = 2 * Math.min(middleX, width - middleX, middleY, height - middleY);
-    pictures.push({ image, width, height, white: box.white, middleX, middleY, long, needs: box.white ? 0 : long / room });
-  }
+    return { image, width, height, white: box.white, middleX, middleY, long, needs: box.white ? 0 : long / room };
+  });
   const crowded = pictures.filter((p) => p.needs > Math.max(fill, FULLEST)).map((p) => basename(p.image));
   if (crowded.length) throw new Error(`Too little background round the product in ${crowded.join(", ")}, or a background that is not plain. Draw it again with the whole product centred and more empty space round it.`);
   const share = Math.max(fill, ...pictures.map((p) => p.needs));
-  const files = [];
-  for (const { image, width, height, white, middleX, middleY, long } of pictures) {
+  // Names are chosen one after another, so two pictures called alike still get names of their own; then the pictures
+  // are drawn side by side.
+  const claimed = new Set<string>();
+  const claim = (wanted: string) => {
+    // freeName's own order: a.jpg, a-2.jpg, a-3.jpg ... skipping names on disk and names given out in this call.
+    let file = wanted;
+    for (let i = 2; existsSync(file) || claimed.has(file); i++) file = wanted.replace(/\.jpg$/, `-${i}.jpg`);
+    claimed.add(file);
+    return file;
+  };
+  const jobs = pictures.map((p) => {
+    const dir = join(dirname(p.image), "framed");
+    return { ...p, dir, file: claim(join(dir, `${safeName(basename(p.image, extname(p.image)))}.jpg`)) };
+  });
+  const files = await inParallel(jobs, async ({ image, width, height, white, middleX, middleY, long, dir, file }) => {
     const scale = (size * share) / long;
     const [w, h] = [Math.round(width * scale), Math.round(height * scale)];
     const x = Math.round(size / 2 - middleX * scale);
     const y = Math.round(size / 2 - middleY * scale);
-    const dir = join(dirname(image), "framed");
     mkdirSync(dir, { recursive: true });
-    const wanted = join(dir, `${safeName(basename(image, extname(image)))}.jpg`);
-    const file = existsSync(wanted) ? freeName(wanted) : wanted;
     // The near-white of the picture is lifted to full white, or its edge shows against the added margin.
     const lift = `min(255,val*255/${WHITE})`;
     const filter = white
       ? `[1]format=rgb24,scale=${w}:${h}:flags=lanczos,lutrgb=r='${lift}':g='${lift}':b='${lift}'[p];[0][p]overlay=${x}:${y}:format=gbrp`
       : `[1]format=rgb24,scale=${Math.max(w, size)}:${Math.max(h, size)}:flags=lanczos,crop=${size}:${size}:${Math.max(0, -x)}:${Math.max(0, -y)}`;
     await run(FFMPEG, ["-v", "error", "-f", "lavfi", "-i", `color=white:s=${size}x${size},format=rgb24`, "-i", image, "-filter_complex", filter, "-frames:v", "1", "-q:v", "1", "-pix_fmt", "yuvj444p", file]);
-    files.push({ file, ...(scale > 1.15 ? { warning: `Enlarged ${scale.toFixed(1)} times, so it may look soft. Draw it at 2k.` } : {}) });
-  }
+    return { file, ...(scale > 1.15 ? { warning: `Enlarged ${scale.toFixed(1)} times, so it may look soft. Draw it at 2k.` } : {}) };
+  });
   return {
     files,
     size,

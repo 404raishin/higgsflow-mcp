@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { cpus, homedir, tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
-import { chromium, type Browser, type Page } from "playwright-core";
+import type { Browser, Page } from "playwright-core";
 
 import { chromeExecutable, HOME_DIR } from "./chrome.js";
 import { freeName, safeName } from "./files.js";
@@ -736,9 +736,10 @@ let browser: Promise<Browser> | null = null;
 let idle: NodeJS.Timeout | undefined;
 
 // One headless Chrome, with its own throwaway profile, kept warm for a minute and a half so previews are quick.
+// playwright-core is loaded on first use: it is most of the time it takes the MCP server to start.
 async function drawingBrowser(): Promise<Browser> {
   clearTimeout(idle);
-  browser ??= chromium.launch({ executablePath: chromeExecutable(), headless: true, args: ["--hide-scrollbars", "--force-color-profile=srgb"] }).catch((err) => {
+  browser ??= import("playwright-core").then(({ chromium }) => chromium.launch({ executablePath: chromeExecutable(), headless: true, args: ["--hide-scrollbars", "--force-color-profile=srgb"] })).catch((err) => {
     browser = null;
     throw err;
   });

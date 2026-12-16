@@ -4,7 +4,7 @@ import { basename, join, resolve } from "node:path";
 
 import { renderEndCard } from "./captions.js";
 import { filmName, freeName, putInPlace, samePath, silentFrom } from "./files.js";
-import { FFMPEG, probe, run } from "./media.js";
+import { FFMPEG, inParallel, probe, run } from "./media.js";
 import { FFMPEG_HINT } from "./platform.js";
 import { setting } from "./names.js";
 
@@ -73,11 +73,13 @@ async function sharpness(file: string, at: number, sigma = 0): Promise<number> {
 // same (Three Tiers, 2026-10-31: 190 -> 330, the user saw "a skip frame"). soften_in starts the clip blurred to the
 // previous clip's sharpness and lets it sharpen over that many seconds. Returns the blur to start from (0 = none).
 async function matchSoftness(prev: string, prevEnd: number, clip: string, from: number): Promise<number> {
-  const target = await sharpness(prev, prevEnd - 0.05);
-  if ((await sharpness(clip, from)) < target * 1.15) return 0;
+  const [target, start] = await Promise.all([sharpness(prev, prevEnd - 0.05), sharpness(clip, from)]);
+  if (start < target * 1.15) return 0;
+  const sigmas = [0.3, 0.45, 0.6, 0.8, 1.0, 1.3, 1.7, 2.2];
+  const measured = await inParallel(sigmas, (sigma) => sharpness(clip, from, sigma));
   let best = 0, gap = Infinity;
-  for (const sigma of [0.3, 0.45, 0.6, 0.8, 1.0, 1.3, 1.7, 2.2]) {
-    const d = Math.abs((await sharpness(clip, from, sigma)) - target);
+  for (const [i, sigma] of sigmas.entries()) {
+    const d = Math.abs(measured[i] - target);
     if (d < gap) { gap = d; best = sigma; }
   }
   return best;
@@ -91,15 +93,15 @@ async function matchSoftness(prev: string, prevEnd: number, clip: string, from: 
 export async function watermarkMask(samples: { file: string; at: number; vf: string }[], width: number, height: number, out: string, margin = 0): Promise<{ cx: number; cy: number; r: number } | null> {
   const x0 = Math.floor(width * 0.7), y0 = Math.floor(height * 0.65);
   const w = width - x0, h = height - y0;
-  const frames: Buffer[] = [];
-  for (const sm of samples) {
+  // Each grab is one short ffmpeg run (up to 24 per clip), so they run side by side.
+  const grabs = await inParallel(samples, async (sm) => {
     const { stdout } = await run(FFMPEG, [
       "-v", "error", "-ss", Math.max(0, sm.at).toFixed(3), "-i", sm.file, "-frames:v", "1",
       "-vf", `${sm.vf},crop=${w}:${h}:${x0}:${y0},format=gray`, "-f", "rawvideo", "-",
     ], { encoding: "buffer", maxBuffer: 1 << 24 }).catch(() => ({ stdout: Buffer.alloc(0) }));
-    const b = stdout as unknown as Buffer;
-    if (b.length === w * h) frames.push(b);
-  }
+    return stdout as unknown as Buffer;
+  });
+  const frames = grabs.filter((b) => b.length === w * h);
   if (frames.length < 8) return null;
   const k = Math.floor(frames.length * 0.05);
   const low = new Float64Array(w * h);
@@ -246,9 +248,9 @@ export async function voiceTrack(lines: VoiceLine[], out: string): Promise<{ fil
     // On the first real run a cut kept 0.4 s of room tone after "Blender", was pushed to the 1.25x limit and still ran
     // into the next line.
     const quiet = (keep: number) => `silenceremove=start_periods=1:start_threshold=-42dB:start_silence=${keep}`;
-    const cuts: { file: string; seconds: number }[] = [];
-    for (const [i, l] of lines.entries()) {
-      if (!existsSync(l.file)) throw new Error(`File not found: ${l.file}`);
+    for (const l of lines) if (!existsSync(l.file)) throw new Error(`File not found: ${l.file}`);
+    // Each line is its own short ffmpeg run, so they are cut side by side.
+    const cuts = await inParallel(lines, async (l, i) => {
       const from = Math.max(0, l.from ?? 0);
       const trim = `atrim=start=${from.toFixed(3)}${l.to !== undefined ? `:end=${l.to.toFixed(3)}` : ""}`;
       const cut = join(work, `line-${i + 1}.wav`);
@@ -259,8 +261,8 @@ export async function voiceTrack(lines: VoiceLine[], out: string): Promise<{ fil
       );
       const seconds = (await probe(cut, false)).duration;
       if (!(seconds > 0.05)) throw new Error(`Voice line ${i + 1} has no speech in it (from ${from}${l.to !== undefined ? ` to ${l.to}` : ""}).`);
-      cuts.push({ file: cut, seconds });
-    }
+      return { file: cut, seconds };
+    });
     // Pass 2: speed each line to its slot only if it must, level it, and place it.
     const args: string[] = ["-y"];
     const filters: string[] = [];

@@ -1446,9 +1446,11 @@ async function poll(detailed = false) {
     if (unknown) creditTries--;
     const active = renderStatus(await api("status", { detailed: detailed || unknown }));
     if (wasActive && !active) { wasActive = false; loadGallery(lastFolder); return poll(true); }
-    wasActive = active; timer = setTimeout(poll, active || (creditTries && renderStatus.credits === undefined) ? 3000 : 20000);
-  } catch { $("#status").innerHTML = `<span class="pill"><i class="tally down"></i>Server offline</span>`; timer = setTimeout(poll, 5000); }
+    // A panel nobody is looking at asks once a minute; it asks at once when it is shown again.
+    wasActive = active; timer = setTimeout(poll, document.hidden ? 60000 : active || (creditTries && renderStatus.credits === undefined) ? 3000 : 20000);
+  } catch { $("#status").innerHTML = `<span class="pill"><i class="tally down"></i>Server offline</span>`; timer = setTimeout(poll, document.hidden ? 60000 : 5000); }
 }
+document.addEventListener("visibilitychange", () => { if (LIVE && !document.hidden) poll(); });
 
 /* ---------- boot ---------- */
 function renderAll() {

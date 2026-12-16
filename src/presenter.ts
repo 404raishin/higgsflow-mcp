@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
 import { filmName, freeName, putInPlace, samePath } from "./files.js";
-import { FFMPEG, probe, run } from "./media.js";
+import { FFMPEG, inParallel, PARALLEL, probe, run } from "./media.js";
 
 // A talking presenter over footage, built from one recording of them: each stretch of the recording is shown full
 // frame (optionally with a slow zoom) or in a circle in a corner over another clip. The sound is always the presenter's.
@@ -97,10 +97,8 @@ async function shrinkClip(o: {
     ].join(";");
     await run(FFMPEG, ["-v", "error", "-y", "-ss", (o.backgroundFrom + i / o.fps).toFixed(3), "-i", o.background, "-ss", at.toFixed(3), "-i", o.presenter, "-filter_complex", graph, "-map", "[out]", "-frames:v", "1", join(o.dir, `f${String(i).padStart(4, "0")}.png`)]);
   };
-  const queue = Array.from({ length: frames }, (_, i) => i);
-  await Promise.all(Array.from({ length: 6 }, async () => {
-    for (let i = queue.shift(); i !== undefined; i = queue.shift()) await draw(i);
-  }));
+  // Each frame is one short ffmpeg run; at least six at a time, as before, and one per core on a bigger computer.
+  await inParallel(Array.from({ length: frames }, (_, i) => i), draw, Math.max(6, PARALLEL));
   await run(FFMPEG, ["-v", "error", "-y", "-framerate", String(o.fps), "-i", join(o.dir, "f%04d.png"), "-c:v", "libx264", "-preset", "veryfast", "-crf", "15", "-pix_fmt", "yuv420p", o.out]);
 }
 

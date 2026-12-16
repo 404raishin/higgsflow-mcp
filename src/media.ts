@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { basename } from "node:path";
 import { promisify } from "node:util";
 
@@ -34,15 +35,63 @@ interface Stream {
   tags?: { rotate?: string };
 }
 
-export async function probe(file: string, needPicture = true): Promise<Media> {
-  if (!existsSync(file)) throw new Error(`File not found: ${file}`);
+// Several ffmpeg runs at once, at most one per core: frame grabs and short cuts are mostly start-up and seeking, so they
+// go faster side by side, while a full encode already uses every core by itself and is left to run alone.
+export const PARALLEL = Math.max(1, availableParallelism());
+
+/**
+ * fn over every item, at most `limit` at a time; results in the items' order. After a failure nothing new starts, the
+ * runs already going are waited for (so a caller can clear its work folder safely), and the first failure is thrown.
+ */
+export async function inParallel<T, R>(items: readonly T[], fn: (item: T, index: number) => Promise<R>, limit = PARALLEL): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  let failure: { err: unknown } | undefined;
+  const worker = async () => {
+    while (!failure && next < items.length) {
+      const i = next++;
+      try {
+        out[i] = await fn(items[i], i);
+      } catch (err) {
+        failure ??= { err };
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  if (failure) throw failure.err;
+  return out;
+}
+
+// One pipeline probes the same file several times (a caption preview reads the video twice, a film its voice track
+// three times). The answer is kept for as long as the file is the same: same size, same time of last change.
+const probed = new Map<string, { key: string; data: ProbeData }>();
+type ProbeData = { streams: Stream[]; format: { duration?: string } };
+
+async function probeData(file: string): Promise<ProbeData> {
+  let key: string | undefined;
+  try {
+    const st = statSync(file);
+    key = `${st.size}:${st.mtimeMs}:${st.ino}`;
+  } catch {}
+  const kept = key ? probed.get(file) : undefined;
+  if (kept && kept.key === key) return kept.data;
   const { stdout } = await run(FFPROBE, [
     "-v", "error", "-show_entries", "stream=codec_type,codec_name,width,height,r_frame_rate,duration:stream_side_data=rotation:stream_tags=rotate:format=duration", "-of", "json", file,
   ]).catch((err: NodeJS.ErrnoException) => {
     if (err.code === "ENOENT") throw new Error(`ffmpeg is not installed. Install it with: ${FFMPEG_HINT}`);
     throw new Error(`"${basename(file)}" can't be played. It may be an unfinished download or a ZIP of several clips. Remove it, or pick another file.`);
   });
-  const data = JSON.parse(stdout) as { streams: Stream[]; format: { duration?: string } };
+  const data = JSON.parse(stdout) as ProbeData;
+  if (key) {
+    if (probed.size >= 500) probed.delete(probed.keys().next().value!);
+    probed.set(file, { key, data });
+  }
+  return data;
+}
+
+export async function probe(file: string, needPicture = true): Promise<Media> {
+  if (!existsSync(file)) throw new Error(`File not found: ${file}`);
+  const data = await probeData(file);
   const duration = Number(data.format.duration ?? 0);
   const audio = data.streams.find((s) => s.codec_type === "audio")?.codec_name;
   const v = data.streams.find((s) => s.codec_type === "video");
