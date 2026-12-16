@@ -12,7 +12,7 @@ import { toRemotion } from "./remotion.js";
 import { contactSheet, isContactSheet } from "./inspect.js";
 import { CLASSIC_ASPECTS, IMAGE_ASPECTS, characterLook, currentTitle, createCharacter, createProject, downloadAsset, downloadCollection, trashAsset, editCharacter, getFlowState, listCollection, listAssets, forgetCharacter, listCharacters, rememberCharacter, runJob } from "./flow.js";
 import { HOME_DIR, openProject, OUTPUT_ROOT, projectRoot } from "./chrome.js";
-import { isInside, keepTake, safeName } from "./files.js";
+import { isInside, isReallyInside, keepTake, safeName } from "./files.js";
 import { cropPhoto, framePhotos } from "./photo.js";
 import { JobQueue, saveJobs, type Job, type SceneParams } from "./queue.js";
 import { BIN, COMPUTER, moveToBin } from "./platform.js";
@@ -1177,6 +1177,8 @@ export class LocalCore implements Core {
     // A path that climbs out ("..") or lands on another drive is refused, and so is the films folder itself.
     if (!isInside(OUTPUT_ROOT, target)) throw new Error("Only things inside your films folder can be moved to the bin from here.");
     if (!existsSync(target)) throw new Error("That file is already gone.");
+    // Judged again by where it really leads, so a link inside the films folder cannot send something outside it to the bin.
+    if (!isReallyInside(OUTPUT_ROOT, target)) throw new Error("Only things inside your films folder can be moved to the bin from here.");
     return { trashed: target, to: moveToBin(target), bin: BIN };
   }
 

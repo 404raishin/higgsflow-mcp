@@ -1,4 +1,4 @@
-import { copyFileSync, cpSync, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, realpathSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 // A name the user typed, as a file or folder name. Letters of every alphabet stay: when they all became "_", two
@@ -31,6 +31,26 @@ export const samePath = (a: string, b: string) => resolve(a).toLowerCase() === r
 export function isInside(dir: string, file: string): boolean {
   const rel = relative(resolve(dir), resolve(file));
   return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+
+// Like isInside, but follows links on both sides first, so a link inside the folder that points elsewhere (or a Windows
+// path that only reads as inside, such as one with a trailing dot or space) is judged by where it really leads.
+// `file` must exist; a folder that does not exist yet is compared as written.
+export function isReallyInside(dir: string, file: string): boolean {
+  const real = (p: string) => {
+    try {
+      return realpathSync.native(p);
+    } catch {
+      return resolve(p);
+    }
+  };
+  let target: string;
+  try {
+    target = realpathSync.native(file);
+  } catch {
+    return false;
+  }
+  return isInside(real(dir), target);
 }
 
 // "final.mp4", or "final-2.mp4" and so on when that name is taken.

@@ -101,7 +101,26 @@ folder alone.
   Flow can be closed while another one is open. Tested with free images. A paid video was not interrupted for real.
 - The Flow window stays minimised. It comes up when a sign-in is needed. Set `HIGGSFLOW_MCP_WINDOW=show` to keep it open.
 
-## V2 (in progress)
+## V2 (branch `v2`, 2026-12-16)
+
+A full review pass, done in parallel and then merged. Tool names and arguments are unchanged. Not yet tried against the
+live Flow page: the driver changes only replace fixed waits with waits for what the page shows, with the same ceilings.
+
+- **Speed:** the server answers its first request in about 290 ms instead of 630 ms (playwright-core loads on first use).
+  An image job's fixed waits drop from about 9 s to about 5.3 s; agent batches save about 2 s per round. `flow_wait`
+  notices a finished job within 250 ms instead of 3 s. Watermark masks, voice tracks and photo framing run in parallel
+  (5.0 s -> 2.4 s, 1.7 s -> 1.0 s, 3.1 s -> 1.6 s). The offline tests run in about 50 s instead of 82 s, with more tests.
+- **Bugs fixed (12):** usage.json that could stop every image job, a clock set back keeping Nano Banana 3 "used up",
+  `keepTake` deleting the only copy, moving to the bin across drives, PowerShell quoting of typographic quotes, `cancel`
+  and `retry` reporting work they did not do, `outputs` failing on one bad folder, Windows device names, half-written
+  copies on a full disk, and install-skills deleting the repo's own skill through a link.
+- **MCP:** every string and list in the schemas has a limit, every tool has annotations, error replies carry no stack
+  lines or local paths, the version comes from package.json, and the server exits when its app closes it and nothing is
+  in progress.
+- **Security:** no secrets in the code or any commit. The local API answers only the tools themselves, compares the
+  token in constant time, sends anti-framing and nosniff headers, and judges `/media` and `flow_discard` paths by where
+  links really lead. `flow_contact_sheet` writes only to a file path. The token and AI Studio key are written private
+  before they are moved into place. Model downloads use https only.
 
 ## Next steps
 

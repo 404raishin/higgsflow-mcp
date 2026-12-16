@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { HOME_DIR } from "./chrome.js";
 import { FFMPEG, probe, run } from "./media.js";
@@ -49,7 +49,12 @@ export async function saveGeminiKey(raw: string): Promise<{ saved: true; ending:
   if (!res) throw new Error("Couldn't reach Google to check the key. Check your internet connection and try again.");
   if (!res.ok) throw new Error("Google didn't accept that key. Copy it again from aistudio.google.com/apikey. Your previous key, if any, is unchanged.");
   mkdirSync(dirname(KEY_FILE), { recursive: true });
-  writeFileSync(KEY_FILE, key, { mode: 0o600 });
+  // Written to a private side file and swapped in, so the key is never readable by others, even for a moment, and a
+  // key file that was looser before ends up private as well.
+  const side = `${KEY_FILE}.${process.pid}`;
+  writeFileSync(side, key, { mode: 0o600 });
+  chmodSync(side, 0o600);
+  renameSync(side, KEY_FILE);
   chmodSync(KEY_FILE, 0o600);
   return { saved: true, ending: key.slice(-4) };
 }

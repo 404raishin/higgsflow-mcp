@@ -6,7 +6,7 @@ import { extname, join } from "node:path";
 import type { Locator, Page } from "playwright-core";
 import type { Job, SceneParams } from "../queue.js";
 import { normalizeModelName } from "../usage.js";
-import { scrollToTop } from "./grid.js";
+import { cssEscape, scrollToTop } from "./grid.js";
 import { OUTPUT_ROOT } from "../chrome.js";
 import { clearBackdrops, pause } from "./page.js";
 
@@ -222,7 +222,7 @@ export const ASSET_PREFIX = "asset:";
 // Waits for THIS upload by its own name until Flow has finished processing it (its picture carries a media id), so
 // a half-processed upload can never be taken for the next generation's result.
 async function waitForUpload(page: Page, name: string, timeoutMs: number): Promise<void> {
-  const tile = page.locator(`flow-grid-tile-container[aria-label="${name.replace(/"/g, '\\"')}"]:has([data-media-id])`);
+  const tile = page.locator(`flow-grid-tile-container[aria-label="${cssEscape(name)}"]:has([data-media-id])`);
   await tile
     .first()
     .waitFor({ state: "attached", timeout: timeoutMs })

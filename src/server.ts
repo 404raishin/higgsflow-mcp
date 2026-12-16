@@ -1,5 +1,5 @@
-import { randomBytes } from "node:crypto";
-import { createReadStream, createWriteStream, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import { chmodSync, createReadStream, createWriteStream, mkdirSync, renameSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { basename, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { pipeline } from "node:stream";
@@ -9,7 +9,7 @@ import { CACHE_DIR as CAPTIONS_DIR } from "./captions.js";
 import { HOME_DIR } from "./chrome.js";
 import { OUTPUT_ROOT, schemas, type Core } from "./core.js";
 import { cleanError } from "./errors.js";
-import { safeName } from "./files.js";
+import { isReallyInside, safeName } from "./files.js";
 import { keepTask, type Task, TASK_ID } from "./tasks.js";
 import { HEALTH_NAME, isOurs, setting } from "./names.js";
 
@@ -25,8 +25,11 @@ const MIME: Record<string, string> = {
   ".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4",
 };
 
+// Studio may not be framed by another page (clickjacking), and nothing it sends is to be read as another type.
+const SAFE_HEADERS = { "x-content-type-options": "nosniff", "x-frame-options": "DENY", "content-security-policy": "frame-ancestors 'none'" };
+
 const json = (res: ServerResponse, code: number, data: unknown) => {
-  res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store" });
+  res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store", ...SAFE_HEADERS });
   res.end(JSON.stringify(data));
 };
 
@@ -70,6 +73,14 @@ function saveBody(req: IncomingMessage, path: string, limit: number): Promise<vo
   });
 }
 
+// Compared in constant time, so the answer's timing says nothing about how much of a guess was right.
+function sameToken(given: unknown, token: string): boolean {
+  if (typeof given !== "string") return false;
+  const a = Buffer.from(given);
+  const b = Buffer.from(token);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 const inside = (file: string, dir: string) => {
   const rel = relative(resolve(dir), resolve(file));
   return Boolean(rel) && !rel.startsWith("..") && !isAbsolute(rel);
@@ -77,6 +88,8 @@ const inside = (file: string, dir: string) => {
 
 function sendMedia(req: IncomingMessage, res: ServerResponse, file: string) {
   if (!(inside(file, OUTPUT_ROOT) || inside(file, UPLOAD_DIR) || inside(file, CAPTIONS_DIR))) return json(res, 404, { error: "Not found." });
+  // Judged again by where links really lead, so a link in one of these folders cannot serve a file from elsewhere.
+  if (!(isReallyInside(OUTPUT_ROOT, file) || isReallyInside(UPLOAD_DIR, file) || isReallyInside(CAPTIONS_DIR, file))) return json(res, 404, { error: "Not found." });
   let size: number;
   let tag: string;
   let modified: string;
@@ -121,10 +134,10 @@ function sendMedia(req: IncomingMessage, res: ServerResponse, file: string) {
       end = range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
     }
     if (Number.isNaN(start) || Number.isNaN(end) || start < 0 || start >= size || start > end) return unsatisfiable();
-    res.writeHead(206, { "content-type": type, "accept-ranges": "bytes", "content-range": `bytes ${start}-${end}/${size}`, "content-length": end - start + 1, ...validators });
+    res.writeHead(206, { "content-type": type, "accept-ranges": "bytes", "content-range": `bytes ${start}-${end}/${size}`, "content-length": end - start + 1, "x-content-type-options": "nosniff", ...validators });
     return pipeline(createReadStream(file, { start, end }), res, () => {});
   }
-  res.writeHead(200, { "content-type": type, "accept-ranges": "bytes", "content-length": size, ...validators });
+  res.writeHead(200, { "content-type": type, "accept-ranges": "bytes", "content-length": size, "x-content-type-options": "nosniff", ...validators });
   if (size === 0) return void res.end();
   pipeline(createReadStream(file), res, () => {});
 }
@@ -156,12 +169,12 @@ export async function startServer(
       if (req.method === "GET" && url.pathname === "/api/health") return json(res, 200, { name: HEALTH_NAME });
       if (url.pathname === "/favicon.ico") return void res.writeHead(204).end();
       if (req.method === "GET" && url.pathname === "/") {
-        res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", ...SAFE_HEADERS });
         return res.end(readFileSync(STUDIO_HTML, "utf8").replace("__FLOW_TOKEN__", token));
       }
 
       const given = req.headers["x-flow-token"] ?? url.searchParams.get("token");
-      if (given !== token) return json(res, 401, { error: "Missing or wrong token." });
+      if (!sameToken(given, token)) return json(res, 401, { error: "Missing or wrong token." });
 
       if (req.method === "GET" && url.pathname === "/media") return sendMedia(req, res, url.searchParams.get("path") ?? "");
 
@@ -173,7 +186,8 @@ export async function startServer(
       }
 
       const method = url.pathname.match(/^\/api\/(\w+)$/)?.[1] as keyof Core | undefined;
-      if (req.method === "POST" && method && typeof core[method] === "function") {
+      // Only the tools themselves: internal methods of the core (keepJobs, enqueue...) are not reachable over HTTP.
+      if (req.method === "POST" && method && Object.hasOwn(schemas, method) && typeof core[method] === "function") {
         const raw = (await readBody(req, 1024 * 1024)).toString() || "{}";
         const schema = (schemas as Record<string, z.ZodTypeAny>)[method];
         const args = schema ? schema.parse(JSON.parse(raw)) : undefined;
@@ -214,8 +228,11 @@ export async function startServer(
       markReady();
       throw err;
     }
-    mkdirSync(HOME_DIR, { recursive: true });
-    writeFileSync(TOKEN_FILE, token, { mode: 0o600 });
+    mkdirSync(HOME_DIR, { recursive: true, mode: 0o700 });
+    const side = `${TOKEN_FILE}.${process.pid}`;
+    writeFileSync(side, token, { mode: 0o600 });
+    chmodSync(side, 0o600);
+    renameSync(side, TOKEN_FILE);
     markReady();
     return "owner";
   }

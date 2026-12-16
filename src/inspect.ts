@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync } from "node:fs";
-import { basename, dirname, extname, join } from "node:path";
+import { basename, dirname, extname, isAbsolute, join } from "node:path";
 import { samePath } from "./files.js";
 import { FFMPEG, probe, run } from "./media.js";
 
@@ -21,6 +21,8 @@ export const isContactSheet = (file: string) => SHEET.test(file);
 
 // ffmpeg writes over whatever `output` names, and what Flow made cost credits: only an earlier sheet may be replaced.
 function sheetPath(output: string, video: string): string {
+  // A plain file on this computer only: ffmpeg would otherwise take "http://..." (or any other protocol) as a place to send the frames.
+  if (!isAbsolute(output) || /^[a-z][\w+.-]+:\/\//i.test(output)) throw new Error(`output must be an absolute path to a file on this computer: ${output}`);
   if (!/\.jpe?g$/i.test(output)) throw new Error(`output must end in .jpg, because a contact sheet is a JPEG: ${output}`);
   if (samePath(output, video) || (existsSync(output) && !isContactSheet(output))) throw new Error(`${output} already exists and is not a contact sheet, so it was left alone. Give output another name.`);
   return output;
@@ -37,6 +39,7 @@ export async function contactSheet(o: ContactSheetOptions): Promise<{
   grid: string;
 }> {
   if (!existsSync(o.video)) throw new Error(`File not found: ${o.video}`);
+  const given = o.output ? sheetPath(o.output, o.video) : undefined;
   const info = await probe(o.video);
   const start = Math.max(0, Math.min(o.start_seconds ?? 0, Math.max(0, info.picture - 0.1)));
   const cols = Math.max(1, Math.min(10, o.columns ?? 6));
@@ -48,7 +51,7 @@ export async function contactSheet(o: ContactSheetOptions): Promise<{
 
   const stem = basename(o.video, extname(o.video));
   const tag = start > 0 ? `-${Math.round(start)}s` : "";
-  const out = o.output ? sheetPath(o.output, o.video) : join(dirname(o.video), `${stem}-sheet${tag}.jpg`);
+  const out = given ?? join(dirname(o.video), `${stem}-sheet${tag}.jpg`);
   mkdirSync(dirname(out), { recursive: true });
 
   const vf = `fps=${fps},scale=${tileW}:-1:flags=lanczos,tile=${cols}x${rows}`;
@@ -68,7 +71,8 @@ export async function contactSheet(o: ContactSheetOptions): Promise<{
     "1",
     "-q:v",
     "3",
-    out,
+    // "file:" keeps ffmpeg from reading the name as a network address or another protocol.
+    `file:${out}`,
   ];
   try {
     await run(FFMPEG, args, { maxBuffer: 16 * 1024 * 1024 });

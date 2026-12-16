@@ -4,3 +4,11 @@ dist
 Thumbs.db
 *.tgz
 npm-debug.log*
+
+# Secrets and personal output must never be committed
+.env
+.env.*
+*.pem
+*.key
+higgsflow-mcp-out/
+.higgsflow-mcp/
