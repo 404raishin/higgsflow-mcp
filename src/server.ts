@@ -54,15 +54,30 @@ const inside = (file: string, dir: string) => {
 function sendMedia(req: IncomingMessage, res: ServerResponse, file: string) {
   if (!(inside(file, OUTPUT_ROOT) || inside(file, UPLOAD_DIR) || inside(file, CAPTIONS_DIR))) return json(res, 404, { error: "Not found." });
   let size: number;
+  let tag: string;
+  let modified: string;
   try {
     const st = statSync(file);
     if (!st.isFile()) return json(res, 404, { error: "Not found." });
     size = st.size;
+    tag = `"${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`;
+    modified = st.mtime.toUTCString();
   } catch {
     return json(res, 404, { error: "Not found." });
   }
   const type = MIME[extname(file).toLowerCase()] ?? "application/octet-stream";
-  const header = req.headers.range;
+  // The panel draws its gallery again after every finished job. With a tag the browser asks "still the same?" and gets an
+  // empty 304 instead of every picture and the start of every clip once more. A file made again under the same name has
+  // another size or time, so another tag. no-cache: always asked, never taken from the cache unasked.
+  const validators = { etag: tag, "last-modified": modified, "cache-control": "private, no-cache" };
+  const matches = (header: string | undefined) => Boolean(header?.split(",").some((t) => t.trim().replace(/^W\//, "") === tag));
+  if (req.headers["if-none-match"] ? matches(req.headers["if-none-match"]) : req.headers["if-modified-since"] === modified) {
+    res.writeHead(304, validators);
+    return void res.end();
+  }
+  const ifRange = req.headers["if-range"];
+  // A range of a file that has changed since the browser saw it would mix two files: send the whole new one instead.
+  const header = ifRange && ifRange !== tag && ifRange !== modified ? undefined : req.headers.range;
   if (header) {
     const range = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
     const unsatisfiable = () => {
@@ -82,10 +97,10 @@ function sendMedia(req: IncomingMessage, res: ServerResponse, file: string) {
       end = range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
     }
     if (Number.isNaN(start) || Number.isNaN(end) || start < 0 || start >= size || start > end) return unsatisfiable();
-    res.writeHead(206, { "content-type": type, "accept-ranges": "bytes", "content-range": `bytes ${start}-${end}/${size}`, "content-length": end - start + 1 });
+    res.writeHead(206, { "content-type": type, "accept-ranges": "bytes", "content-range": `bytes ${start}-${end}/${size}`, "content-length": end - start + 1, ...validators });
     return pipeline(createReadStream(file, { start, end }), res, () => {});
   }
-  res.writeHead(200, { "content-type": type, "accept-ranges": "bytes", "content-length": size });
+  res.writeHead(200, { "content-type": type, "accept-ranges": "bytes", "content-length": size, ...validators });
   if (size === 0) return void res.end();
   pipeline(createReadStream(file), res, () => {});
 }
