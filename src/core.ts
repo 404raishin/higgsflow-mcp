@@ -40,10 +40,11 @@ const imageDetail = {
 
 const sceneSchema = z
   .object({
-  prompt: z.string().min(1).describe("Full English prompt for one clip: action, shot and camera move, location, style, light, sound."),
-  type: z.enum(["video", "image"]).default("video"),
+  prompt: z.string().min(1).max(20_000).describe("Full English prompt for one clip: action, shot and camera move, location, style, light, sound."),
+  type: z.enum(["video", "image"]).default("video").describe("video (default) spends credits; image (Nano Banana) is free."),
   model: z
     .string()
+    .max(100)
     .optional()
     .describe("Model label as shown in Flow, e.g. 'Omni 1.2 Flash' (Flow's default video model), 'Veo 3.1 - Lite', 'Nano Banana 3', 'Nano Banana 2.1'. Emoji prefixes like '🍌 ' are optional. Images auto-tier (hero/product/character -> Nano Banana 3; draft/exploration -> Nano Banana 2.1) and auto-fall back to Nano Banana 2.1 if Nano Banana 3 hits its daily limit."),
   quality: z
@@ -54,10 +55,11 @@ const sceneSchema = z
   duration: z.number().int().min(3).max(15).optional().describe("Video length in seconds. Omni 1.2 Flash: any whole second from 3 to 15. Leave it out for Veo 3.1 - Lite."),
   resolution: z.enum(["360p", "720p"]).optional().describe("Video resolution. Omni models only."),
   ...imageDetail,
-  max_credits: z.number().int().min(0).default(25).describe("Safety cap: the scene is skipped (nothing spent) if Flow quotes more credits than this."),
+  max_credits: z.number().int().min(0).max(1000).default(25).describe("Safety cap: the scene is skipped (nothing spent) if Flow quotes more credits than this."),
   variants: z.number().int().min(1).max(4).optional().describe("Outputs per prompt (each one spends credits). Default 1."),
   first_frame: z
     .string()
+    .max(4096)
     .optional()
     .describe("First frame: absolute image path, 'asset:<title>' for an image already in the Flow project, or the absolute path of a finished clip (.mp4) to start exactly on its last frame - chain_previous across separate calls."),
   first_frame_at: z
@@ -67,10 +69,11 @@ const sceneSchema = z
     .describe("When first_frame is a clip: start from the frame at this second instead of its last frame, e.g. right where the speech ends, so dead time at the end of a take is skipped. Cut that clip at the same second in flow_assemble's `trims` and the join stays invisible."),
   last_frame: z
     .string()
+    .max(4096)
     .optional()
     .describe("Last frame: absolute image path, 'asset:<title>', or the absolute path of a finished clip (.mp4) to end exactly where that clip begins. With first_frame set to the clip before, this redoes a middle clip and keeps both cuts invisible."),
   reference_images: z
-    .array(z.string())
+    .array(z.string().max(4096))
     .max(3)
     .optional()
     .describe(
@@ -78,15 +81,15 @@ const sceneSchema = z
     ),
   download_quality: z.enum(["original", "upscaled"]).optional().describe("'upscaled' fetches 1080p video / 2K image (free, slower). Default original."),
   retries: z.number().int().min(0).max(3).default(1).describe("Automatic retries when Flow itself reports the generation failed."),
-  technique: z.string().optional().describe("Single preset id from flow_techniques (e.g. 'orbit-360', 'recipe-push-in'). Can be combined with angle, light, look, and cinema."),
+  technique: z.string().max(100).optional().describe("Single preset id from flow_techniques (e.g. 'orbit-360', 'recipe-push-in'). Can be combined with angle, light, look, and cinema."),
   techniques: z
-    .array(z.string())
+    .array(z.string().max(100))
     .max(5)
     .optional()
     .describe("Stack multiple orthogonal presets from flow_techniques on one scene (e.g. ['recipe-push-in', 'angle-low', 'light-rembrandt', 'look-clean-commercial']). Conflicting moves in the same category are rejected."),
-  angle: z.string().optional().describe("Camera angle preset from flow_techniques (e.g. 'low', 'angle-low', 'q3l', 'top'). Stacks with technique/light/look/cinema."),
-  light: z.string().optional().describe("Lighting preset from flow_techniques (e.g. 'rembrandt', 'light-rembrandt', 'golden', 'neon-split'). Stacks with technique/angle/look/cinema."),
-  look: z.string().optional().describe("Style/color look preset from flow_techniques (e.g. 'film-35mm', 'noir', 'clean-commercial'). Stacks with technique/angle/light/cinema."),
+  angle: z.string().max(100).optional().describe("Camera angle preset from flow_techniques (e.g. 'low', 'angle-low', 'q3l', 'top'). Stacks with technique/light/look/cinema."),
+  light: z.string().max(100).optional().describe("Lighting preset from flow_techniques (e.g. 'rembrandt', 'light-rembrandt', 'golden', 'neon-split'). Stacks with technique/angle/look/cinema."),
+  look: z.string().max(100).optional().describe("Style/color look preset from flow_techniques (e.g. 'film-35mm', 'noir', 'clean-commercial'). Stacks with technique/angle/light/cinema."),
   cinema: z
     .object({
       camera: z.enum(Object.keys(CINEMA_CAMERAS) as [keyof typeof CINEMA_CAMERAS, ...(keyof typeof CINEMA_CAMERAS)[]]).optional(),
@@ -123,7 +126,7 @@ const sceneSchema = z
 
 // Raw shapes double as MCP input schemas and, wrapped in z.object, as HTTP body validators.
 const verticalFields = {
-  video: z.string().min(1).describe("Absolute path of a wide video on this computer, such as a film made with flow_assemble."),
+  video: z.string().min(1).max(4096).describe("Absolute path of a wide video on this computer, such as a film made with flow_assemble."),
   layout: z
     .enum(["blur", "center", "follow"])
     .default("blur")
@@ -146,14 +149,14 @@ const verticalFields = {
     .optional()
     .describe("follow only: the subject's place over time, read from flow_contact_sheet pictures of the film. Two or three points a shot are enough; between them the slice glides. Left out, it is worked out from what stands out in each shot, and the reply has it for you to correct."),
   whole: z
-    .array(z.object({ from: z.number().min(0), to: z.number().positive(), why: z.string().optional() }).strict())
+    .array(z.object({ from: z.number().min(0), to: z.number().positive(), why: z.string().max(200).optional() }).strict())
     .max(400)
     .optional()
     .describe("center and follow: stretches, in seconds, that show the whole picture over the blurred copy. Left out, they are found: shots with words wider than the slice and, when the path is worked out too, shots where it is not clear what matters. [] = none."),
 };
 
 const captionFields = {
-  video: z.string().min(1).describe("Absolute path of the video to caption: any MP4 or MOV on this computer, such as a film made with flow_assemble."),
+  video: z.string().min(1).max(4096).describe("Absolute path of the video to caption: any MP4 or MOV on this computer, such as a film made with flow_assemble."),
   style: z
     .enum(["bold", "highlight", "reveal", "clean", "boxed"])
     .default("bold")
@@ -180,18 +183,19 @@ const captionFields = {
     .optional()
     .describe("as_said keeps normal capitals (sentence starts, names); capitals is the high-energy short-form look; lowercase is the calm, casual look, and names still keep their capital in it. Default: capitals for bold, as_said for the rest."),
   names: z
-    .array(z.string().min(1))
+    .array(z.string().min(1).max(100))
     .max(50)
     .optional()
     .describe("Lowercase only: names to keep capitalised even where they start a sentence (e.g. [\"Juno\"]). Names in the middle of a sentence are found by themselves."),
   text: z.string().max(50_000).optional().describe("Corrected words, to fix anything misheard. Timings are kept for every word that still matches; a line break starts a new caption."),
   words: z
-    .array(z.object({ text: z.string().min(1), start: z.number().min(0), end: z.number().min(0) }).strict())
+    .array(z.object({ text: z.string().min(1).max(200), start: z.number().min(0), end: z.number().min(0) }).strict())
     .max(5000)
     .optional()
     .describe("Word timings to use instead of hearing the whole video, e.g. from flow_transcribe on each clip of a joined film, shifted by where each clip starts in it. Use it when the film's own sound (music, a train, crowd) throws the timing off. text still corrects the words on top."),
   language: z
     .string()
+    .max(32)
     .default("auto")
     .describe(
       "Spoken language as a code: en, es, fr, de, pt, tr, ja, zh, ar... Pass it whenever you know it. auto detects it (a 60 MB detector downloads once). English uses a 148 MB model; every other language a 574 MB one, each downloaded the first time.",
@@ -205,42 +209,43 @@ export const shapes = {
     all_jobs: z.boolean().optional().describe("true lists every job. Default: the ones still open, the last failed ones and the last five finished ones, with a count of the rest."),
   },
   generate: {
-    project: z.string().min(1).describe("Folder name for the downloaded clips, e.g. 'HotelPromo'."),
-    scenes: z.array(sceneSchema).min(1).max(100),
+    project: z.string().min(1).max(200).describe("Folder name for the downloaded clips, e.g. 'HotelPromo'."),
+    scenes: z.array(sceneSchema).min(1).max(100).describe("One entry per shot, in play order. Each scene is its own paced job and its own numbered file."),
   },
   wait: {
-    job_ids: z.array(z.string()).optional().describe("Job ids from a queued call, or the task_id of a call that answered still_working. Default: every queued job."),
+    job_ids: z.array(z.string().min(1).max(100)).max(200).optional().describe("Job ids from a queued call, or the task_id of a call that answered still_working. Default: every queued job."),
     timeout_seconds: z.number().int().min(5).max(900).default(40).describe("An MCP call returns after at most 40 s whatever this says, so call again until finished is true."),
   },
-  cancel: { job_id: z.string() },
+  cancel: { job_id: z.string().min(1).max(100).describe("Id of a queued job, from flow_generate or flow_status.") },
   retry: {
-    job_ids: z.array(z.string()).optional().describe("Jobs to re-queue. Default: every failed job."),
-    max_credits: z.number().int().min(1).optional().describe("A new safety cap for the retried clips, for jobs refused because the price was above their old one. Needs job_ids, and the user's OK for that price."),
+    job_ids: z.array(z.string().min(1).max(100)).max(200).optional().describe("Jobs to re-queue. Default: every failed job."),
+    max_credits: z.number().int().min(1).max(1000).optional().describe("A new safety cap for the retried clips, for jobs refused because the price was above their old one. Needs job_ids, and the user's OK for that price."),
   },
   clear_jobs: {
     include_failed: z.boolean().default(false).describe("Also drop failed jobs and batches with images still to retry; flow_retry can then no longer redo them."),
   },
   assets: {
     kind: z.enum(["image", "video", "scene", "collection"]).optional().describe("Only this kind."),
-    collection: z.string().min(1).optional().describe("List what is inside this collection (or every collection: 'all') instead of the project's All media. An image a batch made also shows the `scene` it was saved as. Opens each one, a few seconds apiece."),
+    collection: z.string().min(1).max(200).optional().describe("List what is inside this collection (or every collection: 'all') instead of the project's All media. An image a batch made also shows the `scene` it was saved as. Opens each one, a few seconds apiece."),
   },
   download: {
-    project: z.string().min(1).describe("Local folder name under the output root."),
-    assets: z.array(z.string().min(1)).max(30).default([]).describe("Titles (or title prefixes) from flow_assets, in the order they should be numbered."),
-    quality: z.enum(["original", "upscaled"]).default("original"),
+    project: z.string().min(1).max(200).describe("Local folder name under the output root."),
+    assets: z.array(z.string().min(1).max(300)).max(30).default([]).describe("Titles (or title prefixes) from flow_assets, in the order they should be numbered."),
+    quality: z.enum(["original", "upscaled"]).default("original").describe("'upscaled' fetches 1080p video / 2K images: free, slower."),
     collection: z
       .string()
       .min(1)
+      .max(200)
       .optional()
       .describe("Name of a Flow collection: every image in it comes down in ONE ZIP (originals), each under its own title. Use it to fetch a batch whose download stopped."),
   },
   assemble: {
-    project: z.string().min(1).describe("Same project name used in flow_generate."),
-    clips: z.array(z.string()).optional().describe("Absolute clip paths in play order. Default: every scene-NN.mp4 in the project folder (first variant of each)."),
-    music: z.string().optional().describe("Absolute path to a music file; looped and trimmed to the film length."),
-    music_volume: z.number().min(0).max(1).default(0.25),
+    project: z.string().min(1).max(200).describe("Same project name used in flow_generate."),
+    clips: z.array(z.string().max(4096)).max(500).optional().describe("Absolute clip paths in play order. Default: every scene-NN.mp4 in the project folder (first variant of each)."),
+    music: z.string().max(4096).optional().describe("Absolute path to a music file; looped and trimmed to the film length."),
+    music_volume: z.number().min(0).max(1).default(0.25).describe("Music level, 0-1."),
     end_hold: z.object({ seconds: z.number().min(0).max(10), fade: z.number().min(0).max(10).optional() }).strict().optional().describe("Hold the last frame this many seconds at the end, fading to black over its last `fade` seconds."),
-    music_curve: z.array(z.object({ at: z.number().min(0), volume: z.number().min(0).max(2) }).strict()).optional().describe("Music level over the film on top of music_volume: {at: seconds, volume}, straight lines between points. Fade in, drop for a quiet moment, rise for the ending."),
+    music_curve: z.array(z.object({ at: z.number().min(0), volume: z.number().min(0).max(2) }).strict()).max(500).optional().describe("Music level over the film on top of music_volume: {at: seconds, volume}, straight lines between points. Fade in, drop for a quiet moment, rise for the ending."),
     duck_music: z.boolean().optional().describe("Pull the music down automatically while the voiceover speaks, and let it back up in the gaps."),
     clip_volume: z
       .number()
@@ -248,12 +253,12 @@ export const shapes = {
       .max(1)
       .default(1)
       .describe("Volume of the clips' own sound, 0-1. Lower it (around 0.2-0.3) so a narration sits clearly on top; 1 keeps it as recorded."),
-    voiceover: z.string().optional().describe("Absolute path to a voiceover audio file, starts at 0:00."),
+    voiceover: z.string().max(4096).optional().describe("Absolute path to a voiceover audio file, starts at 0:00."),
     voice_lines: z
       .array(
         z
           .object({
-            file: z.string().min(1).describe("Take to cut the line from: audio or video (its sound is used)."),
+            file: z.string().min(1).max(4096).describe("Take to cut the line from: audio or video (its sound is used)."),
             from: z.number().min(0).optional().describe("Start of the line within the take, seconds (from flow_transcribe word times)."),
             to: z.number().min(0).optional().describe("End of the line within the take, seconds."),
             at: z.number().min(0).describe("Where the line starts in the film, seconds."),
@@ -266,14 +271,14 @@ export const shapes = {
       .describe(
         "A timed voiceover built from separate lines, each placed at its own moment in the film - for example lines cut from several Flow takes in your avatar's voice, each landing on the title it describes. Replaces `voiceover`.",
       ),
-    output_name: z.string().default("final"),
+    output_name: z.string().max(120).default("final").describe("File name of the film, without .mp4."),
     hold_last_frame: z.boolean().default(true).describe("Freeze the final frame so a longer voiceover is not cut off."),
     trims: z
       .array(
         z
           .object({
-            from: z.number().min(0).optional(),
-            to: z.number().min(0).optional(),
+            from: z.number().min(0).optional().describe("First second of this clip to keep."),
+            to: z.number().min(0).optional().describe("Last second of this clip to keep."),
             volume: z.number().min(0).max(2).optional().describe("This clip's own sound level, 1 = as made (the default, but 0 for a clip made with silent: true). Lower a take whose background noise is louder than the clip before it, so the room does not jump at the cut."),
             fade_in: z.number().min(0).max(2).optional().describe("Seconds to fade this clip's sound in (trimmed edges always get 0.015 s so a cut never clicks)."),
             fade_out: z.number().min(0).max(2).optional().describe("Seconds to fade this clip's sound out."),
@@ -293,6 +298,7 @@ export const shapes = {
           .strict()
           .nullable(),
       )
+      .max(500)
       .optional()
       .describe("One entry per clip, in play order: the seconds of that clip to keep, e.g. [{from: 0.6}, null, {to: 8.4}] cuts a dead start off clip 1 and an awkward pause off the end of clip 3 (null keeps a clip whole). The same clip may be listed twice with two windows to cut a repeated or fluffed line out of its middle. Use flow_transcribe's word times to find the cut points, and never cut inside a stray sound at the start of a take."),
     end_card: z
@@ -307,7 +313,7 @@ export const shapes = {
       .array(
         z
           .object({
-            clip: z.string().min(1).describe("Absolute path of the cutaway clip, e.g. a product close-up."),
+            clip: z.string().min(1).max(4096).describe("Absolute path of the cutaway clip, e.g. a product close-up."),
             over: z.number().int().min(1).describe("Which clip it covers, counting from 1 in play order."),
             at: z.number().min(0).describe("Where it starts, in seconds into that clip's kept part (after its trim)."),
             seconds: z.number().min(0.2).optional().describe("How long it shows. Default: as long as the cutaway lasts, or to the end of the covered clip."),
@@ -321,6 +327,7 @@ export const shapes = {
           })
           .strict(),
       )
+      .max(200)
       .optional()
       .describe("B-roll cutaways: show another clip's picture over part of a clip while that clip's own sound keeps playing - the person keeps talking over the product shot and the picture cuts back to them mid-take, in sync and at the same loudness. Better than voice_lines when the line comes from one of the film's own clips."),
     size: z
@@ -341,19 +348,19 @@ export const shapes = {
     watermark_margin: z.number().min(0).max(40).optional().describe("With remove_watermark: grow the mask by this many pixels and make it a diamond. Use about 10 after a long Extend chain, where the mark has been redrawn thicker. Look at the corner afterwards."),
   },
   transcribe: {
-    video: z.string().min(1).describe("Absolute path of a video or audio file on this computer."),
-    language: z.string().default("auto").describe("Spoken language code (en, es, tr, ja...) or auto. Pass it whenever you know it."),
+    video: z.string().min(1).max(4096).describe("Absolute path of a video or audio file on this computer."),
+    language: z.string().max(32).default("auto").describe("Spoken language code (en, es, tr, ja...) or auto. Pass it whenever you know it."),
     words: z.boolean().default(true).describe("Include every word with its start and end time in seconds."),
   },
   caption_preview: captionFields,
   vertical_preview: { ...verticalFields, at: z.number().min(0).optional().describe("Second of the film to show.") },
   vertical: {
     ...verticalFields,
-    project: z.string().optional().describe("Films folder to save into. Default: the video's own folder when it is already in the films folder, otherwise 'Vertical'."),
+    project: z.string().max(200).optional().describe("Films folder to save into. Default: the video's own folder when it is already in the films folder, otherwise 'Vertical'."),
   },
   presenter: {
-    project: z.string().min(1).describe("Films folder to save into."),
-    presenter: z.string().min(1).describe("Absolute path of the talking recording (an avatar video, say). Its sound plays throughout."),
+    project: z.string().min(1).max(200).describe("Films folder to save into."),
+    presenter: z.string().min(1).max(4096).describe("Absolute path of the talking recording (an avatar video, say). Its sound plays throughout."),
     segments: z
       .array(
         z
@@ -368,9 +375,9 @@ export const shapes = {
               .describe("Full layout only. A slow move from `from` to `to`, where 1 is the whole frame; x and y are the point to zoom toward, as fractions of the frame (default 0.5, 0.45)."),
             background: z
               .object({
-                clip: z.string().min(1),
-                from: z.number().min(0).optional(),
-                retime: z.array(z.object({ from: z.number().min(0), to: z.number().min(0), speed: z.number().min(0.1).max(8) }).strict()).optional().describe("Parts of the clip to play faster or slower, so its action lands on the presenter's words. Times are in the original clip; `from` above is measured after this."),
+                clip: z.string().min(1).max(4096).describe("Absolute path of the clip behind the presenter."),
+                from: z.number().min(0).optional().describe("Second of that clip to start at."),
+                retime: z.array(z.object({ from: z.number().min(0), to: z.number().min(0), speed: z.number().min(0.1).max(8) }).strict()).max(100).optional().describe("Parts of the clip to play faster or slower, so its action lands on the presenter's words. Times are in the original clip; `from` above is measured after this."),
               })
               .strict()
               .optional()
@@ -380,33 +387,41 @@ export const shapes = {
           .strict(),
       )
       .min(1)
+      .max(500)
       .describe("The film in order. Each stretch is cut in as listed."),
     corner: z
       .object({
-        position: z.enum(["bottom-right", "bottom-left", "top-right", "top-left"]).optional(),
+        position: z.enum(["bottom-right", "bottom-left", "top-right", "top-left"]).optional().describe("Corner for the circle. Default bottom-right."),
         size: z.number().min(0.15).max(0.7).optional().describe("Circle diameter as a fraction of the frame's height. Default 0.36: readable on a phone."),
         face: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1), w: z.number().min(0.1).max(1) }).strict().optional().describe("The square of the recording to show in the circle: centre x, centre y, width, as fractions of the recording."),
-        margin: z.number().min(0).max(0.2).optional(),
-        ring_color: z.string().optional(),
+        margin: z.number().min(0).max(0.2).optional().describe("Gap to the frame's edges, as a fraction of its height. Default 0.045."),
+        ring_color: z
+          .string()
+          .regex(/^(#|0x)?[0-9A-Za-z]{1,24}(@[0-9.]{1,5})?$/)
+          .optional()
+          .describe("Colour of the ring around the circle: a name such as 'white' (the default) or #RRGGBB."),
       })
       .strict()
-      .optional(),
+      .optional()
+      .describe("How the corner circle looks, for stretches with layout 'corner'."),
     size: z.string().regex(/^\d{2,4}x\d{2,4}$/).optional().describe("Film size. Default 1920x1080, or 1080x1920 when the recording is upright."),
-    output_name: z.string().optional(),
+    output_name: z.string().max(120).optional().describe("File name of the film, without .mp4."),
   },
   remotion: {
-    project: z.string().min(1).describe("Films folder the clips are in."),
-    name: z.string().min(1).optional().describe("Name of the Remotion composition. Default: the project name."),
-    remotion_dir: z.string().min(1).optional().describe("Absolute path of the Remotion project (the folder with its package.json). Remembered after the first call."),
+    project: z.string().min(1).max(200).describe("Films folder the clips are in."),
+    name: z.string().min(1).max(120).optional().describe("Name of the Remotion composition. Default: the project name."),
+    remotion_dir: z.string().min(1).max(4096).optional().describe("Absolute path of the Remotion project (the folder with its package.json). Remembered after the first call."),
     clips: z
-      .array(z.object({ file: z.string().min(1).describe("Absolute path."), from: z.number().min(0).optional(), to: z.number().min(0).optional() }).strict())
+      .array(z.object({ file: z.string().min(1).max(4096).describe("Absolute path."), from: z.number().min(0).optional(), to: z.number().min(0).optional() }).strict())
+      .max(500)
       .optional()
       .describe("Clips in play order, each with the seconds to keep. Default: the project's scene-NN, clip-NN and edit-NN files, whole."),
     lines: z
-      .array(z.object({ file: z.string().min(1).describe("Absolute path of this line's recording, e.g. from flow_narrate."), text: z.string().min(1).describe("The exact words, for the subtitle."), at: z.number().min(0).optional().describe("Second it starts in the film. Default: 0.3 s after the line before.") }).strict())
+      .array(z.object({ file: z.string().min(1).max(4096).describe("Absolute path of this line's recording, e.g. from flow_narrate."), text: z.string().min(1).max(3000).describe("The exact words, for the subtitle."), at: z.number().min(0).optional().describe("Second it starts in the film. Default: 0.3 s after the line before.") }).strict())
+      .max(500)
       .optional()
       .describe("Voice-over, one recording per line, so each line is timed to its shot."),
-    music: z.string().min(1).optional().describe("Absolute path of a music track, looped under the whole film."),
+    music: z.string().min(1).max(4096).optional().describe("Absolute path of a music track, looped under the whole film."),
     music_volume: z.number().min(0).max(1).optional().describe("Default 0.15."),
     clip_volume: z.number().min(0).max(1).optional().describe("The clips' own sound. Default 0.25 under a voice-over, otherwise 1."),
     subtitles: z.boolean().optional().describe("Show each voice line's words. Default true when there are lines."),
@@ -415,22 +430,22 @@ export const shapes = {
   },
   captions: {
     ...captionFields,
-    project: z.string().optional().describe("Films folder to save into. Default: the video's own folder when it is already in the films folder, otherwise 'Captions'."),
+    project: z.string().max(200).optional().describe("Films folder to save into. Default: the video's own folder when it is already in the films folder, otherwise 'Captions'."),
   },
   caption_setup: {},
   agent: {
-    project: z.string().min(1).describe("Folder name for the downloaded images."),
-    scenes: z.array(z.string().min(1)).min(1).max(50).describe("One image description per scene, in order."),
+    project: z.string().min(1).max(200).describe("Folder name for the downloaded images."),
+    scenes: z.array(z.string().min(1).max(8000)).min(1).max(50).describe("One image description per scene, in order."),
     aspect_ratio: z.enum(IMAGE_ASPECTS).default("16:9").describe("Any of Flow's 14 image shapes: 21:9, 16:9, 4:3, 3:2, 5:4, 4:1, 8:1, 9:16, 3:4, 2:3, 4:5, 1:4, 1:8, 1:1."),
-    model: z.string().min(1).optional().describe("Image model as Flow names it, e.g. 'Nano Banana 2.1' or 'Nano Banana 3' (emoji optional). Default: smart tiering (Nano Banana 2.1 for batches unless quality: 'hero' is set), with automatic fallback to Nano Banana 2.1 if Nano Banana 3 hits its daily limit."),
+    model: z.string().min(1).max(100).optional().describe("Image model as Flow names it, e.g. 'Nano Banana 2.1' or 'Nano Banana 3' (emoji optional). Default: smart tiering (Nano Banana 2.1 for batches unless quality: 'hero' is set), with automatic fallback to Nano Banana 2.1 if Nano Banana 3 hits its daily limit."),
     quality: z.enum(["draft", "hero"]).optional().describe("Image tier when `model` is omitted: 'draft' (default for agent batches) uses Nano Banana 2.1; 'hero' uses Nano Banana 3."),
     ...imageDetail,
-    download_quality: z.enum(["original", "upscaled"]).optional(),
+    download_quality: z.enum(["original", "upscaled"]).optional().describe("'upscaled' fetches 1080p video / 2K images: free, slower. Default original."),
     references: z
       .array(
         z
           .object({
-            image: z.string().min(1).describe("Absolute image path, or 'asset:<title>' for an image or character already in the Flow project."),
+            image: z.string().min(1).max(4096).describe("Absolute image path, or 'asset:<title>' for an image or character already in the Flow project."),
             name: z.string().min(1).max(40).describe("Short name the scenes use for it, e.g. 'Ines' or 'the station'."),
           })
           .strict(),
@@ -441,13 +456,14 @@ export const shapes = {
         "Reference images for the whole batch (characters, places, objects), attached once in the agent's composer like the + button does, so every scene stays on-model. Pair with scene_references to say which scenes use which.",
       ),
     scene_references: z
-      .array(z.array(z.string()))
+      .array(z.array(z.string().max(40)).max(10))
+      .max(50)
       .optional()
       .describe("One list per scene, in scene order: the reference names that scene uses (empty list for none). Without it the agent decides which references fit each scene."),
   },
   voices: {},
   narrate: {
-    project: z.string().min(1).describe("Folder for the narration audio."),
+    project: z.string().min(1).max(200).describe("Folder for the narration audio."),
     engine: z
       .enum(["kokoro", "gemini"])
       .default("kokoro")
@@ -458,43 +474,45 @@ export const shapes = {
     voice: z
       .string()
       .min(1)
+      .max(100)
       .optional()
       .describe("Voice name from flow_voices for the chosen engine. Defaults: am_michael for Kokoro (try af_heart, af_bella, bf_emma), Charon for Google (Aoede, Gacrux...)."),
     speed: z.number().min(0.5).max(2).optional().describe("Kokoro only: speaking speed, 1 = normal. 0.9 is a calmer narrator pace."),
     style: z.string().max(200).optional().describe("Delivery note for the 'gemini' engine, e.g. 'slowly and warmly'. Keep it to a few words: long notes make the model ramble."),
   },
   edit: {
-    project: z.string().min(1).describe("Local folder for the edited clip."),
-    asset: z.string().min(1).describe("Title (or title prefix) of a video already in the Flow project; see flow_assets."),
-    prompt: z.string().min(1).describe("What to change, e.g. 'change the time of day to golden hour', 'remove the cup', 'make it snow'."),
+    project: z.string().min(1).max(200).describe("Local folder for the edited clip."),
+    asset: z.string().min(1).max(300).describe("Title (or title prefix) of a video already in the Flow project; see flow_assets."),
+    prompt: z.string().min(1).max(20_000).describe("What to change, e.g. 'change the time of day to golden hour', 'remove the cup', 'make it snow'."),
     acknowledge_cost: z
       .literal(true)
       .describe("Must be true. Flow shows no quote for edits. Measured: 20 credits for 4 s in September 2026, 9 for 3 s in December. The real cost is reported on the finished job."),
-    max_credits: z.number().int().min(0).default(25).describe("Safety cap against an estimate, 5 credits a second of the clip (4 s is 20, 10 s is 50). Above it, or with too few credits left, nothing is generated."),
-    download_quality: z.enum(["original", "upscaled"]).optional(),
+    max_credits: z.number().int().min(0).max(1000).default(25).describe("Safety cap against an estimate, 5 credits a second of the clip (4 s is 20, 10 s is 50). Above it, or with too few credits left, nothing is generated."),
+    download_quality: z.enum(["original", "upscaled"]).optional().describe("'upscaled' fetches 1080p video / 2K images: free, slower. Default original."),
   },
   extend: {
-    project: z.string().min(1).describe("Local folder for the extended clip."),
-    asset: z.string().min(1).describe("Title (or title prefix) of a video already in the Flow project; see flow_assets. Flow adds the new seconds to this same clip, so extend it again for a longer shot. The clip is then renamed to match the new file (<project>-extend-NN); its old title still finds it."),
+    project: z.string().min(1).max(200).describe("Local folder for the extended clip."),
+    asset: z.string().min(1).max(300).describe("Title (or title prefix) of a video already in the Flow project; see flow_assets. Flow adds the new seconds to this same clip, so extend it again for a longer shot. The clip is then renamed to match the new file (<project>-extend-NN); its old title still finds it."),
     prompt: z
       .string()
       .min(1)
+      .max(20_000)
       .describe("What happens next, as one continuous moment: who does what, any spoken line in quotes at the moment it is said. 'Continue the scene seamlessly for N seconds' and 'keep the same characters, style and lighting' are added unless the prompt already says so."),
     seconds: z.number().int().min(3).max(10).default(8).describe("How many seconds to add, 3 to 10 per extension."),
     silent: z.boolean().optional().describe("true asks Flow for no music, ambient noise or speech in the new part; it is not carried over from the clip."),
-    max_credits: z.number().int().min(0).default(25).describe("Safety cap: nothing is generated if Flow quotes more than this. 1 credit a second on a 360p clip, 3 on a 720p one: 10 s at 720p is 30, above the default."),
-    download_quality: z.enum(["original", "upscaled"]).optional(),
+    max_credits: z.number().int().min(0).max(1000).default(25).describe("Safety cap: nothing is generated if Flow quotes more than this. 1 credit a second on a 360p clip, 3 on a 720p one: 10 s at 720p is 30, above the default."),
+    download_quality: z.enum(["original", "upscaled"]).optional().describe("'upscaled' fetches 1080p video / 2K images: free, slower. Default original."),
   },
   continue_shot: {
-    project: z.string().min(1).describe("Local folder for the new clip."),
-    from_asset: z.string().min(1).describe("Title (or title prefix) of the video to continue from; see flow_assets."),
-    prompt: z.string().min(1).describe("What happens in the new clip, written as one continuous shot with one camera move."),
+    project: z.string().min(1).max(200).describe("Local folder for the new clip."),
+    from_asset: z.string().min(1).max(300).describe("Title (or title prefix) of the video to continue from; see flow_assets."),
+    prompt: z.string().min(1).max(20_000).describe("What happens in the new clip, written as one continuous shot with one camera move."),
     attach: z
-      .array(z.string().min(1))
+      .array(z.string().min(1).max(200))
       .max(3)
       .optional()
       .describe("Characters or avatars to keep attached, by name, e.g. ['Me'] for your own Flow avatar or ['Pip']. This is the whole point of this tool: the normal composer cannot hold a character and a start frame at the same time."),
-    aspect_ratio: z.enum(["16:9", "9:16"]).default("16:9"),
+    aspect_ratio: z.enum(["16:9", "9:16"]).default("16:9").describe("Shape of the new clip."),
     mode: z
       .enum(["exact", "likeness"])
       .default("exact")
@@ -505,20 +523,20 @@ export const shapes = {
       .literal(true)
       .describe("Must be true. Agent mode shows no credit quote before it runs; the real cost is reported on the finished job."),
     silent: z.boolean().optional().describe("true asks Flow for no music, ambient noise or speech in the new part; it is not carried over from the clip."),
-    max_credits: z.number().int().min(0).default(30).describe("Safety cap against an estimate of 30 credits (10 s at 720p). Set lower, or with too few credits left, nothing is generated."),
-    download_quality: z.enum(["original", "upscaled"]).optional(),
+    max_credits: z.number().int().min(0).max(1000).default(30).describe("Safety cap against an estimate of 30 credits (10 s at 720p). Set lower, or with too few credits left, nothing is generated."),
+    download_quality: z.enum(["original", "upscaled"]).optional().describe("'upscaled' fetches 1080p video / 2K images: free, slower. Default original."),
     force: z
       .boolean()
       .optional()
       .describe("Skip the guard that refuses to run when Flow already holds a fresh-looking continuation of this clip. Only pass it when you have checked the grid and genuinely want another paid take."),
   },
-  trash: { name: z.string().min(1).describe("Exact title of the item to move to Flow's Trash, as listed by flow_assets. For an image that shares its title, the id flow_assets shows.") },
+  trash: { name: z.string().min(1).max(300).describe("Exact title of the item to move to Flow's Trash, as listed by flow_assets. For an image that shares its title, the id flow_assets shows.") },
   set_key: { key: z.string().min(1).max(200) },
-  discard: { path: z.string().min(1).describe("A saved film, still, narration or whole project folder inside the films folder, to move to this computer's bin (Mac Trash, Windows Recycle Bin).") },
+  discard: { path: z.string().min(1).max(4096).describe("A saved film, still, narration or whole project folder inside the films folder, to move to this computer's bin (Mac Trash, Windows Recycle Bin).") },
   outputs: {},
   characters: {},
   character_edit: {
-    name: z.string().min(1).describe("Character to change, as listed by flow_characters."),
+    name: z.string().min(1).max(200).describe("Character to change, as listed by flow_characters."),
     change: z
       .string()
       .min(1)
@@ -538,6 +556,7 @@ export const shapes = {
     model: z
       .string()
       .min(1)
+      .max(100)
       .optional()
       .describe("Optional image model override when redrawing (e.g. 'Nano Banana 2.1'). Defaults to Nano Banana 3 with automatic fallback to 2.1 on daily limit."),
   },
@@ -554,12 +573,14 @@ export const shapes = {
     image: z
       .string()
       .min(1)
+      .max(4096)
       .optional()
       .describe("Existing picture instead of `describe`: absolute path, or 'asset:<title>' of an image already in the Flow project."),
     aspect_ratio: z.enum(["3:4", "1:1", "9:16", "16:9", "4:3"]).optional().describe("Frame for the drawn portrait when using `describe`. Default 3:4."),
     model: z
       .string()
       .min(1)
+      .max(100)
       .optional()
       .describe("Optional image model when using `describe` (e.g. 'Nano Banana 2.1' or 'Nano Banana 3'). Defaults to Nano Banana 3 with automatic fallback to 2.1 on daily limit."),
     look: z
@@ -568,11 +589,16 @@ export const shapes = {
       .optional()
       .describe("With `image`: the person in the picture in words (face, hair, clothes). Every scene's character lock quotes it word for word, so describe only what the picture shows. Without it, an older description saved under the same name is dropped."),
     personality: z.string().max(500).optional().describe("How the character acts; Flow uses it when crafting scenes."),
-    voice: z.string().optional().describe("Flow voice name, e.g. 'Charon' (male, informative) or 'Aoede' (female, breezy)."),
+    voice: z.string().max(100).optional().describe("Flow voice name, e.g. 'Charon' (male, informative) or 'Aoede' (female, breezy)."),
   },
-  techniques: { category: z.enum(["camera", "product", "transition", "image", "recipe", "angle", "light", "look"]).optional() },
+  techniques: {
+    category: z
+      .enum(["camera", "product", "transition", "image", "recipe", "angle", "light", "look"])
+      .optional()
+      .describe("Read the full phrases of this category. Left out: ids, categories and names only."),
+  },
   crop_photo: {
-    image: z.string().min(1).describe("Absolute path of the photo (.jpg, .png, .webp). It is left as it is."),
+    image: z.string().min(1).max(4096).describe("Absolute path of the photo (.jpg, .png, .webp). It is left as it is."),
     turn: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional().describe("Degrees clockwise, so that the print on the product reads upright. Default 0."),
     left: z.number().min(0).max(0.95).optional().describe("Left edge of the box to keep, as a fraction (0 to 1) of the width of the picture AFTER the turn. Default 0."),
     top: z.number().min(0).max(0.95).optional().describe("Top edge, as a fraction of the height after the turn. Default 0."),
@@ -580,19 +606,19 @@ export const shapes = {
     height: z.number().min(0.05).max(1).optional().describe("Height of the box as a fraction. Default: to the bottom edge."),
   },
   frame_photos: {
-    images: z.array(z.string().min(1)).min(1).max(40).describe("Absolute paths of finished product pictures on a plain backdrop, one per angle. Give the whole set in one call. They are left as they are."),
+    images: z.array(z.string().min(1).max(4096)).min(1).max(40).describe("Absolute paths of finished product pictures on a plain backdrop, one per angle. Give the whole set in one call. They are left as they are."),
     size: z.number().int().min(500).max(4000).optional().describe("Width and height of the square result in pixels. Default 2000."),
     fill: z.number().min(0.4).max(0.95).optional().describe("How much of the square the longer side of the product fills. Default 0.82; more when a picture on a grey or coloured backdrop has less empty space than that, up to 0.92."),
   },
   contact_sheet: {
-    video: z.string().min(1).describe("Absolute path of a local video clip (.mp4, .mov, .webm) to inspect."),
+    video: z.string().min(1).max(4096).describe("Absolute path of a local video clip (.mp4, .mov, .webm) to inspect."),
     start_seconds: z.number().min(0).optional().describe("Where to start sampling, seconds. Default 0."),
     seconds: z.number().min(0.2).max(600).optional().describe("How many seconds to sample. Default: fills the grid (3 s at 8 fps on 6x4)."),
     fps: z.number().min(0.1).max(24).optional().describe("Frames per second to sample. Default 8. Below 1 looks over a whole film: 0.5 is one picture every 2 s."),
     columns: z.number().int().min(1).max(10).optional().describe("Grid columns. Default 6."),
     rows: z.number().int().min(1).max(10).optional().describe("Grid rows. Default 4."),
     tile_width: z.number().int().min(120).max(640).optional().describe("Width of each thumbnail in pixels. Default 320."),
-    output: z.string().min(1).optional().describe("Optional output JPEG path. Default: <video>-sheet.jpg next to the clip."),
+    output: z.string().min(1).max(4096).optional().describe("Optional output JPEG path. Default: <video>-sheet.jpg next to the clip."),
   },
 };
 
